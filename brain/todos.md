@@ -1,6 +1,6 @@
 # Todos
 
-<!-- next-id: 44 -->
+<!-- next-id: 45 -->
 <!-- Merge collision: origin/main keeps IDs 33/34; topic IDs 33/34 from c7a6261a are now 36/37. -->
 <!-- completed todos live in archive/todos.md -->
 <!-- completed plans live in archive/plans/ -->
@@ -15,6 +15,8 @@
 
 - Keep durable project requirements and reusable lessons here; active status and next authorization belong in `handoff.md`.
 - Rewrite or prune rather than append duplicates. Link authoritative files or commands instead of copying their facts; keep entries concise and useful across sessions."
+
+44. [ ] Update the `council` skill to select the newest enabled version in each requested model family by default. Compare version numbers numerically, honor explicit model IDs, and retry the selected ID through another authorized route before considering an older version. Disclose any downgrade and its reason. Verify that Sol defaults to `gpt-6.2-sol` when both 6.1 and 6.2 are enabled, while an explicit request for Sol 6.1 still selects `gpt-6.1-sol`.
 
 ## Investigations
 
