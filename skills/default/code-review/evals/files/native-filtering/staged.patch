@@ -1,0 +1,10 @@
+diff --git a/labels.py b/labels.py
+index 3b9188d..768472a 100644
+--- a/labels.py
++++ b/labels.py
+@@ -7,4 +7,4 @@ def archived_label(label):
+ 
+ 
+ def display_label(label):
+-    return label
++    return legacy_display(label)

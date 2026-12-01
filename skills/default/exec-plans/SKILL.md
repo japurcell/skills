@@ -5,162 +5,113 @@ description: Mandatory when creating or modifying any 'exec-plan', 'ExecPlan', '
 
 # Execution Plans (ExecPlans)
 
-An ExecPlan is the working contract for a feature or other multi-step change. Write it for a novice who has the current working tree and this plan, but no memory of earlier conversations or plans. The plan must explain what to do, how to verify it, and what remains current at every checkpoint.
+An ExecPlan is a working contract for a feature or other multi-step change. Give a novice the purpose, actions, observable acceptance, evidence, and current state needed at each checkpoint.
 
 ## Triage Complexity
 
-Load this skill in full before inspecting or editing an ExecPlan.
+Read this skill in full before inspecting or editing an ExecPlan. Before planning, decide whether a plan is useful.
 
-Before starting any planning work, assess whether this task actually needs a plan:
+**Trivially small (1-2 files, obvious approach):** Tell the user to implement directly without a plan, then stop.
 
-**Trivially small (1-2 files, obvious approach):**
-
-Tell the user this task doesn't need a plan and suggest implementing directly without the plan skill. **Stop here — do not implement.**
-
-**Needs planning (proceed to [Read before drafting](#read-before-drafting)):**
-
-- The change spans 3+ files or introduces new architecture
-- There are multiple valid approaches and the user should weigh in
-- The task has unclear scope or cross-cutting concerns
-- The user explicitly asks for a plan
+**Plan needed:** The change spans 3+ files, introduces architecture, has unresolved scope or cross-cutting decisions, presents consequential alternatives that need a user choice, or the user requests a plan. Continue to [Read before drafting](#read-before-drafting).
 
 ## Read before drafting
 
-Before choosing an approach or writing any part of an ExecPlan, the plan author must personally read the following in full, even when the user has already approved the design.
+Before choosing a design or drafting a plan, activate `codebase-design`. For each plan, personally read its skill, this skill, its [annotated outline](references/outline.md), applicable project planning instructions, `brain/principles.md`, and every principle linked from its index in full. Prior approval does not replace these reads. If output is clipped or summarized, retrieve the missing text. A reviewer's summary leaves the read incomplete.
 
-1. Read this skill, its [annotated outline](references/outline.md), and applicable project planning instructions.
-2. Activate `codebase-design` and read its entire `SKILL.md`.
-3. Read `brain/principles.md` fresh for this plan. Follow every principle link in the index and read each file from beginning to end.
-
-Check the returned text for each required file. If a read is summarized or a batch omits its middle, retrieve the missing contents in smaller ranges until you have seen every section. Reuse complete reads from this planning pass. A reviewer’s summary or a successful command with clipped output leaves the read incomplete.
-
-Adapt the outline using the relevant source and supplied requirements. Cite the governing principles by name in the plan overview. Resolve ordinary ambiguities from the available evidence or by [gathering context with subagents](#gather-context-with-subagents), then record the choice and rationale in the plan. If ambiguities remain, ask the user for clarification to close every gap. When asking the user questions, use the host's structured input tool with concrete options when available, or concise direct questions otherwise. Provide your recommendation for each question. Close gaps in behavior, scope boundaries, edge cases, data shapes, error handling, non-goals, and acceptance bar. Batch related questions (no more than four at a time). Stop only when the remaining decisions are resolved or the user explicitly delegates them to your discretion. Do not leave key implementation decisions for a novice reader to guess.
+Adapt the outline to the project. Cite the governing principles by name in the plan overview. Resolve ordinary choices from available evidence and record the choice and rationale. Close gaps in behavior, scope, edge cases, data shapes, errors, non-goals, and acceptance. Ask the user only about consequential unresolved decisions. Batch up to four related questions, use structured choices when available, and recommend an option. Stop for the answer unless the user delegates the decision.
 
 ## Before implementation
 
-Save the plan at the requested location, the project's established plan location, or otherwise `brain/plans/<feature-slug>/ExecPlan.md`. Before the first implementation edit or dispatch of a planned task (including a baseline trial), inspect the saved plan for the following evidence.
+Save the plan at the requested path, the project convention, or `brain/plans/<feature-slug>/ExecPlan.md`. During planning, delegate factual lookups and obtain a fresh design critique for every architectural choice. The saved-plan gate below applies only before implementation edits or implementation-task dispatch, including a baseline trial. Confirm the saved plan records each architectural choice's alternatives, fresh reviewer ranking and rationale, remaining decisions, and each ready task's prerequisites and their evidence, owner, inputs, outcome, how acceptance will be shown, and stopping point. Brief workers only on ready assignments; withhold blocked later work until ready.
 
-1. **Design evidence.** For each architectural choice governing the task, find the alternatives, the [fresh reviewer's ranking](#collaborate-on-the-architecture), and the reason for the selection in the Decision Log. Check which implementation choices remain open even when the user has approved the acceptance criteria.
-2. **A ready task.** Find the task’s prerequisites and their evidence, owner, inputs, expected outcome, verification and stopping point in the plan. Put missing details there before briefing the worker. Give each worker only its ready assignment, even when it will own later milestones.
-
-When executing, proceed to the next planned milestone without asking the user for routine next steps. Resolve ordinary implementation ambiguities autonomously within the agreed scope. Honor explicit stopping points, required approvals, and owner-only actions; when one blocks progress, record the missing decision or permission and continue independent authorized work. Follow the project's commit workflow.
+Then proceed through authorized work without routine approval pauses. Resolve ordinary implementation choices within scope; honor explicit stops, owner actions, and approvals. Record blockers and continue independent work. Follow the project commit process.
 
 ## Gather Context with Subagents
 
-Finding _facts_ is your job, never the user's. When a question needs a fact from the environment (filesystem, tools, etc.) or external sources, activate the `delegate-to-subagents` skill and dispatch a subagent to find it; don't ask the user for anything you could look up yourself. Don't block on it: a running exploration is an unsettled prerequisite, so only the questions downstream of it wait for the subagent to report.
-
-Dispatch exploration subagents to:
-
-- Read existing code in affected areas
-- Identify patterns, conventions, and dependencies
-- Map architecture relevant to the change
-- Find tests, types, and related infrastructure
-
-Dispatch research subagents to gather facts from external sources. Resolved by a subagent that activates the `research` skill. Use when knowledge outside the current working directory is required.
-
-Run multiple background subagents in parallel when investigating independent areas.
+During planning, activate `delegate-to-subagents` and dispatch every factual lookup, including background context. Send explorers to map affected code, architecture, conventions, dependencies, types, tests, and infrastructure. In each external researcher’s brief, require activation of `research`. Dispatch independent inquiries in parallel. Continue decisions and work that do not depend on their answers. Ask the user only for facts agents cannot discover.
 
 ## Size and reading scope
 
-Start with one Markdown file. At creation and each implementation checkpoint, measure the entry and any new or changed files on routine reading paths (for example, `wc -c < "$plan_file"`). Split files exceeding **12 KiB (12,288 bytes)**. Apply this rule to an oversized existing plan at its first resumed checkpoint. Skip conversion if only recording completion remains.
+Start with one Markdown file. At creation and each implementation checkpoint, measure the entry and changed files on routine reading paths in bytes. Keep one file at or below 12 KiB (12,288 bytes); do not create a sibling directory just for being at the limit. Split files over the limit, including an oversized existing plan at its first resumed checkpoint. Skip conversion when only recording completion remains.
 
-Keep the original entry path. For a split plan, create a sibling directory named after the file stem, for example `ExportPlan.md` and `ExportPlan/milestone-1.md`. Treat the entry and its linked milestone and task files as one self-contained ExecPlan.
+For a split plan, keep the entry path and create a sibling directory named for the file stem. Put the following in the entry itself:
 
-- **Entry file.** State the objective, governing constraints, next authorized action, owner and direct assignment link. If blocked, identify the blocker and who can clear it. Summarize milestone status, acceptance and dependencies. Keep the full open-task index here while it fits. When it grows too large, place task IDs, states, prerequisite edges and links in their owning milestones. Group larger indexes behind bounded, linked pages as needed. Keep the next action and decisions that govern it visible in the entry, with direct links to supporting detail. Check prerequisite summaries against the individual task records.
-- **Milestone files.** Give each milestone one file for its contract, implementation steps, granular Progress and integration proof. Before dispatch, give independently assigned tasks their own linked files. Other tasks can stay under milestone headings until the milestone exceeds the budget.
-- **Task files.** Keep the assignment, instructions, acceptance criteria and current result together. Link directly to any prerequisite result or shared decision the worker needs, using a heading anchor where appropriate. Workers read the entry, their assignment and its explicit prerequisites. They update only their assigned plan file. The parent updates shared status, dependencies and the next action at checkpoints.
+- Objective, governing constraints, next authorized action, owner, and direct assignment links.
+- Decisions governing that action, each linked to its supporting detail.
+- For every milestone, status, acceptance (met or not met), dependencies, and any blocker with the person who can clear it.
 
-Extract tasks from an oversized milestone. Move accumulated evidence or history out of an oversized task, retaining its current instructions, acceptance criteria and concise proof. If active instructions alone exceed the budget, split independently verifiable steps or link the specific contract sections they require. Archive completed summaries under the evidence preservation rules below. After restructuring, measure the resulting files and repeat until each routine file fits.
+Keep the full open-task index in the entry while it fits. When it grows too large, move task IDs, states, prerequisite edges, and links to their owning milestones. Group larger indexes behind bounded linked pages.
 
-Before removing original detail, verify that each open task, decision, acceptance criterion and unique piece of evidence has a retained home. After the moves and removals, resolve plan links from their referring files and check fragments against the final headings. Update references to moved targets. Verify that a fresh parent can identify the next action and owner from the entry alone and that a worker can execute and validate it using only the entry, assignment and cited prerequisites.
+Each milestone page holds that milestone's contract, tasks, granular Progress, decisions, and integration proof. Before dispatch, give each independently assigned task its own linked task page; other tasks may stay under milestone headings while they fit. Each task page holds its active assignment, prerequisites and evidence, inputs, current design context, outcome, acceptance evidence, and stopping boundary. Link the assignment directly to the decision and prerequisite heading anchors it needs. Moving history alone does not split an active assignment. Workers read the entry, their assignment, and its explicit prerequisites, and update only their assigned plan file. The parent updates shared status, dependencies, and next action at checkpoints.
+
+Extract tasks from an oversized milestone. Move accumulated evidence or history out of an oversized task while retaining its current assignment, instructions, acceptance criteria, and concise proof. If active instructions still exceed the limit, split independently verifiable steps or link the specific contract sections they require. Before removing original detail, verify that each open task, decision, acceptance criterion, and unique piece of evidence has a retained home. Keep active instructions and current evidence inline.
+
+After restructuring, measure the resulting entry and every routine-read file. Resolve links and heading fragments against their final locations and check prerequisite consistency. Verify that the entry alone gives the next action and owner and each worker can execute and validate using only the entry, assignment, and cited prerequisites. Repeat until all routine-read files fit.
 
 ## Write a self-contained plan
 
-Start with the user benefit and the behavior a person can observe when the work succeeds. Explain the relevant project structure, assumptions, unfamiliar terms, exact files and interfaces, commands, expected results, and safe recovery steps. Include the facts a novice needs directly in the plan. External references may supplement the instructions, but the plan must not depend on them for its current contract or next action.
+Start with the user benefit and observable outcome. Give a novice current project context, assumptions, terms, relevant files and interfaces, environment details, safe recovery, and required commands with expected results. External links may supplement, not replace, current requirements.
 
-Use milestones when work has distinct checkpoints. Each milestone must describe the work, how to verify it, and what observable result marks it complete. Add these state lines at the start of every milestone:
+Use headings such as `### Milestone 1: ...`, not `Milestone M1`. Each starts with:
 
     Status: done | in progress | open
     Acceptance: met | not met
 
-A milestone is a delivery and acceptance outcome, not automatically one task. A **task** is an independently assignable unit of work with explicit prerequisites, required inputs and current design context, an outcome, verification, and a stopping boundary. Before dispatch, assess its behavioral scope, unresolved decisions, coupled state, and verification burden. Keep each task bounded by splitting independently deliverable behaviors into separate tasks. Preserve necessary negative cases and indivisible correctness rules. A difficult but inseparable task needs clear reasoning risks and entry points, not reduced acceptance. Resolve a design uncertainty through a bounded decision or feasibility task before dependent implementation.
+Use `open` for work awaiting owner approval or external results. Use `in progress` only while work is underway. A milestone describes the work, an independently useful outcome, and acceptance evidence. It can contain several tasks. Tasks are independently assignable, with prerequisites, design context, inputs, outcome, acceptance evidence, and a stop. Before dispatch, assess behavioral scope, unresolved decisions, coupled state, and acceptance effort. Split independent behaviors and keep coupled correctness rules together. Resolve design uncertainties in bounded decision or feasibility tasks before dependent implementation. Name repository-relative files, functions and signatures, and new files. Explain affected components. State environment assumptions and give reasonable alternatives when steps or results vary across supported environments.
 
-Name files with full repository-relative paths, identify the exact functions or modules to edit, and say where new files belong. Explain how affected areas fit together. State environment assumptions and provide reasonable alternatives when commands or results vary by environment.
-
-Design steps to be repeatable. Explain how to detect and recover from a partial failure, including safe retries and backups or fallbacks for destructive work. Prefer additive, testable changes that can be validated before replacing existing behavior.
+Make steps repeatable. Explain how to detect and recover from partial failures, including safe retries and backups or fallbacks for destructive work. Keep established behavior available until its replacement meets acceptance. For difficult inseparable work, state the risks and affected entry points; keep coupled correctness rules and necessary negative cases together.
 
 ### Collaborate on the architecture
 
-For architectural decisions, trace every system the change touches, then sketch 2-3 different shapes for it (types, signatures, module boundaries). Before you pick one, dispatch a fresh subagent and instruct it to: activate the `codebase-design` skill and critique, grade, and rank your designs. For designs that replace working code, include the proposed candidate, comparison and later promotion task in the reviewer's brief. Use that feedback to pick the one where each piece of state has one owner, each task has one way to do it, and callers need to know least. If the best design isn't obvious, ask the user to pick.
+For each architectural decision, trace every affected system and sketch 2-3 designs with types, signatures, and module boundaries. Before choosing, dispatch a fresh read-only reviewer during planning, even if another coordinator owns implementation. Have them activate `codebase-design` and critique, grade, and rank each design. For replacements, include the working implementation, candidate, comparison, and promotion task in the brief.
 
-Obtain the read-only critique during planning, even when a later coordinator owns implementation assignments. Record the alternatives, the returned ranking and how it affected the choice in the `Decision Log`. If the review is unavailable, record the blocker.
+Have the reviewer grade state ownership, duplicated ways to perform a task, and required caller knowledge. Favor one owner, one way per task, and simple callers. Ask the user to choose if the best design remains unclear. Record alternatives, ranking, and its influence in the Decision Log. If review is unavailable, record the blocker.
 
 ### Redesign check
 
-For changes touching existing code, apply redesign-from-first-principles:
-
-> "If we were building this from scratch with this requirement, what would we build?"
-
-Don't bolt changes onto existing designs - redesign holistically.
+For changes to existing code, ask: “If building from scratch for this requirement, what would we build?” Redesign coherently rather than bolting on changes.
 
 ## Validation and observable acceptance
 
-Validation is required. State the exact test commands for the project's toolchain, their working directories, expected results, and how to interpret failures. Cover new behavior, relevant error cases, and existing behavior that must remain intact. Include expected output and diagnostic messages so a novice can distinguish success, a product defect, and a missing environment prerequisite. Mark proposed results as expectations until they have actually been observed.
+Define each milestone's observable outcome, acceptance evidence, and any correctness invariants shared across tasks. Keep decisive outputs and current observed results in this section, including earlier checkpoints; do not only refer to another section. Reuse results that cover the accepted behavior on the matching integrated revision and relevant platform or configuration. Component results prove only component behavior; require integrated evidence when acceptance depends on combined behavior.
 
-Explain how to start or exercise the system when applicable. Demonstrate useful behavior beyond compilation through a small end-to-end scenario, direct CLI invocation, or request/response example with specific inputs and outputs. For an internal change, identify a test or observable scenario that exposes its effect; for a bug fix, record how the reproducer fails before the change and passes after it. Successful compilation alone does not establish acceptance.
-
-Run the relevant checks at each milestone and retain concise evidence of the actual result. If a check cannot run, state why and what remains unverified rather than treating planned verification as proof. Use small transcripts, file-scoped diffs, or focused excerpts that show what establishes success; keep full run logs behind evidence references.
-
-When several tasks contribute to a milestone, name their shared invariants and the integration task or milestone check that proves their combined behavior. Run that proof against the integrated result, including relevant regression and negative cases. Passing individual tasks, clean Git merges, or checked progress entries do not establish milestone acceptance while that proof remains missing.
+A command is mandatory only when the user, repository instructions, or accepted plan makes it part of acceptance. Otherwise, leave extra checks to the implementer. For required commands, record invocation, working directory, expected result, and failure meaning. Give inputs, outputs, and error cases as needed; compilation proves only that code builds. Separate expectations from observed evidence. If required proof is unavailable, name the owner action or result still pending and state when no external result is available. Leave acceptance open and continue independent work. Keep evidence concise and link full logs only when useful.
 
 ## Required living sections
 
-Every ExecPlan keeps these sections current. In a split plan, keep shared state in the entry and local detail in its owning milestone or task file. Apply the outline across those files.
+Every plan has `Purpose / Big Picture`, `Progress`, `Surprises & Discoveries`, `Decision Log`, `Outcomes & Retrospective`, `Context and Orientation`, `Plan of Work`, `Concrete Steps`, and `Validation and Acceptance`, plus task-specific recovery, interfaces, or evidence sections. In split plans, the entry owns shared status and next actions; milestone and task files own local detail.
 
-- `Purpose / Big Picture` explains the user outcome and how to observe it.
-- `Progress` records completed work, current work, and the next action in a milestone-tagged checklist.
-- `Surprises & Discoveries` records relevant findings with concise evidence.
-- `Decision Log` records current decisions and why they were made.
-- `Outcomes & Retrospective` states what is complete, what remains, and the task's outcomes and evidence, with links to separately persisted durable lessons.
+`Progress` uses tags exactly like `[milestone-1]`, matching each numbered milestone heading. Completed work has a checked item with its actual date; open work stays unchecked. Update milestone status, acceptance, and affected progress entries together. Mark a milestone done only when its acceptance has evidence. Keep discoveries and decisions concise with evidence and rationale. At major checkpoints, compare outcomes with the purpose and say what remains.
 
-Plans are temporary and may be deleted. Persist reusable lessons and rules when identified, using the repository's existing knowledge base or documentation conventions. If no suitable destination exists, create a focused guidance document outside temporary plan directories and link it from the repository's documentation navigation. Keep only a link in the plan. Before archiving or deleting a plan, extract any durable guidance still stored only there and verify the saved document and its navigation links. Keep the plan's task-specific contract, decisions, and evidence intact.
+On discovering a reusable rule or lesson, move its text to durable project guidance immediately, leaving only its link in the plan. If needed, create a page outside the plan directory and add it to project documentation navigation.
 
-Each milestone has matching Progress entries tagged `[milestone-X]`; split partially completed work into completed and remaining steps. A completed milestone uses `Status: done`, `Acceptance: met`, and checked entries such as `- [x] (YYYY-MM-DD) [milestone-X] ...`. Open or in-progress work keeps its remaining entries unchecked. Update the milestone's status, acceptance, and every affected Progress entry in the same edit. Do not mark work done without evidence that its acceptance is met.
-
-Batch routine progress bookkeeping at meaningful checkpoints, preserving required checks and synchronized milestone state. Record material changes and blockers promptly, and honor host-required user-facing progress updates independently of plan edits.
-
-Milestones describe the goal, work, result, and proof in prose; Progress tracks the granular steps. Make each milestone independently verifiable and useful toward the overall outcome. Include the context needed for that milestone even when brevity would suggest dropping it. At major milestones or completion, compare the results with the original purpose in `Outcomes & Retrospective`.
-
-Record tasks, their prerequisites, and completion evidence in the plan, mapped to milestones and Progress. A **task graph** records tasks and their explicit prerequisite relationships; named tasks with prerequisite lists are sufficient to describe it. Progress entries track a task's state, and one task may span several entries. Do not infer dependencies from checklist order or duplicate work as both a whole-milestone task and its component tasks. A ready task still requires current authorization. Shared files or state can require serialization even without a dependency edge.
+Batch routine progress updates at checkpoints. Record material changes and blockers promptly, and keep required user-facing updates independent of plan bookkeeping. Tasks and prerequisites form an explicit graph; do not infer dependencies from checklist order or duplicate a whole milestone as component tasks. A task may span progress entries. Shared state may require serialization even without a task dependency.
 
 ## Prototypes and migration paths
 
-When a significant unknown could invalidate the design, plan a feasibility milestone before integration. Give each independent unknown its own runnable task, temporary file or function, exact command, and observable pass and failure criteria. Use separate scratch files when the eventual implementations share a module. Read relevant dependency source or documentation and record the findings.
+For feasibility or replacement work, read relevant dependency source or documentation and record the findings. When significant uncertainty could invalidate the design, group the feasibility tasks in a milestone before integration. Give each independent question a bounded task with a separate scratch implementation, exact inputs, how to run it, observable success/failure criteria, a stopping point, and a later dependent task.
 
-When the final design changes a working implementation, keep it intact throughout the experiment. This includes changing a function body behind an unchanged interface. Compare the same logical cases through inputs each implementation accepts. Check candidate-only inputs against expected results. Name both implementations and the exact comparison call for each. Give promotion its own task in the task graph, even when the final design reuses the original function. State when to rework or discard a failed candidate. Before handing off the saved plan, ask the architecture reviewer to read its tasks and identify the unchanged implementation, separate candidate, comparison task and dependent promotion task. If review is unavailable, perform this check yourself and record that limit. Confirm the comparison can run from its listed prerequisites. Correct missing prerequisites, unsupported calls or premature edits to the original before delivery.
+When changing a working implementation, including a function body behind an unchanged interface, keep the original intact throughout the experiment and build a separate candidate. Specify the exact invocation and inputs for each path on the same logical cases, plus expected results for candidate-only inputs where relevant. Make promotion a separate task gated by the comparison, and state when to discard or rework a candidate.
 
-During a migration, keep old and new implementations alongside one another when that reduces risk or preserves working tests. Specify how to validate both paths on the same relevant inputs, what differences are acceptable, and what evidence permits switching the default. Describe how to retire the old path safely with tests and a recovery strategy. Prefer additive changes followed by removal only after the replacement has met its acceptance criteria.
+Before handoff, have the reviewer check the task graph for the unchanged path, candidate, comparison, dependent promotion, and runnable prerequisites. If unavailable, perform this check yourself and record the limit. Correct missing prerequisites, unsupported calls, or premature edits before delivery. For migrations, compare paths on shared inputs, define acceptable differences and the evidence needed to switch defaults, and explain safe retirement and recovery. Retire the old path only after acceptance.
 
 ## Reconcile the plan as work changes
 
-Reconcile an existing plan whenever you resume work, change scope or approach, complete a milestone, or stop work for a checkpoint. Compare the active plan with the current source, tests, task status, and user instructions. Correct the plan from current evidence; a plan's earlier status, transcript, or approval claim does not establish what is true now.
+Reconcile on resume, scope or approach changes, milestone completion, and stop. Edit the requested destination; when working from a copy, preserve source inputs. Compare the plan with current source, tests, task state, and user instructions. Update every affected active section, including purpose, scope, acceptance, decisions, dependencies, milestones, progress, and next action; a new note cannot fix stale instructions elsewhere.
 
-Replace outdated statements wherever they appear in active sections. A correction only in a new note is insufficient. Update the sections affected by the change, including milestone states and Progress, Concrete Steps, Validation and Acceptance, Decision Log, Outcomes, and the next action. When scope or approach changes, also update the purpose, acceptance, dependencies, and remaining milestones as needed.
-
-In Concrete Steps, lead with the next unfinished, authorized action. Remove completed implementation instructions or label them explicitly completed. Keep past command results as verification evidence rather than presenting them as work still to do.
-
-At a stop, leave a reader able to tell what has been verified, what remains unfinished, who owns the next action, and what to do next. If current evidence cannot be inspected, state that limit instead of claiming the work is complete or unchanged.
+Lead `Concrete Steps` with the next authorized action. Remove completed instructions or mark them complete; retain actual results as evidence. At a stop, state what is verified, what remains, the next owner/action, and any blocker. If current state cannot be inspected, mark it unverified.
 
 ## Keep the current contract separate from history
 
-The active plan is the single place to learn current requirements, decisions, status, safety limits, and next steps. Keep pending recovery instructions, security and authorization boundaries, owner actions, and external validation inline in active sections whenever they constrain the work. State who must act, what approval is required, what has or has not happened, and the condition for recovery. Never rely on an old transcript or a separate history file to establish current permission or status.
+The active plan is the source for current requirements, decisions, status, security and authorization boundaries, recovery, owner actions, and next steps. Keep safety limits, pending recovery steps, approval requirements, external validation, and retention conditions inline. Record who must act, what has happened, what remains pending, and the conditions for recovery. Establish permission and status from current evidence. Treat transcripts and archived records as historical context.
 
-Give current requirements and active decisions stable headings or identifiers when tasks reference them. Keep the required facts inline in the self-contained plan and update affected task references when a decision changes.
+Use stable headings or IDs for requirements and decisions referenced by tasks, and update affected references when these change. For substantive scope or approach changes, update affected sections and record dated rationale. Routine edits need no revision footer.
 
-Preserve useful task-specific decisions and unique evidence before moving material out of the active plan. Keep evidence needed for current status or acceptance inline. For historical material that can leave the active plan, first reuse an existing retained artifact or create a clearly labeled sibling snapshot. Add a link to it under a clearly titled historical section, verify that the target exists and still contains the unique dates, commands, results, or decisions being moved, and only then replace the inline material. A link to the active plan itself is not an archive. If the archive cannot be verified, keep the evidence inline and report the limitation.
+Before archiving or removing the plan, save any reusable guidance still stored only there. Verify all saved guidance pages and their documentation navigation links before archival or removal. Preserve the task's contract, decisions, and evidence.
 
-For substantive changes in scope or approach, record what changed and why in the relevant living sections, including a dated decision when needed. Routine progress or editorial corrections need only update the affected current sections; they do not require a separate revision footer.
+Keep current acceptance evidence inline. Before removing historical material, save its useful decisions and unique evidence in an existing artifact or a labeled sibling snapshot. If the preferred archive is unavailable, use the other location. Link the artifact from a titled historical section and verify it retains the original dates, commands, results, or decisions. A self-link cannot archive the plan. If neither archive can be created or verified, keep the evidence inline. Tell the user “I kept [evidence] in the plan because [specific archive failure].”
 
 ## Formatting and evidence
 
-Write a saved ExecPlan as plain Markdown. If delivering the plan in a response, use one fenced `md` block and indent any nested examples rather than adding inner fences. Use headings and readable prose; reserve checkboxes for `Progress`. Prefer prose to tables or long lists in narrative sections. Keep examples and captured output short and focused on proof.
+Write plans as plain Markdown. In chat, use one fenced `md` block and indent nested examples. Use headings and readable prose; reserve checkboxes for Progress and prefer prose over tables or long lists in narrative sections. Keep examples and evidence excerpts short.

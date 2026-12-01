@@ -74,6 +74,8 @@ rtk proxy <cmd>       # Run raw (no filtering) but track usage
 
 ### Exceptions
 
+Never prefix commands with `rtk` in documentation files or examples meant for instructional purposes.
+
 Do not use `rtk` when it would prevent the command from doing its intended work:
 
 - Commands that must directly mutate the codebase where `rtk` would run in check-only, dry-run, filtered, or non-mutating mode.

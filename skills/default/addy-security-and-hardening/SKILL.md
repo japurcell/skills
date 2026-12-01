@@ -306,6 +306,10 @@ When you defer a fix, document the reason and set a review date.
 
 ### Supply-Chain Hygiene
 
+#### When to Run a Dependency Audit
+
+Run a fresh native audit when dependencies or installation controls change, when explicitly requested, or when a standing project, CI, or release gate requires it. Review supply-chain risk for dependency or package-trust changes and explicit supply-chain requests, even when the dependency graph is unchanged. For unrelated work, a fresh scan is discretionary.
+
 Do not assume npm or treat the nearest manifest as the install root. Apply this order:
 
 1. **Find the installation boundary and manager.** Use the workspace root that owns the lockfile, or an independent nested project only when it is outside that workspace. There, corroborate `packageManager` (when present), the lockfile, and CI; stop on disagreement or competing lockfiles. Pin the manager version and use the matrix in `../../../references/security-checklist.md`.
@@ -456,7 +460,7 @@ container.textContent = await llm.reply(userMessage);
 ### Infrastructure
 - [ ] Security headers configured (CSP, HSTS, etc.)
 - [ ] CORS restricted to known origins
-- [ ] Dependencies audited for vulnerabilities
+- [ ] Dependency audit findings triaged by reachability when an audit is in scope (see [When to Run a Dependency Audit](#when-to-run-a-dependency-audit))
 - [ ] Error messages don't expose internals
 
 ### Supply Chain
@@ -508,9 +512,10 @@ For detailed security checklists and pre-commit verification steps, see `../../.
 
 ## Verification
 
-After implementing security-relevant code:
+After implementing security-relevant code, apply the checks relevant to the change. Use [When to Run a Dependency Audit](#when-to-run-a-dependency-audit) to determine whether a fresh audit is in scope.
 
-- [ ] The native audit has no unmitigated reachable critical/high findings; CI preserves the authoritative lockfile and blocks unreviewed dependency scripts
+- [ ] CI preserves the authoritative lockfile and blocks unreviewed dependency scripts
+- [ ] For an in-scope dependency audit, no unmitigated reachable critical/high findings remain
 - [ ] No secrets in source code or git history
 - [ ] All user input validated at system boundaries
 - [ ] Destructive filesystem operations resolve symlinks, then verify allowlisted root, minimum depth, and ownership before running

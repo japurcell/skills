@@ -30,7 +30,7 @@ Does the code do what it claims to do?
 - Does it match the spec or task requirements?
 - Are edge cases handled (null, empty, boundary values)?
 - Are error paths handled (not just the happy path)?
-- Does it pass all tests? Are the tests actually testing the right things?
+- What behavior do the existing tests cover? Would they catch a regression in this change?
 - Are there off-by-one errors, race conditions, or state inconsistencies?
 
 ### 2. Readability & Simplicity
@@ -192,15 +192,7 @@ This prevents authors from treating all feedback as mandatory and wasting time o
 
 ### Step 5: Verify the Verification
 
-Check the author's verification story:
-
-```
-- What tests were run?
-- Did the build pass?
-- Was the change tested manually?
-- Are there screenshots for UI changes?
-- Is there a before/after comparison?
-```
+Assess the evidence for the changed behavior. Existing CI results, manual observations or a source inspection may answer the review question. Check that cited results cover the relevant revision and conditions. Use judgment about additional checks and honor any user or repository requirement, including a fresh run when specified.
 
 ## Multi-Model Review Pattern
 
@@ -295,7 +287,7 @@ Part of code review is dependency review:
 
 1. **Read the changelog, not just the version number.** Semver is a promise the maintainer may not have kept — a "patch" can carry a behavioral change. For a major bump, read the migration notes and find what breaks.
 2. **One dependency per change.** Upgrade and merge them individually (or in small related groups). When a bulk bump breaks the build, you've lost which package did it; a single-package change makes the cause obvious and the revert clean.
-3. **Let the tests decide.** The upgrade is verified by a green suite before _and_ after, not by "it installed." If coverage around the dependency's behavior is thin, that gap is the real finding — add a test first.
+3. **Assess compatibility.** Use the behavior this project relies on to judge the upgrade evidence. If a material compatibility question remains, identify the gap and decide whether a focused comparison would resolve it. If relied-on behavior lacks a regression test, request one before upgrading, even when a manual comparison passes.
 4. **Mind the transitive graph.** Most installed packages are ones nobody chose directly. Review the lockfile diff, not just `package.json`; a single direct bump can pull in dozens of indirect changes.
 5. **Keep the lockfile honest.** Commit it, review its diff, and never hand-edit it. The lockfile is the thing that actually pins what ships.
 
@@ -347,9 +339,7 @@ For triaging `npm audit` findings and supply-chain risk (typosquatting, compromi
 
 ### Verification
 
-- [ ] Tests pass
-- [ ] Build succeeds
-- [ ] Manual verification done (if applicable)
+- [ ] Evidence covers the affected behavior and any explicitly required checks
 
 ### Verdict
 
@@ -374,7 +364,7 @@ A timed-out, interrupted, or incomplete review supplies partial findings. State 
 | "I wrote it, so I know it's correct"             | Authors are blind to their own assumptions. Every change benefits from another set of eyes.                                                                                   |
 | "We'll clean it up later"                        | Later never comes. The review is the quality gate — use it. Require cleanup before merge, not after.                                                                          |
 | "AI-generated code is probably fine"             | AI code needs more scrutiny, not less. It's confident and plausible, even when wrong.                                                                                         |
-| "The tests pass, so it's good"                   | Tests are necessary but not sufficient. They don't catch architecture problems, security issues, or readability concerns.                                                     |
+| "The tests pass, so it's good"                   | Passing tests cover their assertions. Review architecture, security, and readability on their own merits.                                                     |
 | "The refactor makes it cleaner"                  | Relocating complexity isn't reducing it. If the reader still holds the same number of concepts, the structure didn't improve — look for the version where branches disappear. |
 | "It's only a small addition to this file"        | Small diffs still push files past a healthy size and bolt branches onto unrelated flows. Judge the resulting structure, not the diff size.                                    |
 | "It's just a version bump"                       | A bump is a behavior change you didn't write. Read the changelog; semver doesn't guarantee no breakage.                                                                       |
@@ -403,9 +393,7 @@ After review is complete:
 
 - [ ] All Critical issues are resolved
 - [ ] All Required (no-prefix) changes are resolved or explicitly deferred with justification
-- [ ] Tests pass
-- [ ] Build succeeds
-- [ ] The verification story is documented (what changed, how it was verified)
-- [ ] Dependency upgrades were reviewed against their changelog, isolated per package, and verified by a green suite with the lockfile diff reviewed
+- [ ] The verdict records what changed, how it was assessed, and any outstanding requirements
+- [ ] Dependency upgrades were reviewed against their changelog, isolated per package, and assessed for compatibility with the lockfile diff reviewed
 
 **Presumptive blockers:** surface and propose the simpler design for each of these; escalate to Required only when the change actively makes structure worse: a refactor that relocates complexity instead of reducing it; a change that pushes a file past the size boundary with no decomposition; feature logic added to a shared module; a near-duplicate of an existing canonical helper; a silent fallback that hides an unclear invariant.

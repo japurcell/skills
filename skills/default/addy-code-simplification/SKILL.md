@@ -13,7 +13,7 @@ Simplify code by reducing complexity while preserving exact behavior. The goal i
 
 ## When to Use
 
-- After a feature is working and tests pass, but the implementation feels heavier than it needs to be
+- After a feature is working, when the implementation feels heavier than it needs to be
 - During code review when readability or complexity issues are flagged
 - When you encounter deeply nested logic, long functions, or unclear names
 - When refactoring code written under time pressure
@@ -38,7 +38,7 @@ ASK BEFORE EVERY CHANGE:
 → Does this produce the same output for every input?
 → Does this maintain the same error behavior?
 → Does this preserve the same side effects and ordering?
-→ Do all existing tests still pass without modification?
+→ Which existing tests or contracts define this behavior, and are they left intact?
 ```
 
 ### 2. Follow Project Conventions
@@ -156,21 +156,13 @@ Scan for these patterns — each one is a concrete signal, not a vague smell:
 
 ### Step 3: Apply Changes Incrementally
 
-Make one simplification at a time. Run tests after each change. **Submit refactoring changes separately from feature or bug fix changes.** A PR that refactors and adds a feature is two PRs — split them.
+Make one simplification at a time. Choose checks according to the task and applicable project requirements; no fixed suite is mandatory after every edit. If a check runs, report its result and undo or correct behavior changes; never claim an unrun check passed. **Submit refactoring changes separately from feature or bug fix changes.** A PR that refactors and adds a feature is two PRs — split them.
 
-```
-FOR EACH SIMPLIFICATION:
-1. Make the change
-2. Run the test suite
-3. If tests pass → commit (or continue to next simplification)
-4. If tests fail → revert and reconsider
-```
-
-Avoid batching multiple simplifications into a single untested change. If something breaks, you need to know which simplification caused it.
+Avoid batching multiple simplifications into a single change; separate edits are easier to review and reconsider.
 
 **The Rule of 500:** If a refactoring would touch more than 500 lines, invest in automation (codemods, sed scripts, AST transforms) rather than making the changes by hand. Manual edits at that scale are error-prone and exhausting to review.
 
-### Step 4: Verify the Result
+### Step 4: Review the Result
 
 After all simplifications, step back and evaluate the whole:
 
@@ -316,13 +308,10 @@ function UserBadge({ user }: Props) {
 - Batching many simplifications into one large, hard-to-review commit
 - Refactoring code outside the scope of the current task without being asked
 
-## Verification
+## Review Criteria
 
 After completing a simplification pass:
 
-- [ ] All existing tests pass without modification
-- [ ] Build succeeds with no new warnings
-- [ ] Linter/formatter passes (no style regressions)
 - [ ] Each simplification is a reviewable, incremental change
 - [ ] The diff is clean — no unrelated changes mixed in
 - [ ] Simplified code follows project conventions (checked against CLAUDE.md or equivalent)

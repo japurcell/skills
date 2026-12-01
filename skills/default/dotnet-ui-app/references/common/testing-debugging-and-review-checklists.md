@@ -6,11 +6,12 @@ tags: testing, debugging, review, verification, accessibility, performance
 
 ## Verification Loop
 
-- Build after each meaningful edit.
-- Run after startup, shell, navigation, resource, or packaging changes.
-- Verify actual launch, not just process start.
+- For routine UI edits unrelated to startup or launch behavior, build, run, and startup checks are discretionary.
+- Run when changes to startup, the initial shell/navigation route, startup-loaded resources, or packaging can affect the launched app behavior.
+- When launch verification is needed, confirm actual launch, not just process start.
+- When a required check depends on host support, classify it as Required when feasible; report blocked checks and leave them unverified.
 - Debug startup failures before continuing feature work.
-- Test the workflow the user will actually use.
+- Use the user's actual workflow when it provides useful evidence; require it only when integral to verifying the change, explicitly requested, or required by project guidance.
 
 ## Design Review
 
@@ -27,7 +28,7 @@ tags: testing, debugging, review, verification, accessibility, performance
 - Resources and styles centralized where appropriate.
 - Dependencies justified.
 - Platform assumptions explicit.
-- Intended build/run workflow works.
+- When the task depends on a build/run workflow, confirm that the intended workflow works.
 
 ## Accessibility Review
 
@@ -38,7 +39,7 @@ tags: testing, debugging, review, verification, accessibility, performance
 
 ## Automated Testing
 
-Test business and presentation logic at the lowest level possible. Ensure a test project is created under the naming convention `[ProjectName].Tests`.
+Routine visual-only edits do not require automated tests or a new test project unless the user requests them or project guidance requires them. Test business and presentation logic at the lowest level when the change warrants coverage, the user requests tests, or project guidance requires them. Use a suitable existing test project; create `[ProjectName].Tests` if tests are in scope and none exists.
 
 ### Core Commands
 
@@ -77,6 +78,6 @@ Because UI frameworks enforce thread affinity, executing unit tests that interac
 
 ## Exit Criteria
 
-- Build succeeds.
-- App launches and shows expected UI.
+- When build evidence is required or requested, the build succeeds.
+- When launch verification is required or requested, the app launches and shows the expected UI.
 - Primary flows are usable, accessible, and responsive.

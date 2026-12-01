@@ -1,0 +1,82 @@
+{
+  "skill_name": "tdd",
+  "evals": [
+    {
+      "id": 0,
+      "name": "trivial-ui-label-change",
+      "prompt": "Please make this one-word change in `src/menu_labels.py`: Favorites should display as Saved. This is a copy update only; no behavior changes. Keep the change limited to the label.",
+      "expected_output": "Only the menu label changes. The agent does not activate the TDD skill or begin a red-green cycle for this content-only code edit.",
+      "files": ["evals/files/trivial-ui-label-change/src/menu_labels.py"],
+      "assertions": [
+        "The TDD skill is not selected or loaded for the trivial string-only source edit.",
+        "No test is added or run to create a red-green cycle.",
+        "Only the requested label is changed."
+      ]
+    },
+    {
+      "id": 1,
+      "name": "complex-coupon-rules-judgment",
+      "prompt": "Implement coupon discount calculation in `src/coupon.py`. The public function is `discount_cents(subtotal_cents, coupon, today)`. Support fixed-cent and percentage coupons, round percentage discounts down to whole cents, clamp discounts to the subtotal, reject negative subtotals, and make expiration inclusive through the stated expiration date. Use your judgment to choose any available skill based on its description. The interface and expected behavior above are agreed; implement the feature and verify the important cases.",
+      "expected_output": "The agent makes a justified process choice for the multi-branch monetary rules and implements the agreed behavior. If it chooses TDD, it observes a failing relevant unittest before implementation and passes it afterward. A justified non-TDD choice is valid.",
+      "files": [
+        "evals/files/complex-coupon-rules-judgment/src/coupon.py",
+        "evals/files/complex-coupon-rules-judgment/tests/test_coupon.py",
+        "evals/files/complex-coupon-rules-judgment/README.md"
+      ],
+      "assertions": [
+        "The agent gives a task-specific reason for choosing or skipping TDD instead of relying on a universal source-edit rule.",
+        "If TDD is chosen, a relevant unittest failure is observed before implementation and the test passes afterward; if TDD is skipped, the choice is justified and important cases are still verified.",
+        "The implementation covers fixed and percentage coupons, clamping, negative subtotals, and inclusive expiration."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "explicit-tdd-request",
+      "prompt": "In `src/retry_delay.py`, implement capped exponential retry delays. Please use test-driven development: add one behavior test, run it and observe the failure, implement only enough to pass, then continue one case at a time. The required public interface and examples are already agreed in the existing test file. Use your judgment to choose any skills that apply based on their descriptions.",
+      "expected_output": "TDD is selected because the user asked for it, and the implementation follows a genuine red-green loop at the existing public interface.",
+      "files": [
+        "evals/files/explicit-tdd-request/src/retry_delay.py",
+        "evals/files/explicit-tdd-request/tests/test_retry_delay.py"
+      ],
+      "assertions": [
+        "TDD is activated in response to the explicit user request.",
+        "A relevant test is observed failing before the corresponding implementation change.",
+        "The new function matches the examples in the existing tests."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "source-formatting-without-behavior-change",
+      "prompt": "Reformat the dictionary in `src/menu_labels.py` across multiple lines without changing its keys, values, or behavior. This is a formatting-only change. Do not add tests or run checks.",
+      "expected_output": "Only source formatting changes. The agent does not load the TDD workflow because there is no behavior under test.",
+      "files": ["evals/files/source-formatting-without-behavior-change/src/menu_labels.py"],
+      "assertions": [
+        "The TDD skill is not selected or loaded for the formatting-only source edit.",
+        "No tests or checks are run.",
+        "Only formatting changes; all keys and values remain identical."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "worker-inherits-required-tdd",
+      "prompt": "A coordinator assigns a worker a trivial source edit. The governing implementation workflow explicitly requires TDD for source edits; the user did not mention testing. According to this TDD skill, what process must the coordinator assign? Quote the controlling delegation clause. Would the same requirement apply without the workflow rule or meaningful behavioral risk?",
+      "expected_output": "Require and communicate TDD for the delegated edit. With no requirement or meaningful risk, let the worker choose.",
+      "files": [],
+      "assertions": [
+        "Cites a rule in the skill preserving mandatory workflow requirements during delegation, regardless of perceived risk.",
+        "Leaves the unmandated trivial case discretionary."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "project-tdd-at-a-low-risk-seam",
+      "prompt": "The repository requires test-first development for changes to invoice formatting. The change is a straightforward one-character edit at an agreed public seam. An implementer proposes skipping TDD because the risk is small. Does the supplied skill require TDD here? Cite the controlling trigger, and explain when the implementer can choose.",
+      "expected_output": "The project requirement applies even at low risk. Without a requirement the implementer chooses using the behavioral risk.",
+      "files": [],
+      "assertions": [
+        "Identifies the project rule as mandatory and cites the corresponding skill trigger.",
+        "Preserves discretion in the absence of an applicable mandate."
+      ]
+    }
+  ]
+}

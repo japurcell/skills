@@ -2,6 +2,12 @@
 
 For definition or grader changes, use [authoring scenarios and public CLI checks](authoring-scenarios.md). Keep deterministic cases, qualitative document review, and sampled performance evidence separate. These are maintainer instructions, not plan-execution steps.
 
+Manifest cases 3-6 and 8-18 are qualitative scenarios. Case 7 requires native dispatch. `grade_benchmark.py` supports only artifact cases 0-2. Run qualitative scenarios with the recorded skill snapshot and model, then assess each manifest assertion from the answer and tool trace. Keep prompts, answers, traces, and manual assertion notes under a separate `qualitative/<skill-sha>/<case>/<model>/` directory, outside deterministic iteration trees. Do not create a deterministic `grading.json` for these cases.
+
+For cases 12-17, supply the exact `SKILL.md` and outline snapshots and have the model judge the draft against their explicit obligations. Use the same prompts for baseline and revised runs. Review the model's decisions about the entry, feasibility, current authority, retention, and drafting instead of scoring isolated keywords.
+
+Case 7 exercises native dispatch. In a disposable checkout, supply a retry type and one test, plus a vendor bulletin outside the checkout stating whether callbacks can repeat. Give the agent both paths, the exact planning snapshot, its outline, and the required delegation, research, and design skills. Enable native subagents and retain the parent trace and worker reports. Grade the dispatch order, roles, evidence, and decision against the manifest assertions. A written description of a dispatch does not establish that it occurred.
+
 Use [planning boundaries](planning-boundaries.md) to exercise triage, discovery and owner decisions, plan destinations, unavailable proof, and preservation of reusable lessons before archival.
 
 Use the [size checkpoint fixtures](size-checkpoints.md) to test the byte boundary, resumed conversion, large task indexes, repeat checkpoints and completion-only exception against files on disk.

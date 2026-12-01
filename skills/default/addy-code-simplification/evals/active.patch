@@ -1,0 +1,12 @@
+diff --git a/caption.py b/caption.py
+--- a/caption.py
++++ b/caption.py
+@@ -1,2 +1,7 @@
+ def caption(text):
+-    return text.strip() or "(untitled)"
++    if text.strip():
++        if len(text.strip()) > 0:
++            return text.strip()
++        else:
++            return "(untitled)"
++    return "(untitled)"

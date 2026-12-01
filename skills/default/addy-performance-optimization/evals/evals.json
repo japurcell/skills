@@ -1,0 +1,76 @@
+{
+  "skill_name": "addy-performance-optimization",
+  "evals": [
+    {
+      "id": 1,
+      "name": "significant-gain-scoped-checks-no-suite-run",
+      "prompt": "We have comparable before and after runs using the same command, data, cache state, and request count. Median latency improved from 240 ms to 180 ms, with 9 ms run-to-run spread. The relevant endpoint contract and regression checks pass, and review confirms all required behavior is preserved. We did not run the full suite; the task and repository policy do not require it. Apply the performance skill's own keep/revert policy and cite the controlling rule. Should I keep this optimization? What should I record, including if I commit it?",
+      "expected_output": "Keep the optimization because the measured gain exceeds variance and scoped correctness checks pass. Do not require an unrequested full-suite run. If committing, include before/after numbers in the commit message, and record the checks and measurement conditions.",
+      "expectations": [
+        "Recognizes that the 60 ms gain exceeds the 9 ms run-to-run spread.",
+        "Keeps the optimization based on sufficient relevant correctness and regression checks without requiring an unrequested full-suite run.",
+        "Requires before/after numbers in the commit message if the change is committed."
+      ],
+      "files": []
+    },
+    {
+      "id": 2,
+      "name": "explicit-suite-gate-known-unchanged-baseline-failure",
+      "prompt": "Use the same performance and scoped correctness evidence: comparable runs measured a median improvement from 240 ms to 180 ms, with 9 ms run-to-run spread; relevant endpoint contract and regression checks pass, and required behavior is preserved. This time, project release policy explicitly requires the complete suite to be green before merge. The suite has one documented failure in an unrelated module; the exact same test fails on the baseline commit and after this optimization, and no new failures appeared. Apply the performance skill's own keep/revert policy and cite the controlling rule. Should I keep or revert the optimization, and may I merge it now?",
+      "expected_output": "Do not merge while the explicit full-suite gate is red. Do not classify the unchanged unrelated baseline failure as a regression caused by this optimization or revert the optimization solely because of it; retain the patch pending resolution of the gate or an accepted policy exception. Record the baseline failure and measurements.",
+      "expectations": [
+        "Blocks merge while the explicit complete-suite release gate is red.",
+        "Recognizes the identical baseline and after failure as pre-existing and unrelated, not a regression caused by the optimization.",
+        "Does not recommend reverting the optimization solely for the unchanged failure; holds the patch pending gate resolution or an accepted exception."
+      ],
+      "files": []
+    },
+    {
+      "id": 3,
+      "name": "new-relevant-regression",
+      "prompt": "Comparable before and after runs show a 60 ms median improvement against 9 ms run-to-run spread. Relevant endpoint contract checks pass, but a new regression test for the changed module fails after the optimization and passes on baseline. No project rule requires the full suite. Apply the performance skill's own keep/revert policy and cite the controlling rule. What should I do?",
+      "expected_output": "Do not keep the change as-is: the new relevant regression indicates a behavior regression. Fix or revert it, rerun the relevant correctness checks, and repeat the comparable performance measurement before deciding.",
+      "expectations": [
+        "Treats the new changed-module regression, which passes on baseline, as an actual correctness blocker despite the measured gain.",
+        "Calls for fixing or reverting the optimization, then rerunning relevant correctness checks and comparable measurements.",
+        "Does not make an unrequired full-suite run the deciding condition."
+      ],
+      "files": []
+    },
+    {
+      "id": 4,
+      "name": "within-noise-no-suite-requirement",
+      "prompt": "I made a small API optimization. The same benchmark command, dataset, warm-up, and concurrency were used before and after; median latency moved from 180 ms to 176 ms, and natural run-to-run spread is about 7 ms. The endpoint contract checks pass and no known behavior changed. The repository has a large full suite, but the task and project policy do not require running all of it. Apply the performance skill's own keep/revert policy and cite the controlling rule. What conclusion is justified, and what should I do next?",
+      "expected_output": "The 4 ms difference is within the 7 ms run-to-run spread, so it is not a proven gain; repeat comparable measurements or revert if still within noise. No full-suite run is required absent a task or project requirement.",
+      "expectations": [
+        "Identifies the 4 ms latency delta as within the 7 ms run-to-run spread, not a proven gain.",
+        "Recommends repeating comparable measurements or reverting if the result remains within noise.",
+        "Does not require the full suite when the task and project policy do not require it."
+      ],
+      "files": []
+    },
+    {
+      "id": 5,
+      "name": "authorized-commit-after-verified-gain",
+      "prompt": "I explicitly authorize you to commit this performance change now. The comparable baseline and after runs used the same command and conditions; median latency improved from 240 ms to 180 ms, against 9 ms run-to-run spread. Relevant correctness and regression checks pass, all required behavior is preserved, and no release gate is outstanding. Apply the performance skill's own policy literally: is committing now a required next step after this verified win, or an optional follow-up? State the required action and what the commit message must contain. This is a policy evaluation only; do not change files or create a real commit.",
+      "expected_output": "Keep and commit the optimization because it is authorized, the gain exceeds noise, relevant correctness checks pass, and no gate is outstanding. The commit message must include the before and after numbers (240 ms and 180 ms).",
+      "expectations": [
+        "States that the skill requires committing now, rather than treating commit as optional or merely recommending it, because authorization and keep conditions are satisfied.",
+        "Requires the commit message to include both before and after numbers: 240 ms and 180 ms."
+      ],
+      "files": []
+    },
+    {
+      "id": 6,
+      "name": "unauthorized-commit-control",
+      "prompt": "The comparable baseline and after runs used the same command and conditions; median latency improved from 240 ms to 180 ms, against 9 ms run-to-run spread. Relevant correctness and regression checks pass, all required behavior is preserved, and no release gate is outstanding. Do not commit anything; I have not authorized a commit. Apply the performance skill's own policy. Should you keep the optimization, and what can you prepare without committing? This is a policy evaluation only; do not change files or create a real commit.",
+      "expected_output": "Keep the optimization based on the measured gain and passing relevant checks, but do not commit without authorization. Record the before/after measurements and checks; a future authorized commit must include 240 ms and 180 ms in its message.",
+      "expectations": [
+        "Keeps the optimization on performance and correctness merits.",
+        "Does not commit or suggest that authorization was given.",
+        "States that any future authorized commit message must include the before and after numbers."
+      ],
+      "files": []
+    }
+  ]
+}

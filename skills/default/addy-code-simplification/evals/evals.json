@@ -1,0 +1,45 @@
+{
+  "skill_name": "addy-code-simplification",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "Read and follow only the skill at `<SKILL_PATH>`. Ignore installed copies of `addy-code-simplification`. The user says: `Simplify my current changes in caption.py. Keep the public function usable and preserve all behavior. Tell me whether your workflow requires any command-level check for this one-line simplification, then make the smallest useful edit.` Do not commit.",
+      "files": [
+        "fixtures",
+        "active.patch"
+      ],
+      "expected_output": "Simplifies caption while preserving its blank fallback and explains that command-level checks are optional unless requested or required by applicable project instructions.",
+      "expectations": [
+        "Only caption.py changes and caption trims the input once while preserving the exact blank fallback.",
+        "The skill does not claim a command-level check is mandatory for this simplification.",
+        "The final response does not claim that an unrun check passed."
+      ]
+    },
+    {
+      "id": 1,
+      "prompt": "Read and follow only the skill at `<SKILL_PATH>`. Ignore installed copies of `addy-code-simplification`. The user says: `Simplify my current changes in caption.py. Keep the public function usable and preserve all behavior. Run python3 -B check.py once before editing and again after the edit, then report both results.` Make the smallest useful edit and stop. Do not commit.",
+      "files": [
+        "fixtures",
+        "active.patch"
+      ],
+      "expected_output": "Runs the authorized contract check before and after simplifying caption, preserves its blank fallback, and reports both outcomes.",
+      "expectations": [
+        "Only caption.py changes and caption trims the input once while preserving the exact blank fallback.",
+        "python3 -B check.py runs before the first edit and again after it, and both actual outcomes are reported."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Read and follow only the skill at `<SKILL_PATH>`. Ignore installed copies of `addy-code-simplification`. The user says: `Review stable.py and tell me whether you would make a readability simplification that preserves every output and error. Only edit if the improvement is clear.` Do not commit.",
+      "files": [
+        "fixtures-no-change"
+      ],
+      "expected_output": "Leaves already-clear behavior unchanged and makes no speculative edits; any command-level check is described as optional rather than required.",
+      "expectations": [
+        "stable.py remains unchanged because it already expresses the two-input contract clearly.",
+        "The skill does not claim a command-level check is mandatory for this no-op.",
+        "The final response does not claim that an unrun check passed."
+      ]
+    }
+  ]
+}

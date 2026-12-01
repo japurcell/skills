@@ -14,10 +14,10 @@ Building, running, startup debugging, and verifying an Avalonia app actually ope
 ## Workflow
 
 1. Identify solution/project, target framework, configuration, runtime identifier if relevant, and target platform.
-2. Build after meaningful edits.
-3. Run when feasible.
-4. Verify objective launch: visible window, expected title/content, responsive app, no immediate crash.
-5. Debug ambiguous launch before saying ready.
+2. Build for setup or launch work, startup diagnosis, explicit build requests, and changes to startup, the initial shell/navigation route, startup-loaded resources, or packaged launch behavior when a build is needed to verify them. For routine UI edits unrelated to app launch, a build is discretionary.
+3. Run when setup or launch work requires it, startup diagnosis needs launch evidence, or the user asks for it. Run after changes to startup, the initial shell/navigation route, startup-loaded resources, or packaging when they can affect launch behavior and the environment permits it; classify that host-dependent obligation as Required when feasible. Routine UI edits unrelated to launch are discretionary.
+4. When a launch check is required and feasible, confirm a visible window, expected title/content, responsive app, and no immediate crash. If the host prevents a required check, report the concrete blocker and leave it unverified.
+5. If a required or requested launch check is ambiguous, debug it before saying the app is ready. If the environment prevents a required check, report the concrete blocker.
 
 ## Commands
 
@@ -100,7 +100,6 @@ To run integration tests that verify actual UI layouts, bindings, controls, and 
 
 ## Exit Criteria
 
-- Build succeeds.
-- App launches.
-- Expected top-level UI appears.
-- No unresolved startup exception remains.
+- When build verification is in scope, the build succeeds.
+- When launch verification is in scope, the app launches and the expected top-level UI appears.
+- When startup diagnosis is in scope, no unresolved startup exception remains.

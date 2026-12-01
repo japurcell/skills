@@ -6,7 +6,7 @@
 - [Milestones, tasks, and integration](#milestones-tasks-and-integration)
 - [Verification, recovery, and interfaces](#verification-recovery-and-interfaces)
 
-Use this annotated outline and adapt detail to the work. The note-lookup example shows how a milestone, tasks, and Progress entries relate. Its paths and commands describe a hypothetical Python CLI; replace them and the instructional placeholders with verified project facts.
+Adapt this outline to the work. The note-lookup task commands are specific to its hypothetical acceptance; other plans should use evidence matching their own requirements.
 
 ## Purpose, progress, and decisions
 
@@ -18,16 +18,12 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
 
     ## Purpose / Big Picture
 
-    Explain what a user gains and how to see the new behavior working.
-    State the scope and constraints that define success.
+    State the user benefit, observable outcome, scope, and constraints.
 
     ## Progress
 
-    Use milestone-tagged checkboxes for granular work. At each checkpoint,
-    split partly completed work into completed and remaining entries.
-    Date completed entries using actual dates; leave unstarted work unchecked.
-    Name the task when an entry tracks part of its work. Here the first
-    two entries track T1; the final entry tracks the milestone's combined proof.
+    Use `[milestone-1]` tags matching headings such as `Milestone 1`; never use `M1` as the tag or heading ID. Date completed work, keep pending work unchecked, and name the task when an entry tracks task progress. Split
+    partly complete work into done and remaining entries.
 
     - [ ] [milestone-1] T1: Build a candidate title index beside the existing lookup.
     - [ ] [milestone-1] T1: Compare both lookups on the same notes and record the results.
@@ -36,18 +32,15 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
 
     ## Surprises & Discoveries
 
-    Record unexpected behavior, bugs, tradeoffs, or insights that affect
-    the current approach. Include a concise evidence snippet or result.
+    Record relevant surprises or tradeoffs with concise evidence.
 
     - Observation: <finding>
       Evidence: <actual command, output, or source location>
 
     ## Decision Log
 
-    Record current decisions and the rationale needed to continue safely.
-    For an architectural decision, identify the alternatives, the fresh
-    reviewer's ranking, and why the selected design meets the requirements.
-    Explain substantive changes in scope or approach here.
+    Record decisions and rationale, including architecture alternatives,
+    fresh reviewer ranking, and substantive scope or approach changes.
 
     - Decision: <choice>
       Rationale: <why it meets the requirements or resolves an ambiguity>
@@ -55,10 +48,10 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
 
     ## Outcomes & Retrospective
 
-    Compare achieved results with the purpose at major milestones and
-    completion. State remaining work and task-specific evidence. Link durable
-    lessons saved in the repository's durable documentation. Distinguish
-    completed implementation from pending acceptance or owner actions.
+    Compare results with the purpose. State remaining work and evidence,
+    distinguish completed implementation from pending acceptance or owner
+    actions, and state whether release or rollout acceptance remains pending.
+    Link to reusable lessons saved in durable project guidance.
 
     ## Context and Orientation
 
@@ -71,9 +64,11 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
 
     ## Plan of Work
 
-    Describe the sequence of edits in prose. For each edit, identify the
-    file, function or module, and what to insert or change. Name new files.
-    Use milestones for distinct outcomes, including prototypes when needed.
+    Order edits as they should be made. For each step, name the affected file
+    and function, what to add or change, and its prerequisites and evidence.
+    Describe new files and distinct milestones. For difficult inseparable work,
+    state risks and entry points, and keep necessary negative cases in its
+    shared acceptance contract.
 
     ### Milestone 1: Use an index to find a note by title
     Status: open
@@ -123,9 +118,13 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
     For other milestones, adapt the tasks and combined proof to their
     actual outcomes. A task may map to one or several Progress entries;
     update those entries as its work advances without changing its scope.
-    For each independent feasibility question, name its candidate, comparison,
-    stopping point, and the later task that can use the result. For a migration,
-    explain the gate for switching or retiring a path.
+    Dispatch only ready task assignments. For each independent feasibility
+    question, name its candidate, inputs, comparison, stopping point, and later
+    task that can use the result. Read relevant dependency source or
+    documentation and record useful findings. For replacements, specify the
+    exact invocation and inputs for each path on shared logical cases, plus
+    expected results for candidate-only inputs where relevant. Explain the
+    gate for switching or retiring a path.
 
 ## Verification, recovery, and interfaces
 
@@ -138,23 +137,23 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
 
     ## Validation and Acceptance
 
-    Describe how to exercise the behavior with specific inputs and outputs.
-    Give the exact test command, expected result, and interpretation of
-    failures, including relevant error messages and exit codes. Where known,
-    name the test that fails before a fix and passes after it. Distinguish
-    expected results from actual evidence and pending external validation.
+    State observable outcomes, decisive outputs, current evidence, and pending owner actions here; do not only refer to another section. Reuse results that match accepted behavior on the integrated revision and relevant platform or configuration. Component evidence does not prove
+    combined behavior when acceptance depends on integration.
+
+    Include exact commands and expected results only for checks required by
+    the user, project instructions, or accepted plan; other checks are up to
+    the implementer. Name pending owner actions and unavailable external results; leave acceptance
+    open until required evidence exists. Distinguish expectations from observations.
 
     ## Idempotence and Recovery
 
-    State which steps can be repeated safely. Give retry, cleanup, backup,
-    or rollback instructions for partial failures or risky changes, including
-    the trigger, responsible owner, and any approval or retention condition.
+    Give safe retry, cleanup, backup, or rollback steps, with triggers,
+    owners, approvals, and retention conditions.
 
     ## Interfaces and Dependencies
 
-    Name required libraries, modules, and services and explain why they fit.
-    Specify the types, interfaces, and function signatures that must exist,
-    using stable names and paths. Include an exact declaration when useful:
+    Name required dependencies and why they fit. Specify stable interfaces,
+    types, paths, and failure behavior; include exact signatures when useful:
 
     In src/title_index.py, define:
 
@@ -165,9 +164,11 @@ Use this annotated outline and adapt detail to the work. The note-lookup example
 
     ## Artifacts and Notes
 
-    Include concise transcripts, diffs, or snippets that establish current
-    acceptance. Link larger evidence artifacts with an explanation of what
-    they prove. Put superseded material under Historical Records only after
-    verifying the retained target and preserving current requirements inline.
+    Include concise acceptance evidence and explain linked artifacts. Extract
+    unique historical evidence before archival or removal; never link the
+    active plan to itself as an archive. Verify retained records before
+    removing their source. If an archive cannot be created or verified, keep
+    the evidence inline and explain the specific failure to the user. Keep current requirements
+    and acceptance inline.
 
-Keep the required living sections present throughout the work. Add `Artifacts and Notes` only when transcripts, outputs, or other evidence materially help the next contributor.
+Add `Artifacts and Notes` only when evidence materially helps the next contributor.

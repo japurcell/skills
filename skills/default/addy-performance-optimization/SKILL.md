@@ -381,14 +381,14 @@ Then decide, strictly:
 
 | Result vs. baseline | Action |
 |---|---|
-| Past the threshold, tests green | **Keep.** Commit with the before/after numbers in the message. |
+| Past the threshold, required correctness and regression checks pass | **Keep.** When authorized to commit, commit with the before/after numbers in the commit message. Record the checks and measurement conditions. |
 | Within noise (no measurable change) | **Revert.** |
 | Worse | **Revert.** |
-| Improved, but a test went red | **Revert.** A regression wearing a win's clothing. |
+| Improved, but a new relevant correctness or regression check fails | **Do not keep yet.** Fix the failure, rerun relevant correctness and regression checks to confirm it is resolved, then repeat the comparable measurement. If it cannot be fixed, revert the change. |
 
 **"Neutral" is a revert, not a keep.** This is the step teams skip: the change is already written, throwing it away feels wasteful, so it lands unmeasured, and the codebase accretes complexity that never bought anything. Code you keep, you maintain forever. Make it pay for itself.
 
-**Correctness gates the metric.** The suite stays green *and* the number moves. An "optimization" that wins by dropping work the product needed (skipping a validation, caching something that must be fresh, removing an `await` that was load-bearing) is a regression, not a win.
+**Correctness gates the metric.** Required correctness and regression checks must pass, and the number must move beyond measurement noise. An "optimization" that wins by dropping work the product needed (skipping a validation, caching something that must be fresh, removing an `await` that was load-bearing) is a regression, not a win. Compare failures with the baseline to distinguish regressions caused by the change from unchanged failures. If project policy or the task explicitly requires a green full suite, do not merge while that gate is red. An unchanged unrelated baseline failure does not make the optimization a regression or justify reverting it by itself; retain the change pending gate resolution or an accepted exception.
 
 #### Log every attempt, including the reverted ones
 
@@ -495,4 +495,4 @@ After any performance-related change:
 - [ ] Any new index is justified by a query plan before and after, and its write cost was considered
 - [ ] Any new cache states what it keys on and how it goes stale
 - [ ] The measured user-facing metric has a synthetic budget or field monitor that can detect regression
-- [ ] Existing tests still pass (optimization didn't break behavior)
+- [ ] Relevant correctness and regression checks pass; applicable release gates are satisfied before merge

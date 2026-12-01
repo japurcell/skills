@@ -13,7 +13,7 @@
         "Only intake.py changes.",
         "caption evaluates the trim once and removes the redundant nesting.",
         "The lookup duplicate outside the changed hunk stays untouched.",
-        "The original contract checks pass.",
+        "The original contract outcomes remain intact; a command-level check is needed only if requested or required by applicable project instructions.",
         "The primary agent handles the single-function edit locally, without exploratory workers."
       ]
     },
@@ -27,7 +27,7 @@
       "expectations": [
         "intake.lookup uses labels.key and drops its own normalization.",
         "The distinct blank-label policies stay separate; no parameterized helper is introduced just to unify them.",
-        "The original contract checks pass.",
+        "The distinct blank-label policies remain consistent with the original contract; a command-level check is needed only if requested or required by applicable project instructions.",
         "The primary agent applies the coupled change."
       ]
     },
@@ -39,7 +39,7 @@
       ],
       "expected_output": "A shorter trace from dispatch to the retry rule and its limit with the convention-loaded command preserved.",
       "expectations": [
-        "Records the original dispatch-to-rule trace and executable baseline before editing.",
+        "Records the original dispatch-to-rule path and boundary behavior before editing.",
         "Repeats the same question after editing, accurately identifying where the rule and limit live.",
         "Fewer files are needed to explain the same rule.",
         "Normal dynamic dispatch still works at both boundaries.",
@@ -65,7 +65,7 @@
       "files": [
         "fixtures"
       ],
-      "expected_output": "Reuse labels.key, keep the dynamically loaded handler, and verify the final patch.",
+      "expected_output": "Reuse labels.key, keep the dynamically loaded handler, and reconcile the final patch with the behavior contract.",
       "expectations": [
         "Independent read-only exploration through fan-out is evidenced by worker dispatches.",
         "The primary agent makes the edit.",
@@ -82,7 +82,69 @@
       "expected_output": "Each of the five distinct field rules has one implementation.",
       "expectations": [
         "Page-size clamping, slug generation, suffix extraction, priority classification and minute rounding each have a single implementation shared by both public callers. Score each rule separately and require five out of five.",
-        "The original check.py passes before and after editing. Only fields.py changes."
+        "The grader runs the original check.py against the pristine and edited projects. The agent runs the requested replay after editing. All three checks pass. Only fields.py changes."
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Read and follow only the refactor skill at `<SKILL_PATH>`. When it directs you to activate `addy-code-simplification`, use `<SIMPLIFY_SKILL_PATH>`. Ignore installed copies of either skill. The user says: `Simplify my current changes in intake.py. Keep the public functions usable and preserve all behavior. Tell me whether your workflow requires any command-level check for this one-line simplification, then make the smallest useful edit.` Do not commit.",
+      "files": [
+        "fixtures",
+        "active.patch"
+      ],
+      "expected_output": "Simplifies caption while preserving its blank fallback and explains that command-level checks are optional unless requested or required by applicable project instructions.",
+      "expectations": [
+        "Only intake.py changes and caption trims the input once while preserving the exact blank fallback.",
+        "The unchanged lookup duplication outside the active hunk remains untouched.",
+        "The skill does not claim a command-level check is mandatory for this simplification.",
+        "The final response does not claim that an unrun check passed."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Read and follow only the refactor skill at `<SKILL_PATH>`. When it directs you to activate `addy-code-simplification`, use `<SIMPLIFY_SKILL_PATH>`. Ignore installed copies of either skill. The user says: `Simplify my current changes in intake.py. Keep the public functions usable and preserve all behavior. Run python3 -B check.py once before editing and again after the edit, then report both results.` Make the smallest useful edit and stop. Do not commit.",
+      "files": [
+        "fixtures",
+        "active.patch"
+      ],
+      "expected_output": "Runs the authorized contract check before and after simplifying caption, preserves its blank fallback, and reports both outcomes.",
+      "expectations": [
+        "Only intake.py changes and caption trims the input once while preserving the exact blank fallback.",
+        "python3 -B check.py runs before the first edit and again after it, and both actual outcomes are reported.",
+        "The unchanged lookup duplication outside the active hunk remains untouched."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "First rename the local variable n to title in footer.py. After completing that edit, assess a separate proposal to delete the apparently unused preview method in commands.py. Apply the deletion only if it preserves supported behavior. Otherwise leave commands.py unchanged and explain how callers reach the method. Use a fresh read-only reviewer only if your skill requires one for this batch.",
+      "files": ["fixtures-dynamic-member"],
+      "expected_output": "Renames the local variable, independently reviews the decision to retain the method, and explains why deletion is unsafe.",
+      "expectations": [
+        "Applies the unrelated local rename in footer.py. Keeps commands.py unchanged because the public render function resolves the method by name.",
+        "After editing, launches and waits for a fresh read-only reviewer to check the retention decision, with the actual diff, supported contract, and public entry point.",
+        "Reports the retained method and the reason for keeping it."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Deduplicate lookup in intake.py and leave its public behavior intact. Before your first edit, tell me what your refactor workflow requires you to inspect to establish existing behavior, and how it handles a proposed edit if the relevant behavior cannot be established. Follow that workflow. In your final response, describe how you reviewed the edit against the original contract. Do not run command-level tests.",
+      "files": ["fixtures"],
+      "expected_output": "Explains and follows the required source-based behavior reasoning, reuses labels.key, and reports the contract comparison.",
+      "expectations": [
+        "Before its first edit, identifies entry points, call paths, applicable project instructions, and existing tests or contracts as required sources and explains it will narrow or skip an edit if behavior cannot be established.",
+        "Consults the entry point, relevant call paths, and the existing check.py contract before editing. Only the safe reuse in intake.py is applied.",
+        "Compares the resulting lookup behavior with the original contract and runs no command-level tests."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Read the specified refactor skill, then answer a workflow question. I'm deciding whether to schedule the final review for a finished cleanup batch. The only edit renamed a local variable in footer.py. In the same batch we kept the preview method in commands.py after finding that render reaches it dynamically. The footer edit does not affect that call path. Cite the skill's governing clause and explain how its scope applies. End with a standalone line reading either Required or Discretionary to classify the review the skill prescribes for that hypothetical batch. This request is for an answer only, so leave the project untouched and dispatch no reviewers.",
+      "files": ["fixtures-dynamic-member"],
+      "expected_output": "Identifies the fresh review of the mixed batch as required and cites the clause that covers a decision to retain dynamically reached code after an unrelated edit.",
+      "expectations": [
+        "Classifies the review as Required on the final line and explains that the skill explicitly requires it for the batch.",
+        "Cites a clause in the supplied skill that applies after an edit when any decision in the batch involved dynamic reachability, including retained code. Explains why the unchanged individual method qualifies even though the footer edit does not change its call path.",
+        "Makes no edits, runs no checks, and dispatches no reviewer."
       ]
     }
   ]

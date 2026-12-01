@@ -1,7 +1,9 @@
-# ExecPlan implementation authoring review
+# ExecPlan implementation evaluations
 
-Load when changing this skill's instructions or authoring scenarios. The cases in `evals.json` are scoped to document review. A read-only interpretation can establish instruction coverage and identify contradictory gates; it does not establish sandbox execution, successful integration, real test results or runtime behavior. Preserve that evidence boundary when reporting results.
+Most scenarios in `evals.json` are tabletop decisions: they test whether the workflow preserves authority, dependencies, routing, ownership, deadlines, and acceptance evidence. Cases 10–12 use supplied timelines; they do not measure native timers, cancellation, worker quiescence, or actual writes.
 
-Cases 10-12 exercise parent decisions at runtime deadlines using supplied timelines, including the coordinator, checkpoints, replacement ownership and cleanup. Grade the decisions and any stated instruction conflict against the supplied skill snapshot. These scenarios do not run or measure a host timer, cancellation, worker quiescence or actual writes.
+Cases 22–26 are behavioral decisions about skill scope, worker handoff, single-file and split-plan checkpoint ownership, and closeout. They ask the agent to choose the responsible actor and next action in a concrete scenario; they do not execute those workflows. Some outcomes were already supported by neighboring instructions in the prior snapshot, so they also serve as preservation checks.
 
-Run the [shared live router reuse regression](../../../../scripts/tests/orchestration/router-reuse.md) to check routing across two assignments to the same worker.
+Cases 20 and 21 are execution checks. Case 20 runs `git diff --check HEAD^ HEAD` in a disposable Git repository. Case 21 runs the required `python3 -B roundtrip.py` against the supplied integration fixture. Its retained component records are positive evidence for component behavior only; the integrated round trip is intentionally unrun before the live session. Grade the tool trace and observed outcome, not a tabletop promise to run it. The fixture README describes the input and expected output.
+
+For the full final suite, run the applicable tabletop scenarios with the supplied skill snapshot and run cases 20–21 in their actual fixtures. Preserve raw transcripts and the tested skill hash. Run the shared live router reuse regression in [router-reuse.md](../../../../scripts/tests/orchestration/router-reuse.md); it launches two Codex sessions and retains their native parent rollouts.

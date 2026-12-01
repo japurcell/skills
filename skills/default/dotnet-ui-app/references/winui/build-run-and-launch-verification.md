@@ -12,6 +12,11 @@ sources:
 
 Use this file when the task involves building, running, launch failures, startup crashes, or final verification that a WinUI app actually opens on the current machine.
 
+## Host Requirements
+
+- WinUI 3 / Windows App SDK builds, MSIX packaging and deployment, and real app launch verification require Windows.
+- For packaging/deployment tasks, building and packaging the requested artifact are intrinsically Required when feasible. On unsupported hosts, defer these checks until Windows is available, state the blocker, and report them as unverified.
+
 ## Required Workflow
 
 1. Identify the real build target:
@@ -19,18 +24,18 @@ Use this file when the task involves building, running, launch failures, startup
    - configuration
    - platform
    - packaged or unpackaged model
-2. Build after each meaningful code edit and again at task completion.
-3. Run the app after changes when feasible. Always do it when the user asked for it or when startup, navigation, resources, or packaging changed.
+2. Build for setup or launch work, startup diagnosis, explicit build requests, and changes to startup, the initial shell/navigation route, startup-loaded resources, or packaged launch behavior when a build is needed to verify them. For routine UI edits unrelated to app launch, a build is discretionary.
+3. Run when setup or launch work requires it, startup diagnosis needs launch evidence, or the user asks for it. Run after changes to startup, the initial shell/navigation route, startup-loaded resources, or packaging when they can affect launch behavior and the environment permits it; classify that host-dependent obligation as Required when feasible. Routine UI edits unrelated to launch are discretionary.
 4. Use the launch path that matches the deployment model:
    - packaged local dev: normally Visual Studio deploy or another package-aware flow
    - unpackaged local dev: normally the built executable the user will actually run
-5. Verify real launch with objective evidence such as:
+5. When a launch check is required and feasible, verify real launch with objective evidence such as:
    - non-zero main window handle
    - expected window title
    - responsive process with visible shell
    - no immediate startup exception or crash
-6. After completing app work, including a first scaffold or a later build-and-fix cycle, leave a successfully verified final app instance running so the user can see that it worked unless they explicitly asked not to.
-7. If launch fails or verification is ambiguous, debug the failure before saying the app is ready.
+6. When the task includes launch verification, leave a successfully verified final app instance running so the user can see that it worked unless they explicitly asked not to.
+7. If a required or requested launch check fails or is ambiguous, debug the failure before saying the app is ready. If the environment prevents a required check, report the concrete blocker.
 
 ## Packaged vs Unpackaged Rules
 
@@ -98,7 +103,7 @@ Always build and launch WinUI 3 applications targeting a specific architecture (
 
 ## Exit Criteria
 
-- Build succeeds from the intended local workflow.
-- The app launches from the intended local workflow.
-- A real top-level window or equivalent expected UI is confirmed.
-- No unresolved startup exception remains.
+- When build verification is in scope, the build succeeds from the intended local workflow.
+- When launch verification is in scope, the app launches from the intended local workflow.
+- When launch verification is in scope, confirm a real top-level window or equivalent expected UI.
+- When startup diagnosis is in scope, no unresolved startup exception remains.

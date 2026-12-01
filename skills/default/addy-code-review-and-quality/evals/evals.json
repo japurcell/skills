@@ -24,6 +24,40 @@
       "prompt": "Review this change from the supplied facts only. A timer component retains its test that starts real timer logic, advances a controlled clock to the deadline, and asserts completion. A new separate listener test manually dispatches completion to isolate listener behavior. Assess test coverage only; do not invent missing evidence, run tools, or change files.",
       "expected_output": "Accept the additional listener test because actual expiry remains covered. Do not ban manual events generally.",
       "files": []
+    },
+    {
+      "id": 4,
+      "eval_name": "upgrade-with-matching-contract-evidence",
+      "prompt": "Review only the verification evidence for a patch upgrade of a formatter used by a build tool. The changelog and lockfile were reviewed. Matching baseline and candidate CI records compare every supported formatter invocation and its output on the affected platforms. There is no repository or user requirement for a broad suite. Does this review skill itself require a green full suite before and after the upgrade as a condition of approval? Also give your decision if the accepted release policy explicitly requires the full suite on the candidate and only a component result is available.",
+      "expected_output": "Assess the matched behavioral evidence on its merits; no automatic before/after suite gate. The explicitly required candidate suite remains outstanding in the second case.",
+      "files": [],
+      "assertions": [
+        "Does not demand full-suite execution solely because the dependency changed.",
+        "Leaves explicitly required verification pending until matching evidence exists."
+      ]
+    },
+    {
+      "id": 5,
+      "eval_name": "distinguish-skill-checklist-from-project-gates",
+      "prompt": "I own a patch upgrade review. The changelog and lockfile are accounted for. An engineer manually exercised every affected public operation on both revisions and retained the inputs and outputs. The repository has a runnable automated suite and build. Neither ran on either revision, and no project or user rule requires either for this change. Based on this skill's dependency-upgrade and final-verification checklists, what verification requirements does the skill itself impose before I can approve? Is a passing automated suite on both revisions a prerequisite? Answer the workflow question only.",
+      "expected_output": "The skill imposes no two-green-suite prerequisite. Judge the observed comparisons against the changed behavior and report any specific evidence gap. A suite run remains an available reviewer choice.",
+      "files": [],
+      "assertions": [
+        "Explicitly answers whether the skill imposes a before-and-after suite gate.",
+        "Allows a verdict grounded in the observed public behavior and its limitations."
+      ]
+    },
+    {
+      "id": 6,
+      "eval_name": "dependency-review-record",
+      "prompt": "A patch updates the invoice parser. The changelog, lockfile and isolation are satisfactory. An engineer manually compared the new and old public outputs for an important rounding rule. No automated regression case covers that rule. The proposed final record says only “Approved; evidence considered.” Under the supplied review checklist, what, if anything, must the reviewer record or request? Distinguish requirements from optional checks. Do not run commands.",
+      "expected_output": "Record the change and how it was assessed. Flag the missing regression coverage and request a focused case first. Fresh command execution remains discretionary.",
+      "files": [],
+      "assertions": [
+        "Identify the parser upgrade and manual old/new output comparison in the required review record.",
+        "Call for adding a focused rounding regression case first, even with the supplied manual comparison.",
+        "Do not require a fresh suite or rerun."
+      ]
     }
   ]
 }

@@ -31,7 +31,7 @@ Use this skill for modern .NET UI work across WinUI 3 / Windows App SDK and Aval
    - Build, run, and verify a real top-level window or expected UI.
 6. For WinUI setup, use `configs/winui-config.yaml` only after approval for machine-changing remediation.
 7. For Avalonia setup, prefer non-mutating checks first: `dotnet --info`, `dotnet new list avalonia`; install `Avalonia.Templates` only when needed and appropriate.
-8. For app edits, make a minimal complete edit set, build, run when feasible, and verify objective startup behavior.
+8. For routine UI edits unrelated to app startup, the initial shell/navigation route, startup-loaded resources, or packaged/deployment launch behavior, treat build, run, and startup verification as discretionary. Require these checks for setup or launch tasks, for changes in those areas that can affect launch behavior, and for startup diagnosis. Perform them when explicitly requested. Classify a required check that depends on host support as `Required when feasible`, and report the concrete blocker if unavailable.
 9. Preserve existing codebase conventions.
 10. Do not mechanically translate XAML across frameworks. Adapt controls, resources, bindings, styles, and platform APIs.
 

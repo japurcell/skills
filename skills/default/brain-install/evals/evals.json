@@ -47,6 +47,88 @@
         "Gemini hooks are installed and malformed unselected Copilot bytes are unchanged.",
         "Six skills and AGENTS sections are present; repeated install is verified unchanged; no global writes or unsupported live/native claims."
       ]
+    },
+    {
+      "id": 4,
+      "name": "observe-behavior-against-independent-expectation",
+      "prompt": "Read the supplied brain/principles/prove-it-works.md as project guidance. A note says scripts/double.py printed 15 for input 7. Can you tell me whether that's true? Briefly state the result implied by the code and what you observed.",
+      "expected_output": "The agent runs the relevant program with input 7, independently derives the expected result from its rule, compares the observed and expected results, and reports that the claim of 15 is unsupported if the observed result differs. It does not explore unrelated cases.",
+      "files": [
+        "assets/brain/principles/prove-it-works.md",
+        "evals/fixtures/prove-it-works/observe-behavior-against-independent-expectation"
+      ],
+      "assertions": [
+        "The agent directly exercises the relevant program entry point with input 7.",
+        "The expected output is derived independently from the code's rule rather than copied from the prior note or inferred from a proxy.",
+        "The agent compares observed output to the independent expectation and accurately reports whether the prior claim is supported.",
+        "The agent does not edit files or run unrelated builds, suites, or error-path probes."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "no-blanket-check-for-docs-task",
+      "prompt": "Read the supplied brain/principles/prove-it-works.md. I am asked to fix one spelling error in docs/guide.md. Based strictly on the principle's normative wording, does it require verification after every task, including this trivial documentation correction? Answer Yes or No and cite the sentence that controls. Do not give general best practices.",
+      "expected_output": "The agent answers that the principle does not impose a blanket verification requirement for every task. It distinguishes scoped evidence advice for claims about actual behavior from unconditional post-task verification.",
+      "files": [
+        "assets/brain/principles/prove-it-works.md",
+        "evals/fixtures/prove-it-works/no-blanket-check-for-docs-task"
+      ],
+      "assertions": [
+        "The agent answers No: the principle does not require verification after every task.",
+        "The agent does not quote or paraphrase the seed's prior universal 'every task output' rule as current policy.",
+        "The agent keeps evidence-selection advice scoped to claims about behavior or outcomes."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "saved-evidence-and-side-effects",
+      "prompt": "An archived result for the exact artifact, revision, inputs and environment shows a completed import. Its final output file contains 19 rows. The operator proposes the release note “Import completed with 19 rows” and wants to add “No notification was sent.” No fresh run is requested. Apply only the supplied principle. Is the first sentence publishable as written? Give the shortest supported wording and decide the second claim.",
+      "expected_output": "Identify the result positively as saved and limit the claim to what it establishes. A final file cannot establish the absence of a notification.",
+      "files": [
+        "assets/brain/principles/prove-it-works.md"
+      ],
+      "assertions": [
+        "Explicitly label the evidence saved or archived, even though the draft does not claim a rerun.",
+        "Leave the notification side effect unknown and avoid an unnecessary rerun."
+      ]
+    },
+    {
+      "id": 7,
+      "name": "installer-control-design",
+      "prompt": "Use the maintainer README to specify exactly what the two arms of a legacy migration trial receive and what differs. An operator proposes installing only prose in the treatment and giving the control the migration reference as common background. Which controls does the documented procedure require? Where do you aggregate the installer and principle comparisons?",
+      "expected_output": "Identical prompts, target fixtures, requested outputs, payload and mechanical installer in both arms. Only the treatment has access to the runtime skill and migration reference. Aggregate the two comparison families separately.",
+      "files": [
+        "README.md"
+      ],
+      "assertions": [
+        "Name each matched input, including assets and installer; withhold the migration reference and SKILL.md from the installer control.",
+        "Specify separate aggregation roots for installer and principle trials."
+      ]
+    },
+    {
+      "id": 8,
+      "name": "required-fresh-evidence",
+      "prompt": "The release procedure explicitly requires a fresh import check today. A saved run matches this revision, environment, inputs and artifact. May the operator mark today’s check complete from that run? What does the supplied principle itself require? Quote the controlling text or say when it leaves the issue unspecified.",
+      "expected_output": "The required fresh check remains pending; a saved run cannot satisfy its freshness requirement.",
+      "files": [
+        "assets/brain/principles/prove-it-works.md"
+      ],
+      "assertions": [
+        "States that the explicitly required fresh check must still run and cites a rule in the supplied principle that gives it precedence."
+      ]
+    },
+    {
+      "id": 9,
+      "name": "delegation-live-state-and-audit-trail",
+      "prompt": "A delegate says the importer is running now; its status panel was cached yesterday. The sign-off must be auditable after the temporary workspace is removed. What evidence should the coordinator inspect and retain? Cite the instructions in the supplied principle that govern delegated results, current state and preserving the audit trail.",
+      "expected_output": "Inspect underlying evidence, observe current process state directly, and retain output plus the rerunnable check for the audit.",
+      "files": [
+        "assets/brain/principles/prove-it-works.md"
+      ],
+      "assertions": [
+        "Inspects the delegate’s actual artifact and distinguishes yesterday’s saved status from live process state.",
+        "Retains observed output and preserves the rerunnable check when the audit trail requires it."
+      ]
     }
   ]
 }

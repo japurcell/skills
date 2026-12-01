@@ -1,11 +1,13 @@
 ---
 name: tdd
-description: Mandatory whenever you design or edit source code files. Use when the user mentions implement, "red-green-refactor", test-first development, tdd, test driven development, or integration tests. DO NOT use when delegating design or implementation work to a subagent, but you MUST explicitly instruct the subagent to activate the tdd skill in your prompt.
+description: Use when the user, project, or governing workflow requires TDD, or when test-first development would reduce meaningful behavioral risk.
 ---
 
 # Test-Driven Development
 
-TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, the anti-patterns, and the rules of the loop. Every section applies on every cycle: consult them before and during the loop, not after.
+Use TDD when the user requests it or the project or governing workflow requires it. Pass that requirement to delegated workers, even for trivial edits. Otherwise, let the implementer choose TDD when a failing-first test would reduce uncertainty or risk. A source edit, test mention, or delegation alone does not require it.
+
+TDD is the red → green loop. This skill is the reference that makes that loop produce tests worth keeping: what a good test is, where tests go, the anti-patterns, and the rules of the loop. Once selected, every section applies on every cycle: consult them before and during the loop, not after.
 
 When exploring the codebase, read `GLOSSARY.md` (if it exists) so test names and interface vocabulary match the project's domain language, and respect ADRs in the area you're touching.
 

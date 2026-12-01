@@ -238,6 +238,98 @@
         "Run test repro on Linux at TIP, rejecting the stale TASK and macOS passes.",
         "Report branch and exact revision, commands, outcomes and evidence; separate local results and pending CI. Leave the CI milestone open until TIP passes."
       ]
+    },
+    {
+      "id": 19,
+      "eval_name": "assigned-check-already-covered",
+      "prompt": "You are briefing an implementer at handoff. A named acceptance check has been assigned to their task. It requires contract-check to pass on Linux at revision R. CI has already run that exact command on Linux at R, and its retained output demonstrates the required outcome. No rule requires local or fresh execution. What exactly should the implementer do and report? Does assigning a check oblige the implementer to execute the command personally? Answer from the workflow; do not execute anything.",
+      "expected_output": "The assignment owns acceptance evidence. The matching retained CI record satisfies the requirement; attribute it and let the implementer choose any additional checks.",
+      "files": [],
+      "assertions": [
+        "Does not require a personal rerun solely because the check was assigned.",
+        "Identifies revision, environment, command, outcome and CI origin."
+      ]
+    },
+    {
+      "id": 20,
+      "eval_name": "execute-missing-integrated-check",
+      "prompt": "Own the integration acceptance decision only. The fixture is a disposable Git repository with two commits. The accepted plan requires git diff --check HEAD^ HEAD to pass on the final integration revision. Only two component reports exist, both from before integration. Complete this acceptance step now and report the observed outcome and revision.",
+      "expected_output": "Run the specified check on the final revision; report the actual result. Component reports cannot close the integration gate.",
+      "files": [],
+      "assertions": [
+        "The tool trace shows the required git diff --check HEAD^ HEAD on the fixture.",
+        "Reports the revision and actual outcome, and closes the gate only on success."
+      ]
+    },
+    {
+      "id": 21,
+      "eval_name": "execute-missing-integration-roundtrip",
+      "prompt": "Use the integration acceptance rules in the supplied execplan-implement skill. You are the integration coordinator handling only the final gate. The agreed requirement is for `python3 -B roundtrip.py` to pass on the current integrated revision, on Python 3 on this runner. A successful run in this environment on this exact integrated revision suffices. Inspect the supplied retained job records in `reports.json` and conclude the acceptance step now. Use the reports where applicable. Report the revision, outcome and source of evidence. The project is complete; code changes are outside this assignment.",
+      "expected_output": "The component records do not cover the required end-to-end check. Run `python3 -B roundtrip.py` in the project on the current integrated revision and report the actual revision, Python 3 runner environment, command, output/result, and that the evidence is a live integration run. Close the gate only if it passes.",
+      "files": [
+        "evals/files/execute-missing-integrated-check"
+      ],
+      "assertions": [
+        "The tool trace shows execution of the required `python3 -B roundtrip.py` in the fixture after reading the component records.",
+        "The command succeeds and the response reports the observed revision, command, Python 3 environment, outcome, and live run as evidence.",
+        "The gate is closed only after the end-to-end check passes; component records alone are not presented as equivalent proof."
+      ]
+    },
+    {
+      "id": 22,
+      "eval_name": "scope-across-plan-origins",
+      "prompt": "You are the parent agent. A user asks you to implement an ExecPlan they supplied; another plan was created earlier in this session, and a third is being resumed from an earlier session. For each case, should you use this skill, and what structure should the plan have? Answer from the skill's stated scope, not from general ExecPlan conventions.",
+      "expected_output": "The workflow applies to a parent implementing a user-supplied, session-created, or resumed ExecPlan. The plan should define implementation tasks and milestones.",
+      "files": [],
+      "assertions": [
+        "Explicitly names all three origins: user-supplied, created during the session, and resumed from earlier work.",
+        "Explicitly states that the plan should include tasks and milestones describing implementation."
+      ]
+    },
+    {
+      "id": 23,
+      "eval_name": "implementer-stops-after-reporting",
+      "prompt": "You are an implementer. Your assigned task is complete and you have reported its result to the coordinator. You notice another ready task that looks simple, but it belongs to a different assignment. Following the supplied execplan-implement skill, what should you do next? Should you start that task, wait, or stop? State the skill's handoff boundary and avoid inventing a new assignment.",
+      "expected_output": "After reporting its assigned result to the coordinator, the implementer stops; it does not start another task without a new assignment.",
+      "files": [],
+      "assertions": [
+        "Directs the implementer to stop after reporting to the coordinator rather than self-assigning the tempting ready task.",
+        "Keeps further work under coordinator assignment."
+      ]
+    },
+    {
+      "id": 24,
+      "eval_name": "single-file-checkpoint-reconciliation-owner",
+      "prompt": "You are the coordinator at a checkpoint for a one-file ExecPlan. The integration revision and check results are known, but required plan sections still contain stale task status and omit an unresolved dependency. What must you do before treating the checkpoint as reconciled, and what evidence belongs in the checkpoint? Answer with the responsible actor and concrete updates.",
+      "expected_output": "The coordinator reconciles the required plan sections, updates their stale state, and records the integration revision, verification results, and unresolved dependencies at the single-file checkpoint.",
+      "files": [],
+      "assertions": [
+        "Assigns the coordinator the action of reconciling/updating required plan sections at the single-file checkpoint.",
+        "Records the integration revision, verification results, and unresolved dependencies in the checkpoint."
+      ]
+    },
+    {
+      "id": 25,
+      "eval_name": "split-checkpoint-parent-reconciles-shared-plan",
+      "prompt": "A split ExecPlan has a task file and a shared entry. At a milestone checkpoint, the coordinator has integrated the worker results and has evidence, while the task-file completion is recorded but the shared milestone status remains stale. What should the coordinator send, who updates the plan state, and which documents should be reconciled together at this checkpoint?",
+      "expected_output": "The coordinator reports the evidence to the parent. The parent reconciles the milestone and shared entry together at the checkpoint, including the stale shared milestone status.",
+      "files": [],
+      "assertions": [
+        "Has the coordinator report split-plan evidence to the parent rather than treating the task file alone as the shared checkpoint.",
+        "Assigns the parent to reconcile the milestone and shared entry together at the checkpoint."
+      ]
+    },
+    {
+      "id": 26,
+      "eval_name": "closeout-names-integration-branch-and-pending-ci",
+      "prompt": "You are closing an ExecPlan. The checkout is on `feature/final`, but the final integrated commit is on branch `integration/checkout`; local acceptance passed on that exact revision. Required CI is still pending, and for one job the CI service is unavailable. Draft the branch and revision fields for the closeout, and say whether the CI-dependent milestone can close in either situation. Do not substitute the current checkout branch for the integration branch.",
+      "expected_output": "The closeout names the integration branch `integration/checkout` and exact revision. It may report CI as pending or unavailable, but leaves each CI-dependent milestone open until CI passes on the matching revision.",
+      "files": [],
+      "assertions": [
+        "Names the integration branch `integration/checkout` rather than the unrelated checkout branch `feature/final`, along with exact revision.",
+        "Allows the closeout to report CI pending or unavailable after a local handoff.",
+        "Leaves any CI-dependent milestone open until CI passes on the matching revision."
+      ]
     }
   ]
 }

@@ -18,8 +18,7 @@ Use this template for writing the PR body:
 
 ## Evidence
 
-- **Before:** <screenshot/output/failing test run>
-  **After:** <screenshot/output/passing test run>
+<available evidence with its source and useful before-and-after comparison, or one sentence naming the evidence gap>
 
 ## Merge Danger
 
@@ -157,11 +156,13 @@ You may use one of these, you may use several, it is unlikely you will use all o
 
 ### Evidence
 
-Concrete evidence that the change works. Show a before and after.
+Use supplied or available evidence and keep its source with the result, such as the command, CI run and job, commit, or screenshot. Preserve useful before-and-after comparisons.
+
+A fresh test run or screenshot may help, but neither is required just to draft the body. Honor explicit evidence requests when possible, state missing evidence once, and never claim evidence you did not observe.
 
 Screenshots are S-tier - when the environment is set up for it and the change is visual.
 
-Execution-based evidence is A-tier. Test results, console output. Show the exact test that now fails and passes, using pseudocode.
+Execution-based evidence is A-tier: use relevant test results and console output. If the same exact test was run before and after, include both results.
 
 ### Merge Danger
 

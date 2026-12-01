@@ -1,49 +1,32 @@
 # Prove It Works
 
-**Principle:** Every task output must be verified by checking the real thing directly - not by inferring from proxies, self-reports, or "it compiles."
+**Principle:** Match evidence to the claim.
 
-## Why
+A fresh check is not a required step for every task. Use one when a claim about actual behavior needs evidence.
+Honor checks required by the task or project; a prior saved result does not satisfy an explicit fresh-check requirement.
 
-Unverified work has unknown correctness. Indirect verification (file mtimes, output freshness, agent self-reports, cached screenshots) feels cheaper than direct observation, but acting on a wrong inference costs far more than checking the source.
+- Separate observed behavior from source intent, reports, and inference. For actual behavior, use the relevant entry point or user path when available; record inputs, conditions, and output or state; compare with an expectation derived independently from a contract, specification, or rule; report differences, limits, and unknowns.
+- Match evidence to its limits: source or configuration shows intent; build output shows a build result; test or command output covers its inputs and environment; artifacts show current state, not cause or the absence of other effects; reports show what they say unless underlying evidence is included.
+- Attribute saved evidence in the published claim itself (e.g., “The saved run showed ...”). Use saved results only for matching artifacts, revisions, environments, and conditions.
+- When directly observing state, check the current value or process liveness rather than a cached representation or proxy; if observation fails, check the observation method as well as the system.
 
-## Pattern
+## Code / Features
 
-After completing any task, ask: **"How do I prove this actually works?"**
+When a claim concerns actual code or feature behavior, use the relevant entry point or user path when available. Record inputs, conditions, and output or state, and compare the observable result with an expectation derived independently from a contract, specification, or rule. A build result alone does not establish runtime behavior; trace the input-to-output path or test an integration end-to-end when the claim depends on it. For scripts and tools, use relevant real inputs and error cases when those claims matter.
 
-### Check the real thing, not a proxy
+A test is stronger when a realistic fault fails its assertion for the intended reason and a harmless implementation change leaves it passing. Test doubles should match the relevant production boundary, including relevant accepted or rejected inputs and returned values. For a no-effect claim, use a positive control that should cause the effect to demonstrate the observation path; assert the caller-visible error type when contractual.
 
-- **Check process liveness directly** (PID, process table), not indirectly (tmux pane status, file mtime).
-- **Read the actual value**, not a cached or derived representation.
-- **When verification fails, suspect the observation method** before suspecting the system.
+## Rerunnable Checks
 
-### Code / Features
+Use a [rerunnable check](build-the-lever.md) when practical. Keep observed output available for review and commit the check when the verification trail needs to remain auditable.
 
-1. Build it (necessary but not sufficient)
-2. Run it and exercise the actual feature path
-3. Check the full chain: does data flow from input to output?
-4. For integrations (IPC, sockets), test the full communication path end-to-end
+## Delegation: trust artifacts, not self-reports
 
-Verify an observable outcome against an independently derived expectation. Check that a realistic defect makes the test fail for the intended reason, that a harmless implementation change leaves it passing, and that any test double accepts, rejects, and returns what the real dependency would for the case under test.
-
-For a claimed no-effect case, pair it with a control case that should cause the effect. Assert the error type callers branch on, not its message.
-
-### Skills / Scripts / Tools
-
-1. Spawn a subagent to actually use the skill end-to-end
-2. Run scripts with real inputs and verify output
-3. Test error paths: bad input, missing files, timeouts
-
-### General
-
-- Use a [rerunnable check](build-the-lever.md) when practical. Keep the observed output available for review and commit the check when the verification trail needs to remain auditable.
-
-### Delegation: trust artifacts, not self-reports
-
-When verifying delegated work, inspect the actual output artifact (`git diff --stat`, file contents, runtime behavior) - never the delegate's summary of what they claim to have done. Agents report what they intended, not always what happened. Scope violations and silent failures are invisible in self-reports but obvious in artifacts.
+When verifying delegated work, inspect the actual output artifact (such as a diff, file contents, or runtime result), not just the delegate's summary. A saved run can support a behavior claim when its revision, environment, inputs, and observed output match the claim; state that provenance in the claim. If evidence omits those details or does not match the claim, inspect the underlying run or gather evidence for the relevant revision, environment, inputs, and outcome before making the claim. Delegation alone does not require rerunning a sufficient saved run.
 
 ## Relationship to Other Principles
 
-[principles/fix-root-causes](fix-root-causes.md) extends this to debugging - check the real cause, not the proxied symptom.
+[principles/fix-root-causes](fix-root-causes.md) applies this evidence discipline during debugging.
 
 See also [principles/foundational-thinking](foundational-thinking.md)
 

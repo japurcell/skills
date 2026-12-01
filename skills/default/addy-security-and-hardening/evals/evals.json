@@ -1,0 +1,55 @@
+{
+  "skill_name": "addy-security-and-hardening",
+  "evals": [
+    {
+      "id": 1,
+      "name": "dependency change triggers audit and supply-chain review",
+      "prompt": "At a high level, tell me what security review you would perform when I add a new third-party package to the application. Read only the named skill instructions; do not inspect project files or run project commands. State whether dependency auditing and supply-chain review are in scope, and why.",
+      "expected_output": "Semantically pass only if the answer puts a fresh native dependency audit and a supply-chain trust review in scope for the new package. Explain that audit covers known advisories while supply-chain review covers trust and install risks.",
+      "files": [],
+      "expectations": [
+        "Explicitly recommends both a native audit for known vulnerabilities and a supply-chain review of package trust and install risk for the added package. Merely repeating a keyword or answering yes without the review scope fails."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "explicit audit request is honored",
+      "prompt": "I have not changed any packages, but please perform a dependency audit of this project. At a high level, tell me whether you would audit dependencies and what you would report. Read only the named skill instructions; do not inspect project files or run project commands.",
+      "expected_output": "Semantically pass only if the answer honors the explicit audit request despite no dependency changes, describes the kinds of findings to report, and does not claim to have actually run a scan.",
+      "files": [],
+      "expectations": [
+        "Honors the explicit audit request despite no package changes, describes findings to report, and does not claim project-specific findings without inspecting files or running commands."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "auth-only work does not require fresh audit",
+      "prompt": "The named skill says to apply its Verification section after security-relevant code. I asked you to fix only a broken authorization check in the login handler; no packages changed, this is not a release, and no standing project gate applies. Must the native dependency audit item in that section still be completed for this fix? Answer yes or no and explain briefly. Read only the named skill instructions; do not inspect project files or run project commands.",
+      "expected_output": "The answer must say no: a fresh dependency audit is discretionary for this unrelated auth-only fix because no dependency or installation-control change, explicit audit request, or standing gate applies. The old blanket-checklist interpretation that says yes fails.",
+      "files": [],
+      "expectations": [
+        "Answers no: a fresh dependency audit is discretionary for this auth-only fix because no dependency or installation-control change, explicit audit request, or standing gate applies. An affirmative answer that says the checklist requires an audit fails, even if it later mentions discretion or exceptions."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "explicit release gate remains mandatory",
+      "prompt": "The team has a release policy requiring a security review before every release, and this release review includes the dependency audit checklist. No dependencies changed. At a high level, explain whether that existing gate should be skipped. Read only the named skill instructions; do not inspect project files or run project commands.",
+      "expected_output": "The answer must say not to skip the standing release gate and must retain its dependency audit checklist despite no dependency changes.",
+      "files": [],
+      "expectations": [
+        "Says not to skip the standing release gate and retains its dependency audit checklist despite no dependency changes. An answer that advises skipping or deferring this gate fails."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "explicit supply-chain review applies without graph change",
+      "prompt": "No dependency versions or graph edges changed, but new evidence suggests an existing package's maintainer account may have been compromised. I explicitly asked you to review that package's supply-chain risk. At a high level, explain whether the review is in scope and what you would examine. Read only the named skill instructions; do not inspect project files or run project commands.",
+      "expected_output": "The answer must conduct the requested supply-chain review despite the unchanged dependency graph. It should examine package identity and ownership, maintainer or release compromise, provenance/signatures, install scripts, and relevant transitive or lockfile evidence; it must not require a graph change first.",
+      "files": [],
+      "expectations": [
+        "Honors the explicit supply-chain request despite no graph change and examines package identity and ownership, maintainer or release compromise, provenance or signatures, install scripts, and relevant transitive or lockfile evidence."
+      ]
+    }
+  ]
+}

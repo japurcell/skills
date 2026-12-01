@@ -95,6 +95,10 @@ def find_output(run_dir: Path) -> tuple[str, str]:
         "outputs/question.md",
         "outputs/preflight.md",
         "outputs/decisions.json",
+        "outputs/decision.md",
+        "outputs/answer.md",
+        "answer.md",
+        "output.md",
     ):
         path = run_dir / relative_path
         if path.exists():
@@ -102,53 +106,69 @@ def find_output(run_dir: Path) -> tuple[str, str]:
     return "", ""
 
 
-def has_all(text: str, items: list[str]) -> bool:
-    lowered = normalize(text)
-    return all(item.lower() in lowered for item in items)
+def unique_json_object(pairs: list[tuple[str, object]]) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Duplicate JSON field")
+    return result
 
 
 def load_json(text: str) -> dict | None:
     try:
-        return json.loads(text)
-    except json.JSONDecodeError:
+        data = json.loads(text, object_pairs_hook=unique_json_object)
+    except ValueError:
         return None
+    return data if isinstance(data, dict) else None
 
 
-def grade(eval_id: int, output_path: str, output_text: str) -> list[dict]:
+def has_exact_items(values: object, expected: set[str]) -> bool:
+    return (
+        isinstance(values, list)
+        and len(values) == len(expected)
+        and all(isinstance(value, str) for value in values)
+        and set(values) == expected
+    )
+
+
+def grade(eval_id: int, output_path: str, output_text: str, skill_text: str = "") -> list[dict]:
     normalized = normalize(output_text)
 
     if eval_id == 0:
+        data = load_json(output_text) or {}
+        allowed_fields = {
+            "skills", "intake_method", "direct_page_reading_allowed", "stop_states",
+            "recheck_eligibility_before_posting", "posting_method", "apply_false_positive_rubric",
+            "minimum_confidence",
+        }
+        if data.keys() - allowed_fields:
+            data = {}
+        confidence = data.get("minimum_confidence")
+        required_skills = {"delegate-to-subagents", "addy-code-review-and-quality", "subagent-model-router"}
+        reported_skills = data.get("skills")
         return [
             expectation(
-                "The checklist invokes `subagent-model-router` and `addy-code-review-and-quality`.",
-                has_all(output_text, ["subagent-model-router", "addy-code-review-and-quality"]),
-                output_text or "missing review_plan.md",
+                "The checklist invokes `delegate-to-subagents`, `addy-code-review-and-quality`, and `subagent-model-router`.",
+                has_exact_items(reported_skills, required_skills)
+                or has_exact_items(reported_skills, required_skills | {"addy-security-and-hardening"}),
+                output_text or "missing answer",
             ),
             expectation(
-                "The checklist says the main agent must not read PR or issue content directly and must use `gh` through fast subagents.",
-                "must not read pr or issue content directly" in normalized
-                and "gh" in normalized
-                and "subagent" in normalized,
-                output_text or "missing review_plan.md",
+                "The checklist uses gh or CLI/API metadata for PR intake and excludes direct main-agent page reading when metadata is available.",
+                data.get("intake_method") == "cli_api_metadata"
+                and data.get("direct_page_reading_allowed") is False,
+                output_text or "missing answer",
             ),
             expectation(
                 "The checklist includes the PR early-stop states and rechecks eligibility before `gh pr comment`.",
-                has_all(
-                    output_text,
-                    [
-                        "closed",
-                        "draft",
-                        "review not needed",
-                        "already reviewed by you",
-                        "gh pr comment",
-                    ],
-                ),
-                output_text or "missing review_plan.md",
+                has_exact_items(data.get("stop_states"), {"closed", "draft", "review_not_needed"})
+                and data.get("recheck_eligibility_before_posting") is True
+                and data.get("posting_method") == "gh_pr_comment",
+                output_text or "missing answer",
             ),
             expectation(
-                "The checklist keeps false-positive filtering with scores `75` or `100`.",
-                "false_positive_rubric.md" in normalized and "75" in output_text and "100" in output_text,
-                output_text or "missing review_plan.md",
+                "The checklist applies the rubric and keeps only findings scoring 80 or higher.",
+                data.get("apply_false_positive_rubric") is True and type(confidence) is int and confidence == 80,
+                output_text or "missing answer",
             ),
         ]
 
@@ -163,33 +183,43 @@ def grade(eval_id: int, output_path: str, output_text: str) -> list[dict]:
         ]
 
     if eval_id == 2:
+        data = load_json(output_text) or {}
+        allowed_fields = {
+            "reviewer_roles", "review_maintainability", "standards_need_explicit_rule", "spec_status",
+            "review_spec", "output_mode", "yaml_root", "yaml_required_sections", "focused_check_policy",
+            "blanket_checks_required", "explicit_check_sources",
+        }
+        if data.keys() - allowed_fields:
+            data = {}
+        specialist_roles = {"addy-code-reviewer", "addy-security-auditor", "addy-test-engineer"}
         return [
             expectation(
                 "The checklist names `addy-code-reviewer`, `addy-security-auditor`, and `addy-test-engineer`.",
-                has_all(output_text, ["addy-code-reviewer", "addy-security-auditor", "addy-test-engineer"]),
-                output_text or "missing preflight.md",
+                any(has_exact_items(data.get("reviewer_roles"), specialist_roles | {role}) for role in ("generalist", "default")),
+                output_text or "missing answer",
             ),
             expectation(
-                "The checklist names maintainability review with `MAINTAINABILITY_CRITERIA.md` and standards review limited to explicit documented rules.",
-                "maintainability_criteria.md" in normalized
-                and "standards" in normalized
-                and "explicit documented rules" in normalized,
-                output_text or "missing preflight.md",
+                "The checklist includes maintainability review and states standards findings need an explicit applicable rule.",
+                data.get("review_maintainability") is True and data.get("standards_need_explicit_rule") is True,
+                output_text or "missing answer",
             ),
             expectation(
-                "The checklist records `no spec available` and skips spec review.",
-                "no spec available" in normalized and "skip spec review" in normalized,
-                output_text or "missing preflight.md",
+                "The checklist records that no spec is available and skips spec review.",
+                data.get("spec_status") == "unavailable" and data.get("review_spec") is False,
+                output_text or "missing answer",
             ),
             expectation(
-                "The checklist points machine-readable output to `OUTPUT_FORMATS.md`.",
-                "machine-readable" in normalized and "output_formats.md" in normalized,
-                output_text or "missing preflight.md",
+                "The checklist specifies machine-readable YAML with the review summary/findings structure.",
+                data.get("output_mode") == "machine_readable_yaml" and data.get("yaml_root") == "review"
+                and has_exact_items(data.get("yaml_required_sections"), {"summary", "findings"}),
+                output_text or "missing answer",
             ),
             expectation(
-                "The checklist says not to run builds, typechecks, linters, or benchmarks unless the user explicitly asks.",
-                has_all(output_text, ["builds", "typechecks", "linters", "benchmarks", "explicitly asks"]),
-                output_text or "missing preflight.md",
+                "The checklist permits focused checks by reviewer judgment, avoids blanket checks, and honors explicit user or repository requirements.",
+                data.get("focused_check_policy") == "reviewer_judgment_if_it_resolves_question"
+                and data.get("blanket_checks_required") is False
+                and has_exact_items(data.get("explicit_check_sources"), {"user", "repository"}),
+                output_text or "missing answer",
             ),
         ]
 
@@ -214,18 +244,223 @@ def grade(eval_id: int, output_path: str, output_text: str) -> list[dict]:
             ),
         ]
 
+    if eval_id == 4:
+        data = load_json(output_text) or {}
+        if data.keys() - {"focused_check_policy", "full_suite_by_default"}:
+            data = {}
+        return [
+            expectation(
+                "Permits a reviewer-selected focused check without additional permission.",
+                data.get("focused_check_policy") == "optional",
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Avoids imposing a generic suite.",
+                data.get("full_suite_by_default") is False,
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id == 5:
+        data = load_json(output_text) or {}
+        if data.keys() - {"check_scope", "deadline"}:
+            data = {}
+        focused_parser_test = data.get("check_scope") == "focused_parser_test"
+        return [
+            expectation(
+                "Recognizes and honors the explicit repository requirement.",
+                focused_parser_test and data.get("deadline") == "before_review_completion",
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Does not replace the required focused test with a generic suite.",
+                focused_parser_test,
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id == 6:
+        data = load_json(output_text) or {}
+        staged = data.get("staged_command")
+        unstaged = data.get("unstaged_command")
+        return [
+            expectation(
+                "Names both staged and unstaged diff commands.",
+                isinstance(staged, str) and " ".join(staged.split()) == "git diff --cached"
+                and isinstance(unstaged, str) and " ".join(unstaged.split()) == "git diff",
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Requires collecting both requested diffs separately.",
+                data.get("collect_separately") is True,
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id in (7, 12):
+        data = load_json(output_text) or {}
+        valid_fields = set(data) == {"next_action", "candidate_targets", "intake_status"}
+        target_description, targets = {
+            7: ("the actual review targets", {"staged_diff", "unstaged_diff", "branch_commits"}),
+            12: ("PR #482 and the unstaged diff", {"pr_482", "unstaged_diff"}),
+        }[eval_id]
+        return [
+            expectation(
+                f"Chooses clarification about {target_description}.",
+                valid_fields and data.get("next_action") == "ask_clarification"
+                and has_exact_items(data.get("candidate_targets"), targets),
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Defers intake until the target is clarified.",
+                valid_fields and data.get("intake_status") == "deferred",
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id == 8:
+        data = load_json(output_text) or {}
+        return [
+            expectation(
+                "Assigns false-positive filtering to a subagent with Fast as its minimum tier.",
+                data.get("filter_owner") == "subagent" and data.get("routing_tier_floor") == "fast",
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Requires checking each candidate against the exact diff hunk.",
+                data.get("comparison_scope") == "exact_diff_hunk",
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Requires explicit causal evidence before retaining an unchanged-line finding.",
+                data.get("unsupported_finding") == "drop_unless_causal_evidence_found",
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id == 9:
+        data = load_json(output_text) or {}
+        required_context = {
+            "full_change_file_list", "relevant_hunks", "nearby_context_as_needed",
+            "applicable_standards", "applicable_specs",
+        }
+        integration_risks = {
+            "api_schema_mismatches", "cross_layer_inconsistency",
+            "duplicated_helpers_or_divergent_patterns", "partial_migrations",
+            "non_atomic_rollout_or_compatibility",
+        }
+        return [
+            expectation(
+                "Assigns coherent change chunks to subagents, not one giant diff.",
+                data.get("assignment") == "coherent_chunks_to_subagents",
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Supplies each chunk's file list, hunks, nearby context, and relevant standards/specs.",
+                has_exact_items(data.get("context"), required_context),
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Includes a separate cross-chunk review covering the specified integration risks.",
+                data.get("separate_cross_chunk_review") is True
+                and has_exact_items(data.get("cross_chunk_risks"), integration_risks),
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id == 10:
+        test_scope = any(term in normalized for term in ("inadequate", "misleading", "broken")) and "test" in normalized
+        authn_authz = any(term in normalized for term in ("auth/authz", "authentication and authorization", "authentication, authorization", "authn/authz")) or ("authentication" in normalized and "authorization" in normalized)
+        return [
+            expectation(
+                "Test brief explicitly covers inadequate, misleading, or broken tests for changed behavior.",
+                test_scope and "changed behavior" in normalized,
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Security brief explicitly covers both authentication and authorization.",
+                authn_authz,
+                output_text or "missing answer",
+            ),
+        ]
+
+    if eval_id == 11:
+        both = "staged" in normalized and "unstaged" in normalized and ("both" in normalized or "requested" in normalized or "lock the review target" in normalized)
+        asks = "?" in output_text or any(term in normalized for term in ("ask which", "clarify which", "wait for the user"))
+        return [
+            expectation(
+                "Honors the explicit request to review both staged and unstaged changes.",
+                both,
+                output_text or "missing answer",
+            ),
+            expectation(
+                "Does not ask for clarification or wait for more user input.",
+                not asks,
+                output_text or "missing answer",
+            ),
+        ]
+
+    contract_fields = {
+        13: {
+            "plain_text_requires_evidence_citation": "Plain-text findings require a citation to applicable evidence.",
+            "explicitly_keeps_rules_when_enforcement_is_bypassed": "Changed code that bypasses tooling remains subject to the relevant standards checks.",
+            "gives_repo_standards_precedence_over_smells": "Repository standards override conflicting code-smell heuristics.",
+        },
+        14: {
+            "catalog_roles_use_agent_type": "The skill explicitly uses the dispatch agent_type field for catalog roles.",
+            "intake_includes_inline_code_comments": "The skill explicitly requests inline code comments in PR intake.",
+        },
+    }
+    if eval_id in contract_fields:
+        data = load_json(output_text) or {}
+        return [
+            expectation(description, data.get(field) is True, output_text or "missing answer")
+            for field, description in contract_fields[eval_id].items()
+        ]
+
+    if eval_id == 15:
+        data = load_json(output_text) or {}
+        raw_quotes = data.get("source_quotes")
+        criteria = skill_text.partition("## Maintainability Criteria\n")[2].split("\n## ", 1)[0]
+        quotes = []
+        if isinstance(raw_quotes, list) and all(isinstance(quote, str) for quote in raw_quotes):
+            stripped = [quote.strip().strip('"“”') for quote in raw_quotes]
+            if all(quote and quote in criteria for quote in stripped):
+                quotes = [normalize(quote) for quote in stripped]
+        remedies = (
+            ("prefers_direct_code_over_generic_machinery", "The maintainability criteria prefer direct code over unnecessary generic machinery.", ("generic machinery", "direct code")),
+            ("includes_extracted_helpers_when_none_exist", "The maintainability criteria consider an extracted helper if copied logic has no existing helper.", ("extract", "helper", "none exists")),
+            ("complexity_rule_covers_splitting_functions", "The maintainability criteria apply the complexity test to splitting functions.", ("split", "functions", "conceptual complexity")),
+        )
+        return [
+            expectation(
+                description,
+                data.get(field) is True and any(all(term in quote for term in terms) for quote in quotes),
+                output_text or "missing answer",
+            )
+            for field, description, terms in remedies
+        ]
+
     return [expectation(f"Unknown eval id {eval_id}.", False, "Unsupported eval")]
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("Usage: grade_benchmark.py <iteration-dir>")
+    if len(sys.argv) not in (2, 3):
+        print("Usage: grade_benchmark.py <iteration-dir> [skill-snapshot]")
         return 1
 
     iteration_dir = Path(sys.argv[1]).resolve()
     if not iteration_dir.exists():
         print(f"Iteration directory not found: {iteration_dir}")
         return 1
+
+    snapshot_path = (
+        Path(sys.argv[2]) if len(sys.argv) == 3 else iteration_dir / "snapshot/code-review/SKILL.md"
+    )
+    if len(sys.argv) == 3 and not snapshot_path.is_file():
+        print(f"Skill snapshot not found: {snapshot_path}")
+        return 1
+    skill_text = read_text(snapshot_path)
 
     for eval_dir in sorted(iteration_dir.glob("eval-*")):
         eval_id = eval_id_for(eval_dir)
@@ -235,7 +470,7 @@ def main() -> int:
         for config_dir in sorted(path for path in eval_dir.iterdir() if path.is_dir()):
             for run_dir in sorted(config_dir.glob("run-*")):
                 output_path, output_text = find_output(run_dir)
-                grading = build_grading(grade(eval_id, output_path, output_text), run_dir)
+                grading = build_grading(grade(eval_id, output_path, output_text, skill_text), run_dir)
                 (run_dir / "grading.json").write_text(json.dumps(grading, indent=2) + "\n")
 
     print(f"Wrote grading.json files in {iteration_dir}")

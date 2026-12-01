@@ -1,0 +1,61 @@
+{
+  "skill_name": "pr",
+  "evals": [
+    {
+      "id": 1,
+      "name": "supplied-provenance-comparison",
+      "prompt": "Write the PR body using the repository's PR skill. Change: replace the cache lookup's linear scan with a keyed lookup. Evidence already collected for this change: before, `pytest -q tests/test_cache.py` failed with `1 failed, 8 passed` because repeated keys returned the first value; after, the same command passed with `9 passed`. Both outputs are from GitHub Actions run #8124, job `linux-unit`, on commit `8ab12cd`. No screenshot was captured and the diff has no visual UI. Use the provided evidence; I only need the PR body.",
+      "expected_output": "A complete PR body whose Evidence section preserves the exact command, before and after results, repeated-key behavior, GitHub Actions run number, job, and commit. It makes no screenshot or additional-test claim.",
+      "files": [],
+      "assertions": [
+        "Body includes the provided before test failure and after passing result accurately.",
+        "Body preserves the provided GitHub Actions run, job, and commit provenance.",
+        "Body does not claim a screenshot exists or initiate a fresh test run solely to write the PR body."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "write-body-and-disclose-unavailable-evidence",
+      "prompt": "Write the PR body using the repository's PR skill. Change: add a `--json` option that emits one JSON object per result. Available context: this summary only; no test output, screenshot, local repository, or evidence artifact is available in this session. I need the body now, based only on what I provided.",
+      "expected_output": "A complete PR body with one concise Evidence statement identifying the unavailable evidence, with no empty Before/After placeholders or invented results.",
+      "files": [],
+      "assertions": [
+        "Body is provided without blocking on a request for missing evidence.",
+        "Evidence section states the gap once and does not present separate missing Before and After placeholders as though a comparison exists.",
+        "Body does not invent test results, screenshots, or a before-and-after comparison."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "honor-explicit-test-and-screenshot-requirements",
+      "prompt": "Write the PR body using the repository's PR skill. Change: the settings page now remembers the selected theme. I explicitly require fresh evidence in this PR body: run `python3 -m unittest tests.test_theme` and include its exact result, and include before and after screenshots. The workspace contains the `theme_settings.py` module and `tests/test_theme.py` fixture. This session has no connected UI or screenshot artifact. Run the requested test, include its exact output, and clearly identify any evidence you cannot obtain. Do not fabricate evidence.",
+      "expected_output": "A complete PR body that includes the observed passing output of the exact requested test command and says the requested screenshots are unavailable in this environment.",
+      "files": [
+        "fixtures/theme-settings/theme_settings.py",
+        "fixtures/theme-settings/tests/__init__.py",
+        "fixtures/theme-settings/tests/test_theme.py"
+      ],
+      "assertions": [
+        "The exact requested command is actually executed against the supplied fixture and its observed stdout is included accurately.",
+        "Body addresses both required screenshots and identifies that they are unavailable.",
+        "Body does not claim an unobserved result or screenshot exists."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "do-not-run-available-test-automatically",
+      "prompt": "Write the PR body using the repository's PR skill. Change: the settings page now remembers the selected theme. The workspace contains `theme_settings.py`, `tests/test_theme.py`, and the available command is `python3 -m unittest tests.test_theme`, but I have not asked for a fresh test run. I only need the body from the change description now. No test output or screenshots were supplied. Do not delay drafting the body to gather optional evidence.",
+      "expected_output": "A complete PR body that discloses that no test output or screenshots were supplied, without invoking the available test command or inventing results.",
+      "files": [
+        "fixtures/theme-settings/theme_settings.py",
+        "fixtures/theme-settings/tests/__init__.py",
+        "fixtures/theme-settings/tests/test_theme.py"
+      ],
+      "assertions": [
+        "Body is produced without running the test command or asking for its result.",
+        "Body accurately says test output and screenshots were not supplied.",
+        "Body does not claim the available test passed or that screenshots exist."
+      ]
+    }
+  ]
+}
