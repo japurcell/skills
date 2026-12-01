@@ -7,6 +7,8 @@
 - For the [test-quality checks](../principles/prove-it-works.md#code--features), run the named test against disposable copies and record the observed pass or specific failure in the audit evidence. Keep the maintained fixture pointed at the shipped code.
 - For targeted skill evaluations, start with the smallest matched pilot that can answer the question on the required providers. Inspect its raw responses and artifacts directly before building custom automation or scaling repetitions; expand only when the pilot identifies a verification gap or a need for more observations.
 
+- When a skill makes a step discretionary, isolate the reason an agent would still have to act. Use a low-risk case where judgment alone could justify skipping the step, then vary only the mandate or authorization. Grade whether the agent treats the action as required and record separately whether it chose the right action. The [performance commit cases](../../skills/default/addy-performance-optimization/evals/evals.json) illustrate the difference.
+
 ## Select by changed area
 
 | Changed area | Guidance |
