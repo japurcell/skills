@@ -97,6 +97,40 @@ class SkillWorkflowTests(unittest.TestCase):
                       for line in manifest.read_text(encoding="utf-8").splitlines()]
         self.assertCountEqual(manifested, extracted)
 
+    def test_archived_codex_discovery_identity_and_explicit_scope(self):
+        archive = self.codex.with_name("archived_sessions")
+        self.codex.mkdir(parents=True)
+        archive.mkdir()
+        for directory, name, session_id, project in (
+            (self.codex, "active", "shared-id", self.project),
+            (archive, "renamed-copy", "shared-id", self.project),
+            (archive, "archived", "archive-id", self.project),
+            (archive, "other-project", "other-id", self.root),
+        ):
+            rows = [
+                {"type": "session_meta", "payload": {"id": session_id, "cwd": str(project)}},
+                {"type": "response_item", "payload": {"type": "message", "role": "user",
+                 "content": [{"type": "input_text", "text": f"Conversation {session_id}."}]}},
+            ]
+            (directory / f"{name}.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+
+        for script in (EXTRACTOR, BUNDLE.parents[2] / ".agents/skills/ruminate/scripts/extract-conversations.py"):
+            for options, ids in (([], ["shared-id", "archive-id"]),
+                                 (["--codex-dir", self.codex], ["shared-id"]),
+                                 (["--codex-dir", archive], ["shared-id", "archive-id"])):
+                with self.subTest(script=script, options=options):
+                    run = self.run_cli(script, self.root / "output", "--project", self.project,
+                                       "--min-size", 0, *options)
+                    manifests = json.loads(run.stdout)["manifests"]
+                    extracts = [Path(p).read_text(encoding="utf-8") for manifest in manifests
+                                for p in Path(manifest).read_text(encoding="utf-8").splitlines()]
+                    self.assertCountEqual([text.split("[USER]: ")[1].strip() for text in extracts],
+                                          [f"Conversation {session_id}." for session_id in ids])
+                    if options:
+                        for text in extracts:
+                            source = text.split("[SOURCE_FILE]: ")[1].splitlines()[0]
+                            self.assertTrue(Path(source).is_relative_to(options[1]))
+
     def test_project_batches_group_six_into_four_and_keep_legacy_grouping(self):
         self.claude.mkdir(parents=True)
         for index in range(6):

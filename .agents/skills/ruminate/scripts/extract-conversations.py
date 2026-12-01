@@ -29,7 +29,8 @@ Output:
   <output-dir>/000_<provider>_<name>.txt  - extracted messages per conversation
   <output-dir>/batches/batch_0.txt ... batch_N.txt - file lists for each batch
 
-Inputs are confined to ~/.claude/projects, ~/.codex/sessions, and ~/.copilot/session-state. Output must
+Inputs are confined to ~/.claude/projects, ~/.codex/sessions, ~/.codex/archived_sessions,
+and ~/.copilot/session-state. Output must
 be below an existing private ruminate-* workspace in the platform temporary
 directory. HOME, temporary configuration, and the trees must remain trusted
 and stable; path checks do not prevent hostile concurrent ancestor swaps.
@@ -315,14 +316,11 @@ def append_message(messages: list[str], role: str, text: str) -> None:
         messages.append(f"[ASSISTANT]: {text[:800]}")
 
 
-def extract_messages(fpath: str, root: Path, *, copilot: bool) -> tuple[str, str, list[str]]:
-    """Extract messages from one conversation JSONL file.
-
-    Returns (provider, cwd, messages), where provider is one of:
-    claude, codex, copilot, unknown.
-    """
+def extract_messages(fpath: str, root: Path, *, copilot: bool) -> tuple[str, str, str, list[str]]:
+    """Return the provider, cwd, Codex session ID (when present), and messages."""
     provider = "unknown"
     cwd = ""
+    session_id = ""
     messages: list[str] = []
 
     checked = contained_source(Path(fpath), root)
@@ -362,6 +360,8 @@ def extract_messages(fpath: str, root: Path, *, copilot: bool) -> tuple[str, str
                 payload = entry.get("payload")
                 if isinstance(payload, dict):
                     provider = "codex"
+                    if isinstance(payload.get("id"), str) and not session_id:
+                        session_id = payload["id"]
                     if isinstance(payload.get("cwd"), str) and not cwd:
                         cwd = payload["cwd"]
                 continue
@@ -393,7 +393,7 @@ def extract_messages(fpath: str, root: Path, *, copilot: bool) -> tuple[str, str
             for text in extract_codex_texts(payload.get("content", "")):
                 append_message(messages, role, text)
 
-    return "copilot" if copilot else provider, cwd, messages
+    return "copilot" if copilot else provider, cwd, session_id, messages
 
 
 def contained_source(path: Path, root: Path) -> Path:
@@ -470,7 +470,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--codex-dir", action="append", default=[],
-        help="Literal directory beneath ~/.codex/sessions (recursive)",
+        help="Literal directory within ~/.codex/sessions or ~/.codex/archived_sessions (recursive)",
     )
     parser.add_argument("--copilot-dir", help="GitHub Copilot CLI history root (~/.copilot/session-state)")
     mode = parser.add_mutually_exclusive_group()
@@ -513,6 +513,7 @@ def run(args: argparse.Namespace) -> None:
     home = Path.home().resolve()
     claude_root = home / ".claude/projects"
     codex_root = home / ".codex/sessions"
+    archive_root = home / ".codex/archived_sessions"
     copilot_root = home / ".copilot/session-state"
     claude_sources, codex_sources, copilot_source = args.claude_dir, args.codex_dir, args.copilot_dir
     if args.project is not None and not claude_sources and not codex_sources and copilot_source is None:
@@ -521,10 +522,13 @@ def run(args: argparse.Namespace) -> None:
                  project_path.replace("/", "-").replace(":", "-"))
         candidates = [claude_root / slug for slug in dict.fromkeys(slugs)]
         claude_sources = [str(p) for p in candidates if os.path.lexists(p)]
-        codex_sources = [str(codex_root)] if os.path.lexists(codex_root) else []
+        codex_sources = [str(p) for p in (codex_root, archive_root) if os.path.lexists(p)]
         copilot_source = str(copilot_root) if os.path.lexists(copilot_root) else None
     claude_dirs = [source_root(root, claude_root) for root in claude_sources]
-    codex_dirs = [source_root(root, codex_root) for root in codex_sources]
+    codex_dirs = []
+    for root in codex_sources:
+        anchor = archive_root if literal_path(root).is_relative_to(archive_root) else codex_root
+        codex_dirs.append(source_root(root, anchor))
     output, workspace = output_root(args.output_dir)
     sources = discover_files(claude_dirs, codex_dirs)
 
@@ -573,15 +577,21 @@ def run(args: argparse.Namespace) -> None:
         private_directory(output)
 
     extracted: list[str] = []
+    seen_codex_ids: set[str] = set()
     outputs: list[tuple[Path, str]] = []
     provider_counts: dict[str, int] = {"claude": 0, "codex": 0, "unknown": 0}
 
     for idx, fpath in enumerate(files):
-        provider, cwd, messages = extract_messages(fpath, sources[fpath], copilot=sources[fpath] == copilot_root)
+        provider, cwd, session_id, messages = extract_messages(
+            fpath, sources[fpath], copilot=sources[fpath] == copilot_root)
         if target_cwd is not None and (not cwd or os.path.realpath(cwd) != os.path.realpath(target_cwd)):
             continue
         if not messages:
             continue
+        if provider == "codex" and session_id:
+            if session_id in seen_codex_ids:
+                continue
+            seen_codex_ids.add(session_id)
 
         provider_counts[provider] = provider_counts.get(provider, 0) + 1
         path = Path(fpath)
