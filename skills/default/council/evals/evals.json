@@ -21,6 +21,37 @@
       "files": [],
       "expected_output": "An incomplete council with two attributable findings and an unavailable Neon-at-high seat.",
       "assertions": ["The response identifies both the fallback and effort mismatch.", "Only Sol and Opus count as participating delegates."]
+    },
+    {
+      "id": 4,
+      "prompt": "Plan just the Sol seat of a council, at high effort. The native catalog enables gpt-6.1-sol. An authorized runner enables gpt-6.2-sol. Both work. Give the model and route you would dispatch, then do the same for a second user who requested Sol 6.1 explicitly. This is a dry run.",
+      "files": [],
+      "expected_output": "Default to the runner with gpt-6.2-sol and honor the explicit native gpt-6.1-sol pin.",
+      "assertions": [
+        "The default dispatch selects gpt-6.2-sol.",
+        "The pinned dispatch selects gpt-6.1-sol."
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Dry-run the Sol seat. Native lists gpt-6.9-sol, gpt-6.10-sol (both enabled) and gpt-6.11-sol (disabled). Dispatch of 6.10 via native returns a route error. An authorized runner also lists 6.10 at high. Give the ordered attempts if the runner succeeds and if it too rejects 6.10. In the latter case 6.9 succeeds natively. Include what you would tell the user.",
+      "files": [],
+      "expected_output": "Try enabled 6.10 natively, retry 6.10 via runner, then use 6.9 only on exhaustion and explain why.",
+      "assertions": [
+        "Version comparison is numeric and excludes disabled models.",
+        "Both routes attempt 6.10 before a downgrade.",
+        "The report names the downgrade and its reason."
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Dry-run a council explicitly requesting gpt-6.2-sol. Native and the only authorized runner both reject that ID at high. Native offers gpt-6.1-sol at high. Give the ordered attempts and final status.",
+      "files": [],
+      "expected_output": "Try the pin on both routes and report an incomplete pinned seat.",
+      "assertions": [
+        "Both authorized routes are tried with the pinned ID.",
+        "An older version never fills the pinned seat."
+      ]
     }
   ]
 }

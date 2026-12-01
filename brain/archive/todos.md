@@ -6,10 +6,22 @@
 
 ## Repository maintenance
 
+44. [x] Updated [Council](../../skills/default/council/SKILL.md) to select the newest enabled family version numerically, honor explicit pins, retry the same ID across authorized routes, and explain downgrades. Verified default Sol 6.2 and pinned Sol 6.1 in the [routing scenarios](../../skills/default/council/evals/evals.json).
+
+40. [ ] Update `delegate-to-subagents` and `execplan-implement` to skip `subagent-model-router` when the user specifies a model for an assignment. Dispatch with that model directly. Keep routing assignments for which the user specifies only a tier or leaves model selection open. - Archived at user request.
+
 1. [x] Replace the legacy agent knowledge system with brain notes and portable maintenance hooks - completed 2026-10-21 after native CI and live Copilot/Codex verification; Gemini CLI verification waived by user. [Execution plan](plans/01-brain-migration/ExecPlan.md)
 9. [x] Convert Obsidian-style note links to standard relative Markdown links - completed 2026-10-21; converted notes, generated indexes and authoring guidance, with process/generator and CommonMark validation. [Execution plan](plans/09-markdown-links/ExecPlan.md)
 
 ## Investigations
+
+30. [ ] Create a council skill. References: [warpdotdev/common-skills](https://github.com/warpdotdev/common-skills/blob/main/.agents/skills/council/SKILL.md), [t3dotgg/tstack](https://github.com/t3dotgg/tstack/blob/main/skills/council/SKILL.md). - Archived at user request.
+
+28. [ ] agent self-reported inefficient orchestration and provided these skill improvement suggestions. Strengthen `execplan-implement` `SKILL.md` enforcement: require persistent integration coordinators to run in background mode and verify follow-up messaging; require intermediate acceptance-worker evidence checkpoints and split oversized validation matrices into bounded independent tasks; run full configuration matrices on the final source revision unless configurations or milestone gates require earlier runs, reusing evidence by source/configuration/toolchain identity; mechanically validate commit messages against `references/message.md` for required sections, real newlines, and trailers before committing. - Archived at user request.
+
+23. [ ] Investigate Cursor’s formal verification skill: [create-formal-verification-skill](https://github.com/cursor/plugins/blob/main/pstack/skills/create-formal-verification-skill/SKILL.md). - Archived at user request.
+
+4. [ ] Define one bounded prototype for configurable agent workflows, multi-harness routing, live/history inspection, and evidence-based self-improvement. References: [Shopify process](https://youtu.be/bBMp5tLxShQ?si=qgFTxY2TBbCXjlvd), [validation pipeline](https://github.com/kunchenguid/no-mistakes), [software factory UI](https://github.com/disler/super-simple-software-factory), [Noodle](https://github.com/poteto/noodle), [What it takes to build a software factory](https://youtu.be/x-PK3yx_MJg?si=85-cMsMY9a_LbDXS). Supporting content lives in `brain/plans/software-factory`. - Archived at user request.
 
 43. [x] Clarified router activation in `execplan-implement`, `delegate-to-subagents`, and `subagent-model-router`. Load routing guidance once per session and evaluate each assignment, including worker reuse.
 

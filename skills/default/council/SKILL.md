@@ -5,20 +5,20 @@ description: Run a model-diverse subagent council to investigate the same proble
 
 # Council
 
-Brief read-only delegates identically on question, evidence (excerpt inaccessible sources), constraints and criteria. Withhold peer reports. Request independent, cited conclusions and what would change them.
+Brief read-only delegates identically: question, evidence (excerpt inaccessible sources), constraints, criteria. Withhold peer reports. Request cited conclusions and what would change them.
 
-Configure current catalog IDs for OpenAI Sol, Claude Opus and Gemini Neon at high effort or its documented equivalent. Prefer native delegates, otherwise use authorized CLIs, APIs or runners within parent access and permissions.
+Use OpenAI Sol, Claude Opus and Gemini Neon at high effort or documented equivalent. Honor explicit IDs/versions. Otherwise select each family’s newest enabled version across authorized routes (numeric component order). Prefer native for that ID, then authorized CLIs, APIs or runners within parent permissions.
 
-For Codex `spawn_agent`, set Sol’s `model`, `reasoning_effort="high"` and `fork_turns="none"` when overrides require it. Verify the answering child’s turn-context `model` and `effort`.
+For Codex `spawn_agent`, set Sol’s `model`, `reasoning_effort="high"` and, when required, `fork_turns="none"`. Verify the answering child’s turn-context model and effort.
 
-Check `gh copilot -- --help`. Discover IDs via interactive `/model` or `gh copilot -- --acp` (`initialize`, then `session/new`, model options in `result.configOptions`). Run each seat from the checkout.
+Check `gh copilot -- --help`. Discover IDs via interactive `/model` or `gh copilot -- --acp` (`initialize`, `session/new`, inspect `result.configOptions`). Run from the checkout:
 
 ```sh
 gh copilot -- --model "$model_id" --reasoning-effort high --output-format json -p "$brief"
 ```
 
-Check `session.start.data.reasoningEffort`. Match `selectedModel` to the substantive `assistant.message` and successful `model.call_final_result` model. Elsewhere use equivalent metadata. Disclose requested-only settings.
+Verify `session.start.data.reasoningEffort`. Match `selectedModel` with the substantive `assistant.message` and successful `model.call_final_result` model. Elsewhere use equivalent metadata. Disclose unverified settings.
 
-Launch concurrently where supported. Discard failed, empty or mismatched replies. Retry only those seats via compatible routes. On exhaustion, mark incomplete, name missing models and blockers, and attribute partial findings.
+Dispatch concurrently where supported. Discard and retry only failed, empty or mismatched replies. Exhaust compatible routes for the selected ID before downgrading an unpinned seat. Explain any downgrade. If incomplete, name missing models and blockers and attribute partial findings.
 
-Check decisive claims and test competing premises where possible. Once all three respond, lead with the answer and evidence. Preserve material dissent and uncertainty. Give each contributor’s exact versioned model ID and effort. Be proportionate.
+Check decisive claims and test competing premises where possible. When complete, lead with answer and evidence. Preserve material dissent and uncertainty. Credit exact IDs and efforts. Be proportionate.
