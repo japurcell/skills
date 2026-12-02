@@ -4,7 +4,7 @@ Runtime instructions are in SKILL.md and references/migration.md. This README is
 
 ## Snapshot sources
 
-`assets/skills/` is the canonical portable source for the six repo-installed `.agents/skills/{brain,meditate,reflect,ruminate,todo,todo-refine}` bundles. Promote reusable improvements into assets first, then synchronize the installed bundles, including their resources. The payload also seeds `brain/principles.md` and its linked principle notes, and the Brain/End of Work Session Defined sections of root AGENTS.md. Merge reusable principle improvements into assets selectively; populated vaults retain their own indexes, backlog, and project notes. Starter todos and four directory indexes remain minimal.
+`assets/skills/` is the canonical portable source for the six repo-installed `.agents/skills/{brain,meditate,reflect,ruminate,todo,todo-refine}` bundles. Promote reusable improvements into assets first, then synchronize the installed bundles, including their resources. The payload also seeds `brain/principles.md` and its linked principle notes, and the Brain/End of Work Session Defined sections of root AGENTS.md. Populated vaults retain their own indexes, backlog, and project notes. Starter todos and four directory indexes remain minimal.
 
 Hook implementations come from `hooks/families/brain.py`; the indexer has one bundled output under `assets/skills/brain/scripts/`. Registration assets contain only brain handlers from `.github/hooks/hooks.json`, `.codex/hooks.json`, and `.gemini/settings.json`. Canonical registrations use the PATH alias `python` on every provider/platform, never the installer's absolute interpreter. Selected hooks require this alias to run Python 3.12+; inspection and apply validate it before writes. The same alias must be available in the provider's environment. Python-only Windows installations work without `python3`; python3-only or py-only hosts must explicitly provide a `python` alias before installing hooks. No automatic shell-specific fallback is claimed: Gemini exposes one host-shell command, while Copilot and Codex have platform-specific fields. Helpers also diagnose an old runtime interpreter without emitting non-JSON stdout.
 
@@ -17,6 +17,18 @@ Both the assets and repo-installed skills use portable `snapshot.py`, Python cal
 Project-scoped extraction requires matching working-directory metadata; missing or empty attribution is excluded only when `--cwd` is supplied. Brain writes maintain curated navigation before root-index reconciliation, because generated inventory does not repair links below curated boundaries. Preserve these bundled workflow adaptations when refreshing their source snapshots.
 
 When refreshing, map obligations before editing. Recheck resource closure, source parity, and provider schemas. `RepositoryParityTests` checks all six installed skill bundles, excluding Python caches, and compares brain registrations semantically while allowing equivalent `python`, `python3`, and `py -3` prefixes. Populated brain content is outside strict parity. Do not copy historical live-provider claims into target instructions.
+
+## Updating shared principles
+
+Compare the edited repository principle with its counterpart under `assets/brain/principles/`. Copy the generally applicable change into the starter. Keep a repository-only exception exclusively in the repository principle and explain that difference in the change summary.
+
+Verify from this bundle directory with an empty disposable target:
+
+```sh
+python3 scripts/install.py <fresh-target> --apply
+```
+
+Read the installed principle in the target. It should contain the reusable change and exclude the local exception.
 
 ## Verification
 
@@ -33,6 +45,8 @@ python3 scripts/tests/hooks/test-brain-hooks.py
 The focused brain-hooks workflow runs Windows/Linux/macOS on Python 3.12/3.14. Process/config tests do not prove live-provider delivery. Installer subprocesses use relocated bundles; all test targets, histories, and homes live in disposable temporary directories outside the bundle. Retain actual native results before claiming cross-platform verification.
 
 ## Skill evaluations
+
+For `fresh-install-decision-guidance`, install the old and updated bundles into separate fresh targets. Follow the links from each installed AGENTS.md and check the cited passages against the scenario. This tests which guidance reaches the target.
 
 Use `evals/evals.json` for installer, principle, and maintainer-procedure scenarios. Give both installer arms identical prompts, target fixtures, requested outputs, payload assets, and mechanical installer. Only the treatment receives SKILL.md and references/migration.md. Run principle scenarios against an explicit `old_skill` snapshot and the updated `assets/brain/principles/prove-it-works.md`, using the same prompt and fixture in both runs. The policy case checks that the principle no longer mandates verification after every task; the behavior case checks that it still calls for direct observation and an independently derived expectation when reporting actual behavior.
 

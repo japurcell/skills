@@ -1,6 +1,6 @@
 # Encode Lessons in Structure
 
-**Principle:** Encode recurring fixes in mechanisms (tools, code, metadata, automation) rather than textual instructions. Every error, human correction, and unexpected outcome is a learning signal - capture it, route it, and close the loop.
+Encode recurring fixes in tools, code, metadata or automation when the rule can be checked mechanically.
 
 ## Why
 
@@ -18,18 +18,15 @@ When you catch yourself writing the same instruction a second time:
 
 ## Feedback Loop
 
-- **Capture every correction.** When the human intervenes or tests fail, decide if it's a one-off or a pattern. If it can recur, record the fix.
-- **Route to the right layer.** A one-off → brain note. A recurring fix → skill or lint rule. A systemic issue → principle.
-- **Close the loop.** Don't only record - apply now or create a concrete todo.
+- Apply a correction within its stated scope. A one-time exception applies to that task. An explicit standing preference applies to future decisions within its scope. If repeated corrections suggest a default and the distinction matters, ask about the concrete decision it would change.
+- When preserving a decision for future use, record the evidence that justified it and the conditions under which it should be reconsidered.
 
 ## Anti-Patterns
 
-- **Acknowledging without recording.** "I'll keep that in mind" does not persist across sessions.
-- **Recording without routing.** A brain note about a lint rule that should exist is wasted unless the lint rule gets implemented.
+- **Losing an explicit preference.** A chat acknowledgment alone leaves the next agent without the rule or its scope.
+- **Leaving a known failure unchecked.** Documenting a mechanically detectable error still leaves each person responsible for catching it.
 - **Fixing without generalizing.** Fixing one instance while leaving the recurring pattern intact.
 
 ## Relationship to Other Principles
 
-[principles/never-block-on-the-human](never-block-on-the-human.md) says agents should proceed autonomously. This defines what happens when autonomy goes wrong: the system learns and hardens.
-
-See also [principles/never-block-on-the-human](never-block-on-the-human.md)
+[Decision boundaries](never-block-on-the-human.md#boundaries) govern which fixes the agent can apply.

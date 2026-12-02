@@ -19,7 +19,9 @@ Track the review in the active plan or a short checklist. Keep session-end refle
    - Decisions made and their rationale
    - Friction in skill execution, orchestration, or delegation
    - Repeated manual steps that could be automated or encoded
-2. **Identify lessons** that will matter in a future session. If none qualify, go directly to the summary.
+2. **Identify lessons** that will matter in a future session.
+   - **After a correction, check what guidance the agent could find before making the decision.** Start where the work began and follow the pointers available then. If the rule existed but was hard to find or arrived too late, link to it at the decision point. If the agent had already found and read it, look for another cause before editing guidance.
+   - If no durable lesson emerges, go directly to the summary.
 3. **Route and persist each remaining learning** during this reflection. Before a brain write, read `brain/index.md` and the relevant topic notes. Write only what those notes do not already cover; keep reusable guidance in indexed topic notes, skill instructions, or structural enforcement. An existing active plan may link to the saved guidance when useful to its task.
 4. **Reconcile navigation** using the brain skill after a brain write. Hooks own the root inventory.
 

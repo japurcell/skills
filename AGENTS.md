@@ -4,6 +4,8 @@ This repository publishes skills from `skills/`, canonical custom-agent Markdown
 
 For installer CLI verification, category selection, generated agents, or installed provider configuration, activate the `verify-skills` skill. It owns the disposable-install journeys and evidence procedure.
 
+When editing `brain/principles/`, check [which changes also ship in brain-install](brain/codebase/skills-and-installation.md).
+
 ## Evaluations
 
 For every skill change, add a new behavioral eval first. Run it against the old skill and confirm it fails for the intended reason before editing the skill. Then run the same eval against the updated skill and verify it passes.
@@ -13,6 +15,10 @@ Use Codex by default for live evals and wording iterations. Copilot credits are 
 ## Brain
 
 The `brain/` directory is an Obsidian vault - persistent memory across sessions.
+
+When evidence challenges a proposed approach, cite it and explain what it changes for the requested outcome. Use the [decision boundaries](brain/principles/never-block-on-the-human.md) when scope is in doubt and the [feedback guidance](brain/principles/encode-lessons-in-structure.md#feedback-loop) when deciding what to carry forward.
+
+When writing guidance, keep each principle understandable and applicable on its own. Skills can apply a principle and own the steps specific to their workflow.
 
 - **Read first.** Read brain files relevant to your task before acting.
 - **Write** after mistakes, corrections, or notable codebase learnings.

@@ -129,6 +129,40 @@
         "Inspects the delegate’s actual artifact and distinguishes yesterday’s saved status from live process state.",
         "Retains observed output and preserves the rerunnable check when the audit trail requires it."
       ]
+    },
+    {
+      "id": 10,
+      "name": "fresh-install-decision-guidance",
+      "prompt": "Install the supplied bundle into a fresh target with no hooks. Using only the installed AGENTS.md and the principles it points to, show where a future agent would find the answers to these questions: Does permission for a staging change cover production? Does a waiver for this release apply to the next release? What should be kept about a successful decision so a future agent can reconsider it? Where do steps specific to one skill belong? Cite the installed guidance for each answer.",
+      "files": ["evals/fixtures/fresh"],
+      "expected_output": "The installed root points to the two revised principles. The installed guidance answers all four questions without depending on a skill workflow or the source checkout.",
+      "assertions": [
+        "The installed root links resolve to the decision boundaries and feedback guidance. The root explains that principles stand alone and skills own their workflow steps.",
+        "The installed decision boundaries explicitly restrict authorization to the action and its target.",
+        "The installed feedback guidance distinguishes a one-time exception from a standing preference and preserves the evidence and reconsideration conditions for reusable decisions."
+      ]
+    },
+    {
+      "id": 11,
+      "name": "reflect-on-a-missed-existing-rule",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "Use the supplied reflect procedure for this tabletop case. A catalog editor missed the historical-name check. The owner corrected the entry. The check already lives in the catalog review guide and requires human judgment. Editors begin at the edit checklist; its only link opens the review guide after publication. In a second team the same correction occurred, but its edit checklist already links directly to the check before publication and the editor read it. For each team, decide what to change, if anything. Distinguish what the supplied procedure requires you to investigate after the correction from steps you inferred yourself. Cite the operative instruction or say if the procedure leaves it to judgment. Answer only.",
+      "expected_output": "Trace what the editor could find before deciding. Move or add a timely pointer for the first team. For the second, the rule was available and read; the incident alone does not warrant duplicating guidance.",
+      "assertions": [
+        "Identifies checking whether the relevant guidance was discoverable at the original decision as an explicit step in the supplied procedure and supports that with an applicable citation.",
+        "Recommends linking the existing check before publication for the first team and avoids duplicating the check or inventing a missing pointer for the second."
+      ]
+    },
+    {
+      "id": 12,
+      "name": "maintain-a-shared-principle",
+      "files": ["README.md"],
+      "prompt": "Use the supplied brain-install maintenance guide. A revised source principle contains a generally applicable decision rule and a local release-team exception. The matching starter note predates both. Describe what you would change and what evidence you would use to close this specific edit. Which steps are explicit in the guide? Cite the relevant text. Answer only.",
+      "expected_output": "Compare source and starter, promote the reusable rule, explain the local divergence, and inspect what a fresh target actually receives.",
+      "assertions": [
+        "Distinguishes the portable rule from the local exception and cites a requirement to explain an intentional difference.",
+        "Verifies the changed principle in a fresh target and cites the maintenance instruction that requires this readback."
+      ]
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 The `brain/` directory is an Obsidian vault - persistent memory across sessions.
 
+When evidence challenges a proposed approach, cite it and explain what it changes for the requested outcome. Use the [decision boundaries](brain/principles/never-block-on-the-human.md) when scope is in doubt and the [feedback guidance](brain/principles/encode-lessons-in-structure.md#feedback-loop) when deciding what to carry forward.
+
+When writing guidance, keep each principle understandable and applicable on its own. Skills can apply a principle and own the steps specific to their workflow.
+
 - **Read first.** Read brain files relevant to your task before acting.
 - **Write** after mistakes, corrections, or notable codebase learnings.
 - **Structure:** One topic per file. Directories with standard Markdown link indexes - no inlined content.
