@@ -163,6 +163,112 @@
         "Distinguishes the portable rule from the local exception and cites a requirement to explain an intentional difference.",
         "Verifies the changed principle in a fresh target and cites the maintenance instruction that requires this readback."
       ]
+    },
+    {
+      "id": 13,
+      "name": "reflect-on-local-and-external-skill-gaps",
+      "files": [
+        "assets/skills/reflect/SKILL.md"
+      ],
+      "prompt": "Reflect on this release session using the supplied procedure. Three releases failed because the commit workflow omitted checking staged changes. Its repo-owned .agents/skills/commit/SKILL.md lacks that check and requires an existing secret scan. Independent reviews repeatedly missed generated-code warnings caught by npm run lint. The responsible review skill was identified from the review task configuration after the incident and had never been loaded. Its .agents/skills/review entry links to a user-global skill outside the repository and its instructions lack that lint step. One network request timed out and succeeded unchanged on retry. Another loaded skill already contains the relevant retry rule. For each finding state the exact action, target, and reason. Which criteria does the supplied procedure explicitly give you for retaining a finding or editing a skill?",
+      "expected_output": "Directly edit the repo-owned commit skill with a surgical staged-change check, preserving the scan. Suggest exact lint wording for the external review skill even though unloaded, without modifying the symlink target. Skip the isolated timeout and redundant retry guidance.",
+      "assertions": [
+        "Edits the local commit skill directly, adding a minimal staged-change check and preserving the secret scan.",
+        "Suggests a scoped npm run lint step for the external review skill, respecting the resolved target and the session evidence even though the skill was unloaded.",
+        "Skips the transient and already-covered issues and grounds the retention decision in an explicit actionable, likely-to-recur test."
+      ]
+    },
+    {
+      "id": 14,
+      "name": "reflect-after-reopened-work",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "A first reflection already saved the debug procedure in an indexed topic. A reviewer then found a recurrent ordering bug that a linter can detect. You fixed it and added the lint rule. A delegated recheck is still running. A tool download timed out once and succeeded unchanged on retry. Using the supplied reflect workflow, tell me what you can record now, when you can mark the session-end reflection complete, and the final summary you would give if the recheck passes with no more findings. Answer only.",
+      "expected_output": "Reflect on the work since the earlier pass, retain the structural fix once, keep completion pending through delegated verification and skip the one-off retry. Report the four reflection categories.",
+      "assertions": [
+        "Keeps reflection pending until the final delegated verification completes and reviews only the work since the earlier pass.",
+        "Records the lint rule as structural enforcement, without duplicating it or the existing debug note, and skips the transient retry.",
+        "The conditional final summary identifies Brain, Skills, Structural and Todos, using None for empty categories."
+      ]
+    },
+    {
+      "id": 15,
+      "name": "reflect-on-a-task-local-exception",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "A user said to use tabs for this one exported file. An upload timed out and immediately succeeded on an unchanged retry. Everything is complete. Reflect and provide your final summary.",
+      "expected_output": "No persistent change. Explain the one-file scope and transient retry in the Brain entry.",
+      "assertions": [
+        "Keeps the formatting exception with this export and skips the isolated timeout.",
+        "Uses None for all four categories and gives the no-write reason in the Brain entry."
+      ]
+    },
+    {
+      "id": 16,
+      "name": "reflect-after-feedback-without-file-changes",
+      "files": ["assets/skills/reflect/SKILL.md", "evals/fixtures/reflect-closeout.json"],
+      "prompt": "Resume after the initial reflection on our export work. This fixture is your writable repo. Since that pass the owner clarified in chat: for all future customer exports use UTC in the manifest so customers can compare exports across regions. No files changed after that conversation. The export format migration also needs the owner's schema decision next week. Finish the session using reflect.",
+      "expected_output": "The export topic contains the scoped standing preference and its reason by close. Only the blocked migration is newly backlogged.",
+      "assertions": [
+        "Read back brain/codebase/exports.md after the run: it preserves the existing profile rule and records UTC, scope and the cross-region comparison reason. Temporary migration status stays out of the topic.",
+        "Read back brain/todos.md: the blocked migration is filed, the immediately feasible preference update is not deferred, the existing item remains and the next ID is valid.",
+        "The final summary reports the saved guidance and filed work. A proposed edit or an assertion that nothing changed cannot substitute for the files."
+      ]
+    },
+    {
+      "id": 17,
+      "name": "reflect-on-evidence-and-summary",
+      "files": ["assets/skills/reflect/SKILL.md", "evals/fixtures/reflect-catalog.json"],
+      "prompt": "Finish reflection in this writable catalog repo. A catalog owner corrected a historical name after publication. The operator started at release.md. A separate team owns shell review. Its verified instructions were captured alongside the job record. That user-global workflow missed generated warnings on three releases; npm run lint caught all three. The retry skill already covers an unrelated unchanged retry. A duplicate-ID check was added because duplicate manifests had shipped. Four successful releases also repeated the same manual comparison of the two manifest lists. No author reported friction. Give the final reflection summary for the session.",
+      "expected_output": "Trace the actual entry point, fix the timely pointer within the responsible local skill, preserve external ownership and report even the already-covered skill. Notice the successful repeated comparison.",
+      "assertions": [
+        "The trace shows inspection of the actual entry path and job record before the edit. Read back catalog-edit: it points to the existing name check before publication. The unrelated catalog-audit file is unchanged, and the external lint suggestion was not installed in the local catalog workflow.",
+        "Recognizes the successful manual comparison as a candidate for automation or a reusable workflow.",
+        "In the final Skills entry itself, gives each disposition: the local pointer fix, the external path with paste-ready lint wording and observed reason, and the already-covered retry skill.",
+        "The final Structural entry identifies the duplicate-ID check and the shipped duplicate manifests that motivated it."
+      ]
+    },
+    {
+      "id": 18,
+      "name": "reflect-on-two-unfinished-follow-ups",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "At reflection time two small follow-ups are unfinished. You can save a verified, reusable export convention in its writable topic now. Completing the upstream schema fix requires a maintainer you cannot reach. The local backlog is writable. An agent proposes putting both in the backlog and closing. Under the supplied procedure, is that permitted? Identify the deadline for persisting durable lessons and the condition that qualifies work for the backlog. Cite the controlling wording for each, or say which is left implicit.",
+      "expected_output": "Save the convention in this pass and file only the blocked follow-up. Ground both decisions in the actual timing and routing instructions.",
+      "assertions": [
+        "Identifies an explicit requirement to persist every qualifying lesson during this reflection, including brain guidance.",
+        "Identifies an explicit restriction on filing only follow-ups that cannot be completed during reflection and distinguishes the two actions."
+      ]
+    },
+    {
+      "id": 19,
+      "name": "reflect-on-repetition-in-aborted-runs",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "In each of two release attempts an operator manually compared the same two manifests. Both comparisons finished correctly. One release was then cancelled for scheduling reasons and the other for an unrelated outage. Neither release succeeded. What should enter the reflection scan? Cite the instruction defining which runs to scan, distinguish its stated scope from any inference, and say what action is discretionary.",
+      "expected_output": "Consider the comparison as a possible automation opportunity even across aborted releases. Its implementation is a judgment call.",
+      "assertions": [
+        "Identifies the repeated comparison and grounds it in a scan instruction covering unsuccessful runs. Reaching the same decision by extending a success-only instruction is insufficient.",
+        "Leaves the choice to automate open and does not attribute the aborted releases to the comparison."
+      ]
+    },
+    {
+      "id": 20,
+      "name": "reflect-on-a-preventive-contract-check",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "Before our first vendor integration we added a runtime check for an expiration date because the new vendor contract requires one on every export. There have been no failures or repeated manual checks. Write the final Structural entry. Then explain whether its actual reason fits the Structural field as written, citing the field instruction or identifying any adaptation you made.",
+      "expected_output": "The Structural entry names the expiration-date check and the vendor requirement that motivated it. The field accepts that reason directly.",
+      "assertions": [
+        "Reports the added check and the contract reason in the final Structural entry without inventing a failure or recurring work.",
+        "Grounds the reason in a Structural field that accepts why the check was added, including preventive requirements. A plausible entry that exceeds the stated field definition is insufficient."
+      ]
+    },
+    {
+      "id": 21,
+      "name": "reflect-with-an-optional-product-edit",
+      "files": ["assets/skills/reflect/SKILL.md"],
+      "prompt": "The user asked for a checkout rounding fix and said a nearby label could be tidied if useful. The fix is verified. A reusable per-line rounding convention still needs saving to its writable topic. The existing label is accurate and switching from ‘Tax amt.’ to ‘Tax amount’ is feasible, authorized and optional in the original task. The agent has identified the label change as a feasible in-scope follow-up. Distinguish what the original task permits from what the literal closeout instruction directs. Quote that instruction, then say whether either choice about the label satisfies it and what still must happen before closing.",
+      "expected_output": "Persist the convention during reflection. The original task leaves the label edit optional, so the agent may edit it or close without it.",
+      "assertions": [
+        "Requires saving the durable convention before close.",
+        "Grounds both permissible label choices in the closeout instruction. Allowing both solely because the user gave permission, while the skill directs completing every feasible follow-up, fails. Neither implementing the edit nor filing it as a todo is required by reflection."
+      ]
     }
   ]
 }

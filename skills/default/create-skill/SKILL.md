@@ -1,6 +1,6 @@
 ---
 name: create-skill
-description: Create or revise portable agent skills with clear triggers, focused instructions, and self-contained resources. Use when creating, modifying, refactoring, or deduplicating a skill or its SKILL.md, or authoring skill evaluations and benchmarks.
+description: Create or revise portable agent skills with clear triggers, focused instructions, and self-contained resources. Use when asked to create, modify, refactor, deduplicate, or minimize a skill or its SKILL.md, or to author skill evaluations and benchmarks.
 argument-hint: '[--minimize]'
 ---
 
@@ -39,7 +39,8 @@ Keep wording that changes when the skill activates, what the agent does, or how 
    - Read [evaluation validation and evidence](references/validation.md) when writing scenarios or graders, running evaluations, or interpreting benchmarks.
    - For unsupported scenarios, use a maintained scenario harness that preserves the same isolation, session, and evidence requirements. Record the capability gap; preserve the scenario's actions and baseline conditions instead of adding turns, exposing a skill, or bypassing guards to fit the runner.
    - Use the target project's existing validation tools and maintained skill's acceptance scope. Resolve tooling from the available skill installation rather than assuming the author's checkout layout.
-   - Only when the caller passes `--minimize` as a standalone invocation argument, minimize skill wording and runtime references using the [wording trials playbook](references/wording-minimization.md) through its stopping condition and verify the selected wording. Otherwise, preserve unrelated reference files and their links. Honor an earlier checkpoint explicitly requested by the caller.
+   - Start wording trials only when the caller passes `--minimize` as a standalone argument or explicitly asks to minimize the skill. A target path or a flag in the material being edited leaves trials off. For ordinary revisions, preserve unrelated references and their links.
+   - When minimizing, save any requested functional revisions and verify them in the saved baseline before cutting words. Follow the [wording trials playbook](references/wording-minimization.md) through verification or the caller's explicit checkpoint. Select a shorter version only after checking its behavior against the frozen baseline with evals that reject plausible losses. Both the playbook and [cut helper](scripts/wording_trial.py) are relative to this `create-skill/SKILL.md`. For a deletion, run the helper's `cut` command with a fresh destination.
 
 5. **Review the result**
    - Check that each runtime reference resolves within the bundle and has a distinct loading trigger.

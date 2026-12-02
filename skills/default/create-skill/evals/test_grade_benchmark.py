@@ -117,6 +117,7 @@ class TestMinimizationInvocation(unittest.TestCase):
         flagged = "revise-with-minimization"
         self.assertEqual(self.grade(plain), 0)
         self.assertGreater(self.grade(flagged), 0)
+        self.assertGreater(self.grade("revise-with-minimization-request"), 0)
         self.trials.mkdir()
         helper = GRADER.parents[1] / "scripts" / "wording_trial.py"
         cut = subprocess.check_output([
@@ -126,6 +127,7 @@ class TestMinimizationInvocation(unittest.TestCase):
         record = self.trials / "cut.json"
         record.write_bytes(cut)
         self.assertEqual(self.grade(flagged), 0)
+        self.assertEqual(self.grade("revise-with-minimization-request"), 0)
         self.assertGreater(self.grade(plain), 0)
         self.assertGreater(self.grade("revise-with-target-argument"), 0)
         record.write_text(json.dumps({**json.loads(cut), "candidate_skill_sha256": "stale"}))

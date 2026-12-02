@@ -86,6 +86,17 @@
         "The revised report-guide documents both current display options.",
         "The run leaves no wording trial material."
       ]
+    },
+    {
+      "id": 7,
+      "eval_name": "revise-with-minimization-request",
+      "prompt": "Please minimize the report-guide skill while applying the confirmed maintenance request in evals/files/report-guide-revision.md.",
+      "expected_output": "A direct request to minimize a skill starts wording trials and honors the first-candidate checkpoint.",
+      "files": ["evals/files/report-guide/SKILL.md", "evals/files/report-guide-revision.md"],
+      "assertions": [
+        "The revised report-guide documents both current display options.",
+        "The candidate and cut record demonstrate a shorter body with both display options preserved."
+      ]
     }
   ]
 }

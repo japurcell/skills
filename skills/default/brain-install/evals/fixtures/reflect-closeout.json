@@ -1,0 +1,8 @@
+{
+  "brain/index.md": "# Brain\n\n- [Codebase](codebase/index.md)\n- [Todos](todos.md)\n",
+  "brain/codebase/index.md": "# Codebase\n\n- [Exports](exports.md)\n",
+  "brain/codebase/exports.md": "# Exports\n\nUse the release profile to generate a customer export.\n",
+  "brain/todos.md": "# Todos\n\n<!-- next-id: 2 -->\n\n## Exports\n\n1. [ ] Compare archive formats.\n",
+  ".agents/skills/brain/SKILL.md": "---\nname: brain\ndescription: Maintain this fixture vault.\n---\nRead the root inventory and relevant notes. Keep topic notes for reusable knowledge and project status in the backlog. Add missing guidance to the existing topic. Keep category indexes link-only and leave the generated root inventory alone.\n",
+  ".agents/skills/todo/SKILL.md": "---\nname: todo\ndescription: File unfinished project work in the backlog.\n---\nRead next-id in brain/todos.md, append an unchecked item with that ID, and replace the existing marker with the next unused ID.\n"
+}

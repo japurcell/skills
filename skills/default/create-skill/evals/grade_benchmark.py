@@ -350,8 +350,10 @@ def grade_report_revision(run_dir: Path, minimize: bool) -> list[dict]:
 
 
 def grade_expectations(eval_name: str, run_dir: Path) -> list[dict]:
-    if eval_name in {"revise-with-minimization", "revise-without-minimization", "revise-with-target-argument"}:
-        return grade_report_revision(run_dir, minimize=eval_name == "revise-with-minimization")
+    if eval_name in {"revise-with-minimization", "revise-with-minimization-request"}:
+        return grade_report_revision(run_dir, minimize=True)
+    if eval_name in {"revise-without-minimization", "revise-with-target-argument"}:
+        return grade_report_revision(run_dir, minimize=False)
     if eval_name == "create-new-skill-with-benchmarks":
         return grade_eval_zero(run_dir)
     if eval_name == "modify-existing-skill-to-dedupe":

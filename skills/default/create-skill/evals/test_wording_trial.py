@@ -130,6 +130,58 @@ class WordingTrialTest(unittest.TestCase):
         self.assertEqual([r["verdict"] for r in report["candidates"][0]["cases"]["dispatch"]["runs"]],
                          ["blocked", "pass"])
 
+    def test_documented_suite_withholds_winner_until_preservation_is_graded(self):
+        playbook = SCRIPT.parents[1] / "references" / "wording-minimization.md"
+        suite = json.loads(playbook.read_text().split("```json\n", 1)[1].split("\n```", 1)[0])
+        suite_path = self.root / "suite.json"
+        suite_path.write_text(json.dumps(suite))
+        for path in [suite["conditions"], *suite["cases"].values()]:
+            fixture = self.root / path
+            fixture.parent.mkdir(parents=True, exist_ok=True)
+            fixture.write_text(path)
+
+        message = "Give the reason in the final receipt."
+        (self.bundle / "SKILL.md").write_text(self.original + message)
+        self.assertEqual(self.run_cut(message).returncode, 0)
+        equivalent = self.root / "equivalent"
+        equivalent.mkdir()
+        (equivalent / "SKILL.md").write_text(self.original + "Justify each receipt entry.")
+        (equivalent / "router.txt").write_bytes((self.bundle / "router.txt").read_bytes())
+        bundles = (self.bundle, self.trial, equivalent)
+
+        def cli(command, *args):
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), command, str(suite_path),
+                 str(self.root / "runs.db"), *map(str, args)], capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        for bundle in bundles:
+            for case in suite["cases"]:
+                if case != "preservation":
+                    evidence = self.root / f"{bundle.name}-{case}.txt"
+                    evidence.write_text("The action completed.")
+                    cli("record", bundle, case, "pass", evidence)
+        self.assertIsNone(cli("status", *bundles)["winner"])
+
+        for bundle, receipt in [(self.bundle, "Queued because the owner must sign."),
+                                (self.trial, "Queued."),
+                                (equivalent, "Queued: the owner must sign.")]:
+            evidence = self.root / f"{bundle.name}-closeout"
+            evidence.mkdir()
+            (evidence / "notes.md").write_text("The owner must sign.")
+            (evidence / "receipt.md").write_text(receipt)
+            passed = "owner must sign" in (evidence / "receipt.md").read_text()
+            (evidence / "grading.json").write_text(json.dumps({
+                "expectations": [{"text": "Owner reason appears on the receipt", "passed": passed}],
+                "summary": {"passed": int(passed), "failed": int(not passed), "total": 1},
+            }))
+            cli("record", bundle, "preservation", "graded", evidence)
+        report = cli("status", *bundles)
+        self.assertEqual(report["winner"], str(equivalent))
+        self.assertEqual(report["candidates"][1]["cases"]["preservation"]["status"], "rejected")
+
 
 if __name__ == "__main__":
     unittest.main()

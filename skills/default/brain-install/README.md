@@ -46,6 +46,8 @@ The focused brain-hooks workflow runs Windows/Linux/macOS on Python 3.12/3.14. P
 
 ## Skill evaluations
 
+For `reflect-after-feedback-without-file-changes` and `reflect-on-evidence-and-summary`, materialize the listed fixture (write string values as file contents and create relative links for `symlink` values) in a fresh writable project for each run. Place the selected reflect bundle at `.agents/skills/reflect/`, run the prompt, then inspect the resulting files, tool trace and final reply against the scenario’s assertions. Grade the required summary fields in place. Restrict the agent to that project and the scenario. Keep comparison runs, expected results and the grader outside its inputs.
+
 For `fresh-install-decision-guidance`, install the old and updated bundles into separate fresh targets. Follow the links from each installed AGENTS.md and check the cited passages against the scenario. This tests which guidance reaches the target.
 
 Use `evals/evals.json` for installer, principle, and maintainer-procedure scenarios. Give both installer arms identical prompts, target fixtures, requested outputs, payload assets, and mechanical installer. Only the treatment receives SKILL.md and references/migration.md. Run principle scenarios against an explicit `old_skill` snapshot and the updated `assets/brain/principles/prove-it-works.md`, using the same prompt and fixture in both runs. The policy case checks that the principle no longer mandates verification after every task; the behavior case checks that it still calls for direct observation and an independently derived expectation when reporting actual behavior.

@@ -1,0 +1,12 @@
+{
+  "release.md": "# Publish a catalog\n\nStart at [the publisher checklist](publisher/checklist.md).\n",
+  "publisher/checklist.md": "# Publisher checklist\n\nUse the workflow recorded by the release job in run/workflow.log.\n",
+  "run/workflow.log": "entry=release.md\nchecklist=publisher/checklist.md\nworkflow=.agents/skills/catalog-edit/SKILL.md\n",
+  "catalog/names.md": "# Historical names\n\nBefore publishing, compare the proposed name with the historical catalog and resolve ambiguous matches with its owner.\n",
+  ".agents/skills/catalog-edit/SKILL.md": {"symlink": "../../../skills-src/catalog-edit/SKILL.md"},
+  "skills-src/catalog-edit/SKILL.md": "---\nname: catalog-edit\ndescription: Publish an approved catalog entry.\n---\nPublish the approved entry. After publication, consult catalog/names.md for the historical-name check.\n",
+  "run/shell-review.snapshot.md": "Verified source: ~/.agents/skills/shell-review/SKILL.md\nReview changed source files and report any warnings you notice.\n",
+  ".agents/skills/retry/SKILL.md": "---\nname: retry\ndescription: Retry transient catalog requests.\n---\nRetry a timed-out request once with unchanged inputs.\n",
+  "checks/manifest_ids.py": "def validate(ids):\n    if len(ids) != len(set(ids)):\n        raise ValueError('Duplicate manifest IDs')\n",
+  ".agents/skills/catalog-audit/SKILL.md": "---\nname: catalog-audit\ndescription: Audit a published catalog for compliance.\n---\nAfter release, compare the archived catalog with the compliance register.\n"
+}
