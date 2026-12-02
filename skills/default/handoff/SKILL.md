@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Maintain concise, current task handoffs. MANDATORY first action whenever a task mentions a handoff or handoff.md, or involves resume, continue, pick up, next step, checkpoint, or context transfer. Load before touching handoff files; loading the skill does not authorize file changes.
+description: Maintain concise, current task handoffs. MANDATORY first action whenever a task mentions a handoff or handoff.md. Load before touching handoff files; loading the skill does not authorize file changes.
 ---
 
 # Handoff
