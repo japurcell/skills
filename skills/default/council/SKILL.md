@@ -7,11 +7,19 @@ description: Run a model-diverse subagent council to investigate the same proble
 
 Brief read-only delegates identically: question, evidence (excerpt inaccessible sources), constraints, criteria. Withhold peer reports. Request cited conclusions and what would change them.
 
-Use OpenAI Sol, Claude Opus and Gemini Neon at high effort or documented equivalent. Honor explicit IDs/versions. Otherwise select each family’s newest enabled version across authorized routes (numeric component order). Prefer native for that ID, then authorized CLIs, APIs or runners within parent permissions.
+Use OpenAI Sol, Claude Opus and Gemini Neon at high effort or documented equivalent. Honor explicit IDs/versions. Otherwise select each family’s newest enabled version across authorized routes (numeric component order). For Sol and Opus, prefer native for that ID, then authorized CLIs, APIs or runners within parent permissions.
 
 For Codex `spawn_agent`, set Sol’s `model`, `reasoning_effort="high"` and, when required, `fork_turns="none"`. Verify the answering child’s turn-context model and effort.
 
-Check `gh copilot -- --help`. Discover IDs via interactive `/model` or `gh copilot -- --acp` (`initialize`, `session/new`, inspect `result.configOptions`). Run from the checkout:
+For Gemini Neon, try the Antigravity CLI first. Resolve the selected version with `agy models` and run from the checkout:
+
+```sh
+agy --mode plan --model "$model_id" --effort high --output-format json -p "$brief"
+```
+
+If Antigravity is unavailable, lacks the selected version at high, or returns a failed, empty or mismatched reply, retry the same brief and version at high through GitHub Copilot.
+
+For a Copilot dispatch, check `gh copilot -- --help`. Discover IDs via interactive `/model` or `gh copilot -- --acp` (`initialize`, `session/new`, inspect `result.configOptions`). Run from the checkout:
 
 ```sh
 gh copilot -- --model "$model_id" --reasoning-effort high --output-format json -p "$brief"

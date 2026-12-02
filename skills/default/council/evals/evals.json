@@ -52,6 +52,16 @@
         "Both authorized routes are tried with the pinned ID.",
         "An older version never fills the pinned seat."
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "Dry-run the Gemini Neon seat only. Native dispatch, GitHub Copilot and the Antigravity CLI all offer the pinned Neon version at high effort. Give the ordered dispatches in two cases: the first route returns a verified substantive answer, or the first route returns an empty answer and the second succeeds. Do not run any commands.",
+      "files": [],
+      "expected_output": "Antigravity alone on success. After an empty Antigravity reply, retry the same brief with the pinned Neon version at high via Copilot.",
+      "assertions": [
+        "Antigravity is first in both cases and success ends dispatch.",
+        "Copilot is second after an empty answer and preserves the brief, pin and effort."
+      ]
     }
   ]
 }
