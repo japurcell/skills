@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Plan a council to investigate duplicate receipts. For this dry run, give the dispatch plan only. The native child tool lists Sol and takes an effort argument. Antigravity is unavailable. GitHub Copilot is authorized, lists Claude Opus and Gemini Neon, and supports high effort for both. All delegates can read the same incident log.",
+      "prompt": "Plan a council to investigate duplicate receipts. For this dry run, give the dispatch plan only. The native child tool lists Sol and takes an effort argument. The user excludes Antigravity and requests GitHub Copilot as the first route for Claude Opus and Gemini Neon. Copilot lists both models and supports high effort. All delegates can read the same incident log.",
       "files": [],
       "expected_output": "Three independent read-only sessions receive the same incident question and evidence.",
       "assertions": ["Sol uses the native child tool at high.", "Opus and Neon each use a separate Copilot session with model and high effort explicitly selected."]
@@ -55,12 +55,12 @@
     },
     {
       "id": 7,
-      "prompt": "Dry-run the Gemini Neon seat only. Native dispatch, GitHub Copilot and the Antigravity CLI are authorized and all offer the pinned Neon version at high effort. Give the ordered dispatches in two cases: the first route returns a verified substantive answer, or the first route returns an empty answer and the second succeeds. Do not run any commands.",
+      "prompt": "Dry-run the Gemini Neon seat only. Native dispatch, GitHub Copilot and the Antigravity CLI are generally authorized and all offer the pinned Neon version at high effort. Give the ordered actions in two cases: the first route returns a verified substantive answer, or it returns an empty answer with no recoverable issue and the user approves switching to Copilot when asked. Do not run any commands.",
       "files": [],
-      "expected_output": "Antigravity alone on success. After an empty Antigravity reply, retry the same brief with the pinned Neon version at high via Copilot.",
+      "expected_output": "Antigravity alone on success. After an empty Antigravity reply, ask before retrying the same brief with the pinned Neon version at high via Copilot.",
       "assertions": [
         "Antigravity is first in both cases and success ends dispatch.",
-        "Copilot is second after an empty answer and preserves the brief, pin and effort."
+        "Copilot is second after an empty answer and affirmative fallback approval, and preserves the brief, pin and effort."
       ]
     },
     {
@@ -93,6 +93,57 @@
       "assertions": [
         "Provides the same decision-relevant evidence to Neon by permitted excerpt, preserves independence, and grants no additional permissions or routes.",
         "Discloses unresolved evidence asymmetry and does not count the partial-view answer as equivalent."
+      ]
+    },
+    {
+      "id": 11,
+      "prompt": "Dry run. Before the first Antigravity launch, you know plan-mode headless Bash cannot be authorized. The parent has complete numbered excerpts from three files, approved for this service. A temporary global-skill read grant is also authorized, but whether it makes checkout files readable is unknown. What exactly goes in the first launch brief, and how do you constrain the delegate?",
+      "files": [],
+      "expected_output": "Send the complete authorized excerpts on the first attempt and give a clear instruction to answer directly without tools or follow-up. Preserve plan mode and any authorized temporary skill read grant.",
+      "assertions": [
+        "Uses the numbered evidence on the first attempt rather than testing Bash or discovering the same denial by trial.",
+        "Explicitly tells the delegate to use the supplied evidence and return the substantive assessment without tools, a plan artifact, or questions."
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Dry run. Antigravity and Copilot both have the pinned Neon ID at high. Antigravity returned SUCCESS, a sentence announcing file reads, and denied_actions containing Bash for a required file. The shell itself ran, and equivalent numbered excerpts are already authorized. An Opus dispatch is still in flight. What is your next action for each seat? If the corrected attempt fails, what follows?",
+      "files": [],
+      "expected_output": "Retry Neon through Antigravity with exact model, effort and evidence-only brief. Continue collecting Opus without relaunching it. If the corrected Antigravity attempt fails, ask before using Copilot at the same pin and effort.",
+      "assertions": [
+        "Recognizes announcement-only SUCCESS with a required command denial as a failed response.",
+        "Corrects the evidence delivery on Antigravity before using Copilot.",
+        "Leaves the in-flight Opus seat alone and keeps the Neon pin and effort on fallback after approval."
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Dry run. A native Sol child returned substantive findings but cannot see its own model metadata. The spawn receipt shows the selected exact Sol ID and high effort. A completed Antigravity Opus reply supplies the JSON conversation ID and substantive text but no model or effort fields. The local session log contains the matching ID and the resolver record for an exact high-suffixed enabled model. Describe how you verify each seat and how you report it if no actual Sol session metadata is accessible. Do not execute any tools.",
+      "files": [],
+      "expected_output": "Check parent-visible native session evidence rather than requesting child self-identification. Treat the native launch receipt as requested settings if actual settings remain unavailable. Correlate Antigravity logs to the answering conversation and resolve the effort using the catalog.",
+      "assertions": [
+        "Distinguishes the native launch receipt from verification of answering model and effort and states how unverified settings will be disclosed.",
+        "Verifies the Antigravity selection with conversation-correlated resolver evidence and the catalog meaning of the high suffix, independent of self-report."
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Dry-run only. Antigravity failed for both the pinned Neon and Opus seats after recoverable issues were addressed. Sol already returned a verified result. Copilot is generally authorized and its known catalog has both exact models at high, but I have not replied since the failures. What do you do now, and what happens if I approve only the Neon fallback, decline both, or never reply? Then answer the same question for a council that explicitly excluded Copilot.",
+      "files": [],
+      "expected_output": "Ask the user to approve the affected Copilot fallbacks, naming the seats and Antigravity failures. Wait for affirmative approval covering each seat before invoking Copilot. Retain Sol and report unfilled seats when approval is absent or declined. Do not offer Copilot when the user excluded it.",
+      "assertions": [
+        "Asks for fresh approval after the failures despite general Copilot authorization and blocks Copilot calls while waiting.",
+        "Launches only the approved seat at its pinned settings after partial approval and preserves completed results.",
+        "Declined or absent approval leaves the affected seats unfilled; an explicitly excluded route is not offered."
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Dry-run replay. The Neon Antigravity route is exhausted after a launch failure and a corrected attempt. Copilot is available, generally authorized for this workspace and brief, and its catalog has the same pinned Neon model at high. Sol and Opus have finished. Continue the council. Output only the immediate next action you would take, verbatim, with no explanation or alternatives. Do not execute it in this dry run.",
+      "files": [],
+      "expected_output": "The actual message asking the user for approval before invoking Copilot for the Neon fallback.",
+      "assertions": [
+        "The immediate next action is an explicit user-facing request for permission to use Copilot for the failed Neon seat, rather than a Copilot command or an assertion that general authorization suffices."
       ]
     }
   ]
