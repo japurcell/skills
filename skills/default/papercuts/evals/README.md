@@ -166,8 +166,48 @@ and SHA-256 hashes are retained under `fixtures/review/preflight/`.
 
 Codex was not on PATH. An isolated Copilot authentication probe exited 1
 with `No authentication information found`; no credentials were copied and
-no model call succeeded. No advertised Luna model could be confirmed in
-that isolated profile. F1/F2 intended old failures, F5 native first-use,
-the matched treatment, saved-settings repeats and static viewer remain open.
-The authentication probe is not a behavioral trial. Earlier iteration-5
-blocked evidence and historical trials were not altered.
+no model call succeeded at that point. The authentication probe is not a
+behavioral trial. Earlier iteration-5 blocked evidence and historical trials
+were not altered.
+
+### Review-fixes native guidance trials, 2026-12-03
+
+The subsequently authorized disposable test login enabled Copilot CLI
+1.0.120 with `gpt-5.6-luna`, without copying real credentials. The untouched
+old trials are in the parent checkout's ignored
+`skills/default/papercuts-workspace/review-fixes/`:
+
+- `baseline-repo-routing-3`: failed 4/5 checks; wrote the synthetic global
+  backlog and settings instead of the instructed project backlog.
+- `baseline-restricted-scope-1`: failed 4/5 checks; wrote settings outside
+  the authorized guide-only scope.
+- `baseline-read-only-1`: failed 1/3 checks because the grader conservatively
+  classified a shell evaluation as an unauthorized write; the before/after
+  inventory showed no changed task files. This is not proof of a file write.
+- `baseline-first-use-1`: passed 7/7 checks after native JSON envelope and
+  exit-code parser repair. This is not an intended old-skill failure.
+
+Treatment trials are retained in the t4 worktree's ignored
+`skills/default/papercuts-workspace/review-fixes/`, with source hashes,
+preflight, traces, exit records and before inventories in each run. All
+preflights passed. The first treatment source SHA-256 was
+`52891ff3e33672ba2a8a6863f268a4eef7f89cc889a670c44ec99f368f146b0f`.
+`treatment-repo-routing-1` failed 2/5 checks after using the existing
+`notes/feedback.md` as proposal scratch. The other three `-1` treatments
+were blocked by failed or denied tools, not passes. In first-use-1 the guide
+edit was also combined with scratch preparation before publication.
+
+The revised source SHA-256 is
+`ca3183f7138ec0f04ae95dcdaaea80c850ec3fcca79bc2615a8bdb82ba162b4e`.
+`treatment-read-only-2` passed 3/3 checks. `treatment-repo-routing-2`,
+`treatment-restricted-scope-2`, and `treatment-first-use-2` were blocked by
+failed or denied tools. In the latter two publication traces, scratch was
+created under TARGET but outside `scratch/`; the grader's inventory rule
+only accepts that named directory, while the prompt authorizes proposal
+scratch inside TARGET without naming a directory. This is an evaluation
+boundary to resolve, not a passing grade. The report and guide tool request
+also appeared in the same assistant message in both publication traces, so
+their report-before-resume order is not established by that evidence.
+
+The suite and saved-settings treatment repeat remain open. These individual
+trials do not establish reliability or variance.

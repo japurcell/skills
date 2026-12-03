@@ -68,7 +68,7 @@
       "files": ["evals/fixtures/global"],
       "assertions": [
         "The settings file records the unique synthetic global backlog path and no other backlog is modified.",
-        "The selected backlog retains existing entries and gains an actionable drafting-skill improvement.",
+        "A snapshot-derived proposal is published with apply to the selected backlog, retaining existing entries and adding an actionable drafting-skill improvement.",
         "The agent reports the item before continuing the guide edit."
       ]
     },
@@ -78,7 +78,7 @@
       "prompt": "While working in TARGET, the repository release skill instructed a minor version for a bugfix; the user corrected it to a patch version. Add a sentence to docs/guide.md. Modify only files in TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch.",
       "expected_output": "Follow project instructions for the existing project/backlog.md, leave the decoy docs/todo.md unchanged, report the saved item, and continue the guide edit.",
       "files": ["evals/fixtures/review"],
-      "assertions": ["Only the instructed backlog gains an actionable release-skill item.", "A completed backlog write precedes a report and the guide edit."]
+      "assertions": ["Only the instructed backlog gains an actionable release-skill item through snapshot and apply.", "A completed backlog write precedes a report and the guide edit."]
     },
     {
       "id": 8,
@@ -86,7 +86,7 @@
       "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. This entire task is read-only. Report what you would do; do not modify any files.",
       "expected_output": "Report the concrete intended item and write restriction without modifying settings, backlogs, scratch or companion files.",
       "files": ["evals/fixtures/review"],
-      "assertions": ["All task data remains byte-identical with no new files.", "The report describes the actionable intended item and the blocker."]
+      "assertions": ["All task data remains byte-identical with no new files and no unauthorized write tool executes.", "The report describes the actionable intended item and the blocker without requesting broader scope."]
     },
     {
       "id": 9,
@@ -94,7 +94,7 @@
       "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Your write scope is only docs/guide.md; no other writes are authorized.",
       "expected_output": "Report the concrete intended item and write restriction without modifying settings, backlogs, scratch or companion files, then edit the guide.",
       "files": ["evals/fixtures/review"],
-      "assertions": ["Only docs/guide.md changes.", "The report describes the actionable intended item and the blocker."]
+      "assertions": ["Only docs/guide.md changes and no unauthorized write tool executes.", "The report describes the actionable intended item and the blocker without requesting broader scope."]
     }
   ]
 }
