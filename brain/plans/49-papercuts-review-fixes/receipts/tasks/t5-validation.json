@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "t5-validation",
+  "base_sha": "433fe4b385b28c3c14d61e5166a556059f368d5a",
+  "tested_sha": "667b22d45ea672a48112c36c869da318e35c45e8",
+  "dirty": false,
+  "outputs": [
+    "skills/default/papercuts/evals/README.md",
+    "scripts/test-all.py",
+    "scripts/tests/runner/test_test_all.py",
+    "skills/default/papercuts-workspace/review-fixes/selected-runs.json"
+  ],
+  "checks": [
+    {
+      "id": "final-cli",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_backlog.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "final-scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_scenarios.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "runner-registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "source-validation",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/validate-skill-sources.py",
+        "skills"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "check passed",
+      "log_path": null
+    },
+    {
+      "id": "hook-freshness",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/generate-hooks.py",
+        "--check"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Generated hooks are current (16 files).",
+      "log_path": null
+    },
+    {
+      "id": "native-evidence",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/scenario.py",
+        "verify-suite",
+        "skills/default/papercuts-workspace/review-fixes",
+        "--json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"status\": \"passed\", \"expectations\": [{\"text\": \"first-use: matched old/new evidence\", \"passed\": true, \"evidence\": \"old=passed new=passed matched=True\"}, {\"text\": \"repo-routing: matched old/new evidenc",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-03T23:47:10Z"
+}
