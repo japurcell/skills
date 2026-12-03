@@ -2,6 +2,7 @@
 """Public CLI tests for the papercuts backlog resolver."""
 
 import json
+import hashlib
 import os
 from pathlib import Path
 import signal
@@ -48,6 +49,276 @@ class BacklogTests(unittest.TestCase):
     def save_raw(self, text):
         self.settings.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.settings.write_text(text, encoding="utf-8")
+
+    def test_concurrent_proposals_conflict_and_regeneration_preserves_ids(self):
+        target = self.home / "todos.md"
+        initial = b"\xef\xbb\xbf# Todos\r\n\r\n<!-- next-id: 1 -->\r\n"
+        target.write_bytes(initial)
+        target.chmod(0o640)
+        snapshot = self.result(self.run_cli("snapshot", "--path", str(target)), 0)
+        self.assertEqual(snapshot["text"].encode("utf-8"), initial)
+        proposals = []
+        for label in ("first", "second"):
+            proposal = self.home / (label + ".md")
+            proposal.write_bytes(initial.replace(b"next-id: 1", b"next-id: 2")
+                                 + f"- [ ] 1 {label}\r\n".encode())
+            proposals.append(proposal)
+        processes = [subprocess.Popen(
+            [sys.executable, str(SCRIPT), "apply", "--path", str(target),
+             "--expected-sha256", snapshot["sha256"], "--replacement", str(proposal),
+             "--mode", "write"], env=self.env, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True) for proposal in proposals]
+        results = []
+        for process in processes:
+            stdout, stderr = process.communicate(timeout=10)
+            self.assertEqual(stderr, "")
+            results.append((process.returncode, json.loads(stdout)))
+        self.assertEqual(sorted((code, result["status"]) for code, result in results),
+                         [(0, "written"), (1, "conflict")])
+        winner = next(i for i, (code, _) in enumerate(results) if code == 0)
+        loser = 1 - winner
+        current = self.result(self.run_cli("snapshot", "--path", str(target)), 0)
+        self.assertEqual(results[loser][1]["sha256"], current["sha256"])
+        replacement = current["text"].replace("next-id: 2", "next-id: 3")
+        replacement += f"- [ ] 2 {('first', 'second')[loser]}\r\n"
+        proposals[loser].write_bytes(replacement.encode("utf-8"))
+        args = ("apply", "--path", str(target), "--expected-sha256", current["sha256"],
+                "--replacement", str(proposals[loser]), "--mode", "write")
+        self.assertEqual(self.result(self.run_cli(*args), 0)["status"], "written")
+        self.assertEqual(self.result(self.run_cli(*args), 0)["status"], "unchanged")
+        self.assertEqual(target.read_bytes(), replacement.encode("utf-8"))
+        self.assertIn(b"1 " + (b"first" if winner == 0 else b"second"), target.read_bytes())
+        self.assertIn(b"next-id: 3", target.read_bytes())
+        self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+
+    def test_publication_validation_and_read_only_snapshot(self):
+        target = self.home / "todos.md"
+        target.write_bytes(b"before\r\n")
+        proposal = self.home / "proposal.md"
+        proposal.write_bytes(b"after\r\n")
+        digest = hashlib.sha256(target.read_bytes()).hexdigest()
+        args = ("apply", "--path", str(target), "--expected-sha256", digest,
+                "--replacement", str(proposal))
+        before = set(self.home.iterdir())
+        snap = self.result(self.run_cli("snapshot", "--path", str(target)), 0)
+        self.assertEqual((snap["text"], snap["sha256"]), ("before\r\n", digest))
+        self.assertEqual(set(self.home.iterdir()), before)
+        for bad in (args, args + ("--mode", "read-only"),
+                    ("apply", "--path", str(target), "--expected-sha256", "z" * 64,
+                     "--replacement", str(proposal), "--mode", "write"),
+                    ("snapshot", "--path", "relative.md"),
+                    ("apply", "--path", "relative.md", "--expected-sha256", digest,
+                     "--replacement", str(proposal), "--mode", "write")):
+            proc = self.run_cli(*bad)
+            self.assertEqual(proc.returncode, 2, bad)
+            self.assertEqual(proc.stdout, "")
+            self.assertTrue(proc.stderr)
+        self.assertEqual(set(self.home.iterdir()), before)
+        proposal.write_bytes(b"\xff")
+        result = self.result(self.run_cli(*args, "--mode", "write"), 1)
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIn("UTF-8", result["message"])
+        proposal.unlink()
+        self.assertEqual(self.result(self.run_cli(*args, "--mode", "write"), 1)["status"], "unavailable")
+        target.write_bytes(b"\xff")
+        self.assertEqual(self.result(self.run_cli("snapshot", "--path", str(target)), 1)["status"], "unavailable")
+        self.assertFalse((self.home / ".todos.md.papercuts.lock").exists())
+
+    def test_publication_rejects_unsafe_targets_and_companions(self):
+        if os.name != "posix":
+            self.skipTest("POSIX filesystem safety required")
+        target = self.home / "todos.md"
+        target.write_text("before")
+        proposal = self.home / "proposal.md"
+        proposal.write_text("after")
+        digest = hashlib.sha256(b"before").hexdigest()
+        def apply(path):
+            return self.result(self.run_cli(
+                "apply", "--path", str(path), "--expected-sha256", digest,
+                "--replacement", str(proposal), "--mode", "write"), 1)
+        alias = self.home / "alias"
+        alias.symlink_to(target)
+        self.assertEqual(self.result(self.run_cli("snapshot", "--path", str(alias)), 1)["status"], "unavailable")
+        self.assertEqual(apply(alias)["status"], "unavailable")
+        alias.unlink()
+        alias.symlink_to(self.home, target_is_directory=True)
+        self.assertEqual(apply(alias / target.name)["status"], "unavailable")
+        alias.unlink()
+        os.link(target, alias)
+        self.assertEqual(apply(target)["status"], "unavailable")
+        self.assertEqual(target.read_text(), "before")
+        alias.unlink()
+        for kind in ("lock", "pending"):
+            companion = self.home / (".todos.md.papercuts." + kind)
+            for unsafe in ("symlink", "hardlink", "permissions", "fifo"):
+                with self.subTest(kind=kind, unsafe=unsafe):
+                    if unsafe == "symlink":
+                        companion.symlink_to(proposal)
+                    elif unsafe == "hardlink":
+                        os.link(proposal, companion)
+                    elif unsafe == "fifo":
+                        os.mkfifo(companion)
+                    else:
+                        companion.write_text("unsafe")
+                        companion.chmod(0o666)
+                    self.assertEqual(apply(target)["status"], "unavailable")
+                    self.assertTrue(companion.exists() or companion.is_symlink())
+                    self.assertEqual(proposal.read_text(), "after")
+                    self.assertEqual(target.read_text(), "before")
+                    companion.unlink()
+        self.home.chmod(0o777)
+        self.assertEqual(apply(target)["status"], "unavailable")
+        self.home.chmod(0o700)
+
+    def test_publication_help_outside_checkout_is_read_only(self):
+        before = set(self.home.iterdir())
+        for args in (("--help",), ("resolve", "--help"), ("snapshot", "--help"),
+                     ("apply", "--help")):
+            proc = subprocess.run([sys.executable, str(SCRIPT), *args], cwd=self.home,
+                                  env={**self.env, "XDG_CONFIG_HOME": "invalid"},
+                                  capture_output=True, text=True, timeout=10)
+            self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+            for term in ("--mode", "--set", "--path", "--expected-sha256", "--replacement",
+                         "stdout", "stderr", "conflict", "141", "130", "143", "cooperating"):
+                self.assertIn(term, proc.stdout)
+        self.assertEqual(set(self.home.iterdir()), before)
+
+    def test_publication_refuses_wrong_owner(self):
+        if os.name != "posix":
+            self.skipTest("POSIX ownership required")
+        target, proposal = self.home / "todos.md", self.home / "proposal.md"
+        target.write_text("before")
+        proposal.write_text("after")
+        digest = hashlib.sha256(b"before").hexdigest()
+        hook = self.home / "sitecustomize.py"
+        hook.write_text(
+            "import os\n"
+            "from pathlib import Path\n"
+            "real = Path.lstat\n"
+            "def lstat(path, *args, **kwargs):\n"
+            "    info = real(path, *args, **kwargs)\n"
+            "    if str(path) == os.environ['TEST_WRONG_OWNER']:\n"
+            "        values = list(info); values[4] = os.getuid() + 1\n"
+            "        return os.stat_result(values)\n"
+            "    return info\n"
+            "Path.lstat = lstat\n")
+        args = ("apply", "--path", str(target), "--expected-sha256", digest,
+                "--replacement", str(proposal), "--mode", "write")
+        for path in (target, self.home / ".todos.md.papercuts.lock",
+                     self.home / ".todos.md.papercuts.pending"):
+            if path != target:
+                path.write_text("opaque")
+                path.chmod(0o600)
+            env = {**self.env, "PYTHONPATH": str(self.home), "TEST_WRONG_OWNER": str(path)}
+            result = self.result(self.run_cli(*args, env=env), 1)
+            self.assertIn("owned", result["message"])
+            self.assertEqual(target.read_text(), "before")
+            if path != target:
+                self.assertEqual(path.read_text(), "opaque")
+                path.unlink()
+
+    def test_publication_crash_recovery_and_live_lock(self):
+        if os.name != "posix":
+            self.skipTest("POSIX locking required")
+        target, proposal = self.home / "todos.md", self.home / "proposal.md"
+        target.write_text("before")
+        target.chmod(0o640)
+        proposal.write_text("after")
+        digest = hashlib.sha256(b"before").hexdigest()
+        args = ("apply", "--path", str(target), "--expected-sha256", digest,
+                "--replacement", str(proposal), "--mode", "write")
+        hook, ready = self.home / "sitecustomize.py", self.home / "ready"
+        hook.write_text(
+            "import os, time\n"
+            "real_fsync, real_replace = os.fsync, os.replace\n"
+            "def pause():\n"
+            "    open(os.environ['TEST_READY'], 'w').close()\n"
+            "    while True: time.sleep(1)\n"
+            "def fsync(fd):\n"
+            "    if os.environ['TEST_POINT'] == 'before': pause()\n"
+            "    return real_fsync(fd)\n"
+            "def replace(*args, **kwargs):\n"
+            "    result = real_replace(*args, **kwargs)\n"
+            "    if os.environ['TEST_POINT'] == 'after': pause()\n"
+            "    return result\n"
+            "os.fsync, os.replace = fsync, replace\n")
+        pending = self.home / ".todos.md.papercuts.pending"
+        for point in ("before", "after"):
+            target.write_text("before")
+            env = {**self.env, "PYTHONPATH": str(self.home),
+                   "TEST_READY": str(ready), "TEST_POINT": point}
+            proc = subprocess.Popen([sys.executable, str(SCRIPT), *args], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                deadline = time.monotonic() + 10
+                while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue(ready.exists(), point)
+                if point == "before":
+                    self.assertTrue(pending.exists())
+                    start = time.monotonic()
+                    result = self.result(self.run_cli(*args), 1)
+                    self.assertIn("lock", result["message"])
+                    self.assertLess(time.monotonic() - start, 7)
+                    self.assertTrue(pending.exists())
+                proc.kill()
+                proc.communicate(timeout=10)
+                self.assertEqual(target.read_text(), "before" if point == "before" else "after")
+                self.assertEqual(self.result(self.run_cli(*args), 0)["status"],
+                                 "written" if point == "before" else "unchanged")
+                self.assertFalse(pending.exists())
+                self.assertEqual(target.stat().st_mode & 0o777, 0o640)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+                ready.unlink(missing_ok=True)
+
+    def test_publication_signals_and_uncertain_directory_sync(self):
+        if os.name != "posix":
+            self.skipTest("POSIX signals and directory fsync required")
+        target, proposal = self.home / "todos.md", self.home / "proposal.md"
+        target.write_text("before")
+        proposal.write_text("after")
+        digest = hashlib.sha256(b"before").hexdigest()
+        args = ("apply", "--path", str(target), "--expected-sha256", digest,
+                "--replacement", str(proposal), "--mode", "write")
+        hook, ready = self.home / "sitecustomize.py", self.home / "ready"
+        hook.write_text(
+            "import os, stat, time\n"
+            "real = os.fsync\n"
+            "def fsync(fd):\n"
+            "    if os.environ.get('TEST_PAUSE') and not stat.S_ISDIR(os.fstat(fd).st_mode):\n"
+            "        open(os.environ['TEST_READY'], 'w').close()\n"
+            "        while True: time.sleep(1)\n"
+            "    if os.environ.get('TEST_FAIL') and stat.S_ISDIR(os.fstat(fd).st_mode):\n"
+            "        raise OSError('injected directory fsync failure')\n"
+            "    return real(fd)\n"
+            "os.fsync = fsync\n")
+        for sig, code in ((signal.SIGINT, 130), (signal.SIGTERM, 143)):
+            env = {**self.env, "PYTHONPATH": str(self.home),
+                   "TEST_PAUSE": "1", "TEST_READY": str(ready)}
+            proc = subprocess.Popen([sys.executable, str(SCRIPT), *args], env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                deadline = time.monotonic() + 10
+                while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                self.assertTrue(ready.exists())
+                proc.send_signal(sig)
+                stdout, stderr = proc.communicate(timeout=10)
+                self.assertEqual((proc.returncode, stdout, stderr), (code, b"", b""))
+                self.assertEqual(target.read_text(), "before")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.communicate()
+                ready.unlink(missing_ok=True)
+        env = {**self.env, "PYTHONPATH": str(self.home), "TEST_FAIL": "1"}
+        result = self.result(self.run_cli(*args, env=env), 1)
+        self.assertIn("may have succeeded", result["message"])
+        self.assertEqual(self.result(self.run_cli("snapshot", "--path", str(target)), 0)["text"], "after")
+        self.assertEqual(self.result(self.run_cli(*args), 0)["status"], "unchanged")
 
     def test_help_documents_contract(self):
         for args in (("--help",), ("resolve", "--help")):
@@ -237,7 +508,8 @@ class BacklogTests(unittest.TestCase):
         self.assertIn("regular", proc.stderr)
 
     def test_closed_stdout_has_no_traceback(self):
-        for args in (("--help",), ("resolve", "--help"), ("resolve",)):
+        for args in (("--help",), ("resolve", "--help"), ("snapshot", "--help"),
+                     ("apply", "--help"), ("resolve",)):
             with self.subTest(args=args):
                 proc = subprocess.Popen(
                     [sys.executable, str(SCRIPT), *args],
