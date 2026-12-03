@@ -644,6 +644,125 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(cl_ok["status"], "closed")
 
+    def test_review_regressions_ownership_branch_approval_closeout_and_symlink(self):
+        # 1. Pre-promotion manual approval on promotion's own milestone + array-order-independent frontier
+        plan = {
+            "schema_version": 1,
+            "slug": "rev-plan",
+            "title": "Review Regression Plan",
+            "milestones": [
+                # Dependent m2 intentionally listed BEFORE prerequisite m1
+                {
+                    "id": "m2", "title": "M2", "prerequisites": ["m1"],
+                    "required_checks": [
+                        {"id": "prom-approve", "runner": "manual", "description": "Owner approval"}
+                    ],
+                },
+                {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []},
+            ],
+            "tasks": [
+                {
+                    "id": "t1-cand", "milestone": "m1", "title": "Cand", "prerequisites": [],
+                    "write_scope": ["src/cand.py"], "outputs": ["src/cand.py"], "required_checks": [],
+                    "decision_refs": ["DEC-01"], "brief_file": None, "stop_condition": "Done",
+                },
+                {
+                    "id": "t2-cmp", "milestone": "m1", "title": "Cmp", "prerequisites": ["t1-cand"],
+                    "write_scope": ["tests/cmp.py"], "outputs": ["tests/cmp.py"],
+                    "required_checks": [{"id": "c", "runner": "local", "cmd": [sys.executable, "-c", "pass"]}],
+                    "decision_refs": ["DEC-01"], "brief_file": None, "stop_condition": "Done",
+                },
+                {
+                    "id": "t3-prom", "milestone": "m2", "title": "Promote", "prerequisites": ["t2-cmp"],
+                    "write_scope": ["src/a.py"], "outputs": ["src/a.py"], "required_checks": [],
+                    "decision_refs": ["DEC-01"], "brief_file": None, "stop_condition": "Done",
+                },
+            ],
+            "replacement": {
+                "probes": [],
+                "original": ["src/a.py"],
+                "candidate": {"task_id": "t1-cand", "paths": ["src/cand.py"]},
+                "comparison": {"task_id": "t2-cmp"},
+                "promotion": {"task_id": "t3-prom", "approval_check_id": "prom-approve"},
+            },
+        }
+        repo = self.make_repo(plan)
+        plan_rel = "brain/plans/demo-plan"
+
+        # Complete t1-cand, t2-cmp, verify m1
+        for tid, rel in (("t1-cand", "src/cand.py"), ("t2-cmp", "tests/cmp.py")):
+            rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", tid)
+            self.assertEqual(rc, 0)
+            p = Path(wt["path"]) / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("ok = True\n", encoding="utf-8")
+            git(Path(wt["path"]), "add", rel)
+            git(Path(wt["path"]), "commit", "-m", tid)
+            self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", tid)[0], 0)
+            self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", tid)[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")[0], 0)
+
+        # Wrong --branch on merge/verify-milestone/closeout is rejected
+        rc, wb, _ = self.run_cli(repo, "--plan", plan_rel, "--branch", "other", "verify-milestone", "m1")
+        self.assertEqual(rc, 1)
+        self.assertEqual(wb["status"], "wrong_integration_branch")
+
+        # t3-prom is blocked until prom-approve is recorded on m2
+        rc, blk, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3-prom")
+        self.assertEqual(rc, 1)
+        self.assertEqual(blk["status"], "not_ready")
+
+        # Record pre-promotion manual approval on m2 while t3-prom is still unmerged
+        head = git(repo, "rev-parse", "HEAD")
+        rec = json.dumps({"id": "prom-approve", "outcome": "pass", "tested_sha": head, "ref": "ok-1", "summary": "approved"})
+        rc, vm_pre, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec)
+        self.assertEqual(rc, 0)
+        self.assertEqual(vm_pre["status"], "open")
+
+        # Now t3-prom is unblocked! Also test foreign directory at worktree path is refused, not reset
+        wt_conflict_path = repo.parent / f"{repo.name}.worktrees" / "rev-plan" / "t3-prom"
+        wt_conflict_path.mkdir(parents=True)
+        (wt_conflict_path / "foreign.txt").write_text("do not delete\n", encoding="utf-8")
+        rc, conf, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3-prom", "--reset")
+        self.assertEqual(rc, 1)
+        self.assertEqual(conf["status"], "worktree_path_conflict")
+        self.assertTrue((wt_conflict_path / "foreign.txt").is_file())
+        (wt_conflict_path / "foreign.txt").unlink()
+        wt_conflict_path.rmdir()
+
+        # Create real t3-prom worktree, test symlink receipt dir refusal on handback
+        rc, wt3, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3-prom")
+        self.assertEqual(rc, 0)
+        wt3_path = Path(wt3["path"])
+        (wt3_path / "src/a.py").write_text("v = 2\n", encoding="utf-8")
+        git(wt3_path, "add", "src/a.py")
+        git(wt3_path, "commit", "-m", "promote")
+        outside_dir = repo.parent / "outside-receipts"
+        outside_dir.mkdir()
+        sym_target = wt3_path / plan_rel / "receipts/tasks/t3-prom.json"
+        sym_target.symlink_to(outside_dir / "escape.json")
+        rc_sym, _, err_sym = self.run_cli(repo, "--plan", plan_rel, "--mode", "no-commit", "handback", "t3-prom")
+        self.assertEqual(rc_sym, 2)
+        self.assertIn("symlink", err_sym)
+        sym_target.unlink()
+
+        # Finish t3-prom, check array-order-independent frontier reports m2 ready, verify m2
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t3-prom")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t3-prom")[0], 0)
+        rc, fr, _ = self.run_cli(repo, "--plan", plan_rel, "frontier")
+        self.assertEqual(rc, 0)
+        self.assertIn("m2", fr["milestone_ready"])
+        head2 = git(repo, "rev-parse", "HEAD")
+        rec2 = json.dumps({"id": "prom-approve", "outcome": "pass", "tested_sha": head2, "ref": "ok-2", "summary": "approved"})
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec2)[0], 0)
+
+        # Deleting a task receipt must block closeout (not be masked by code-tree equivalence)
+        git(repo, "rm", f"{plan_rel}/receipts/tasks/t3-prom.json")
+        git(repo, "commit", "-m", "delete task receipt")
+        rc, cl_blk, _ = self.run_cli(repo, "--plan", plan_rel, "closeout")
+        self.assertEqual(rc, 1)
+        self.assertEqual(cl_blk["status"], "closeout_blocked")
+
 
 if __name__ == "__main__":
     unittest.main()

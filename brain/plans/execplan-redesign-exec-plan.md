@@ -430,19 +430,9 @@ Stop condition: all behavioral evals, `router-reuse.md`, `scripts/test-all.py`, 
 
 ## Concrete Steps
 
-Next unfinished, authorized action when implementation begins (owned by Milestone 1 implementer): **T1**. Run from `/Users/adam/dev/skills`:
+All implementation tasks (T1-T10) are completed on `execplan/integration/execplan-redesign` (T1 baseline commit `d79a6c2` on `main`, T1 cleanup completed prior to cutting the integration branch). Do not re-run T1's destructive reset/clean commands.
 
-    python3 -m unittest scripts/tests/orchestration/test_router_reuse.py
-    git status --short
-
-Add `if __name__ == "__main__": unittest.main()` to `scripts/tests/orchestration/test_router_reuse.py`, register it in `scripts/test-all.py`, verify `python3 scripts/tests/orchestration/test_router_reuse.py` runs all 24 tests, and commit only the five modified files under `scripts/tests/orchestration/` plus `scripts/test-all.py` using the `commit` skill. Then preview and reset the two skill bundles from `HEAD`:
-
-    git clean -nd skills/default/exec-plans skills/default/execplan-implement
-    git restore --source=HEAD --staged --worktree -- skills/default/exec-plans skills/default/execplan-implement
-    git clean -fd skills/default/exec-plans skills/default/execplan-implement
-    python3 scripts/test-all.py
-
-Milestone verification commands as Milestones 2-5 complete:
+Verification commands for the current integration branch:
 
     python3 skills/default/exec-plans/evals/test_execplan.py
     python3 skills/default/execplan-implement/evals/test_implement.py

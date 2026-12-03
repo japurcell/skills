@@ -864,8 +864,11 @@ def _validate_authoring_disk(
     else:
         anchors = _find_dec_anchors(plan_md_path.read_text(encoding="utf-8", errors="replace"))
 
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        return
     tasks_dir_resolved = (plan_dir / "tasks").resolve()
-    for task in data.get("tasks", []):
+    for task in tasks:
         if not isinstance(task, dict):
             continue
         tid = task.get("id", "<unknown>")
@@ -905,7 +908,10 @@ def _validate_authoring_git(
     else:
         anchors = _find_dec_anchors(plan_md)
 
-    for task in data.get("tasks", []):
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        return
+    for task in tasks:
         if not isinstance(task, dict):
             continue
         tid = task.get("id", "<unknown>")

@@ -394,6 +394,17 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertIsNone(data["git_head"])
             self.assertEqual(data["tasks"][0]["status"], "pending")
 
+    def test_malformed_null_tasks_returns_structured_error_not_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            plan["tasks"] = None
+            pdir = self.make_plan_dir(root, plan=plan)
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 1)
+            self.assertNotIn("Traceback", res.stderr)
+            self.assertFalse(json.loads(res.stdout)["valid"])
+
 
 if __name__ == "__main__":
     unittest.main()
