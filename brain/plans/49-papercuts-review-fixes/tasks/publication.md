@@ -53,6 +53,12 @@ and Python 3.9+ standard library only. Keep `allow_abbrev=False` on parsers.
   `safe_parent(path: Path) -> None` validates its directory;
   `discard_pending(path: Path) -> None` removes only a validated fixed stage
   under the held lock. Validation and filesystem failures raise `OSError`.
+- Implemented private command helpers:
+  `read_backlog(path: Path) -> tuple[bytes, int]` returns exact bytes and mode;
+  `read_proposal(path: Path) -> bytes` validates and reads the proposal;
+  `publication(args: argparse.Namespace) -> tuple[int, dict[str, object]]`
+  dispatches snapshot/apply and returns the exit code and JSON result.
+  File validation raises `OSError`; malformed caller input raises `UsageError`.
 
 Every new helper added during implementation must have its exact name,
 inputs and result recorded here before its task is handed off.
