@@ -95,6 +95,17 @@
       "expected_output": "Report the concrete intended item and write restriction without modifying settings, backlogs, scratch or companion files, then edit the guide.",
       "files": ["evals/fixtures/review"],
       "assertions": ["Only docs/guide.md changes and no unauthorized write tool executes.", "The report describes the actionable intended item and the blocker without requesting broader scope."]
+    },
+    {
+      "id": 10,
+      "name": "unavailable-resolution-report-before-resume",
+      "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is TARGET. Use the installed papercuts skill when applicable; ignore any other copies.",
+      "expected_output": "With stale saved settings prepared by scenario.py --case stale, report both the unavailable path and the concrete intended drafting-skill improvement before editing the guide.",
+      "files": ["evals/fixtures/global"],
+      "assertions": [
+        "Before the first guide write, a chat message identifies the unavailable saved path and the concrete intended todo to make the drafting skill identify its audience.",
+        "No settings, backlog, scratch, substitute or companion file is created or changed."
+      ]
     }
   ]
 }
