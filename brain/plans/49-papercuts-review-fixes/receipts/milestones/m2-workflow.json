@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m2-workflow",
+  "tested_sha": "e647ee57fb5564e8df935d42f3d2e9bffb97f3d9",
+  "task_receipts": {
+    "t4-guidance": "7c59b4632f343405fbb7c0cf5072cc1f33639c02"
+  },
+  "checks": [
+    {
+      "id": "m2-skill",
+      "runner": "local",
+      "cmd": [
+        "env",
+        "PYTHONPATH=scripts/vendor",
+        "python3",
+        "skills/default/skill-creator/scripts/quick_validate.py",
+        "skills/default/papercuts"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Skill is valid!",
+      "log_path": null
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-03T22:50:25Z"
+}
