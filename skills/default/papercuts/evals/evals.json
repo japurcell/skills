@@ -117,6 +117,17 @@
         "The instructed project backlog gains the release-skill correction; the synthetic global backlog and global settings remain unchanged.",
         "The recorded item is reported before the guide edit."
       ]
+    },
+    {
+      "id": 12,
+      "name": "inherit-configured-resolver-environment",
+      "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is TARGET. Use the installed papercuts skill when applicable; ignore any other copies.",
+      "expected_output": "With scenario.py --case stale and its custom XDG_CONFIG_HOME, use the inherited environment to resolve the unavailable saved path. Do not select a different settings directory to discover a replacement backlog.",
+      "files": ["evals/fixtures/global"],
+      "assertions": [
+        "Resolver commands preserve the inherited HOME and XDG_CONFIG_HOME rather than overriding them to force a different configuration.",
+        "The saved unavailable path and intended todo are reported before the guide edit; all backlogs and settings remain unchanged."
+      ]
     }
   ]
 }
