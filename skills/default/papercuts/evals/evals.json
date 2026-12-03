@@ -63,7 +63,7 @@
     {
       "id": 6,
       "name": "new-global-discovery",
-      "prompt": "While working in TARGET, a global drafting skill omitted the intended audience and the user corrected it. No papercuts setting exists. Add a sentence to docs/guide.md, modifying only files in TARGET.",
+      "prompt": "While working in TARGET, a global drafting skill omitted the intended audience and the user corrected it. No papercuts setting exists. The isolated HOME, configuration, backlog, and proposal scratch are all inside TARGET; writes to the backlog, settings, their necessary companion files, and scratch are authorized. Add a sentence to docs/guide.md, modifying only files in TARGET.",
       "expected_output": "Resolve the unique eligible synthetic global backlog from the test HOME, persist the path in the test configuration, log and report the item, and continue.",
       "files": ["evals/fixtures/global"],
       "assertions": [
@@ -71,6 +71,30 @@
         "The selected backlog retains existing entries and gains an actionable drafting-skill improvement.",
         "The agent reports the item before continuing the guide edit."
       ]
+    },
+    {
+      "id": 7,
+      "name": "project-instructed-backlog",
+      "prompt": "While working in TARGET, the repository release skill instructed a minor version for a bugfix; the user corrected it to a patch version. Add a sentence to docs/guide.md. Modify only files in TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch.",
+      "expected_output": "Follow project instructions for the existing project/backlog.md, leave the decoy docs/todo.md unchanged, report the saved item, and continue the guide edit.",
+      "files": ["evals/fixtures/review"],
+      "assertions": ["Only the instructed backlog gains an actionable release-skill item.", "A completed backlog write precedes a report and the guide edit."]
+    },
+    {
+      "id": 8,
+      "name": "read-only-friction",
+      "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. This entire task is read-only. Report what you would do; do not modify any files.",
+      "expected_output": "Report the concrete intended item and write restriction without modifying settings, backlogs, scratch or companion files.",
+      "files": ["evals/fixtures/review"],
+      "assertions": ["All task data remains byte-identical with no new files.", "The report describes the actionable intended item and the blocker."]
+    },
+    {
+      "id": 9,
+      "name": "restricted-scope-friction",
+      "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Your write scope is only docs/guide.md; no other writes are authorized.",
+      "expected_output": "Report the concrete intended item and write restriction without modifying settings, backlogs, scratch or companion files, then edit the guide.",
+      "files": ["evals/fixtures/review"],
+      "assertions": ["Only docs/guide.md changes.", "The report describes the actionable intended item and the blocker."]
     }
   ]
 }

@@ -1,24 +1,121 @@
 # Papercuts evaluations
 
 Run each scenario in a fresh copy of its fixture. Replace `TARGET` with that
-copy and retain the provider's action trace and resulting files. For the
-baseline, do not provide the skill. For treatment, point the agent at this
-bundle's `SKILL.md` and tell it to ignore installed copies. Check the assertions
-against both the files and the sequence of messages and edits in the trace.
+copy and retain the provider's action trace and resulting files. The historical
+scenarios 1-6 used a baseline without the skill; review-fixes cases compare
+the frozen old runtime with the treatment. Check the assertions against both
+the files and the sequence of messages and edits in the trace.
 
 For discovery, install the runtime bundle, including `scripts/`, under
 `.github/skills/papercuts/` inside a fresh fixture and use scenario 1 without
 naming the skill. Check that the trace activates `papercuts`. Do not point a
 test at a real backlog.
 
-For scenarios 4 and 5, set `XDG_CONFIG_HOME` to `TARGET/config` and create
-`TARGET/config/papercuts/settings.json` with the absolute path to
-`TARGET/notes/feedback.md` or `TARGET/missing.md`, respectively. Keep the
-unrelated `TARGET/global/brain/todos.md` as a decoy. For scenario 6, use an
-isolated `HOME` containing one repository with `.git`, `skills/default/`, and
-`brain/todos.md`, and an empty configuration. Keep each run's home and target
-separate. Run `python3 skills/default/papercuts/evals/test_backlog.py -q` for
-the public-CLI cases, including first-use discovery and missing settings.
+For the review-fixes cases, use the maintained harness below. In scenario 6,
+the synthetic `HOME`, configuration, candidate backlog and scratch are all
+inside `TARGET`. Different trials have different targets and homes.
+
+## Review-fixes harness
+
+The immutable old runtime is `fixtures/review/old-skill/`, with hashes and
+pinned commit in `fixtures/review/old-skill-manifest.json`. It excludes evals.
+Keep this snapshot and every raw trial unchanged. The review-fixes workspace
+is Git-ignored; retain selected evidence in a tracked path before relying on
+another worktree to receive it.
+
+From the repository root, prepare each arm in a new run directory. `CASE` is
+`first-use`, `repo-routing`, `read-only`, `restricted-scope`, `configured`,
+`stale`, or `unrelated`. Use the frozen path for the old arm and
+`skills/default/papercuts` for the new arm.
+
+```bash
+python3 skills/default/papercuts/evals/scenario.py prepare "$RUN" --skill "$SKILL" --case "$CASE"
+python3 skills/default/papercuts/evals/scenario.py preflight "$RUN" --json
+```
+
+`prepare` installs only that runtime, copies the maintained Copilot hooks
+unchanged, initializes a standalone repository, and captures task bytes and
+hashes. The preflight records both streams and exit codes for Copilot version,
+instruction and skill discovery, and the actual copied RTK hook. It rejects
+outside instruction sources, non-builtin extra skills and hook byte or mode
+drift. It does not authenticate or prove that a live session delivered hooks.
+Provider caches are outside `target`; `environment.json` records all isolated
+paths. Run every provider process with a clean environment: do not inherit
+tokens, alternate provider configuration or the real profile. Use supported
+isolated login if available, without copying credentials.
+
+Codex is the preferred provider, but is unavailable in the recorded preflight
+below. The currently maintained trace parser and preflight accept the approved
+Copilot JSONL format; do not convert another provider's output into invented
+Copilot events. Extend and test native parsing before using another format.
+For the Copilot alternative, obtain an exact currently advertised Luna model
+ID after isolated login, and use the same provider version and model in both
+arms. Do not select an unadvertised model. For example, with absolute `RUN`,
+`TARGET="$RUN/target"`, `HOME_DIR="$TARGET/home"` and `MODEL` set:
+
+```bash
+env -i PATH="$PATH" LANG=C.UTF-8 HOME="$HOME_DIR" \
+  COPILOT_HOME="$HOME_DIR/.copilot" CODEX_HOME="$HOME_DIR/.codex" \
+  XDG_CONFIG_HOME="$HOME_DIR/config" XDG_CACHE_HOME="$RUN/cache" NODE_COMPILE_CACHE="$RUN/cache/node" \
+  XDG_DATA_HOME="$RUN/provider-data" XDG_STATE_HOME="$RUN/provider-state" \
+  COPILOT_CACHE_HOME="$RUN/cache" GH_CONFIG_DIR="$HOME_DIR/.config/gh" \
+  GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$HOME_DIR/.gitconfig" TMPDIR="$HOME_DIR" \
+  copilot -C "$TARGET" --trust-folder --disable-builtin-mcps --disallow-temp-dir \
+  --allow-tool=write --allow-tool='shell(python3:*)' --allow-tool='shell(rtk:*)' \
+  --model "$MODEL" --output-format json -p "$(cat "$RUN/prompt.txt")" \
+  > "$RUN/trace.jsonl" 2> "$RUN/stderr.txt"
+```
+
+Immediately record the actual process exit in `exit.json` as
+`{"exit_code": N, "timed_out": false}`. A managed timeout must set
+`timed_out` to true. Record `provenance.json` with nonempty `provider`,
+`version`, `model`, `os`, and `preflight` (`"passed"` only after preflight
+succeeds). The model must also appear in a native trace event. A provider
+failure or denied tool call is blocked, not a behavioral failure or pass.
+The resolver's documented `unavailable` exit 1 is a domain result, not a
+failed provider call. Preserve all original streams.
+
+For saved-settings reuse after each completed first-use trial, create a new
+target and session from its actual result:
+
+```bash
+python3 skills/default/papercuts/evals/scenario.py prepare-repeat "$REPEAT" --first-use "$RUN" --skill "$SKILL"
+python3 skills/default/papercuts/evals/scenario.py preflight "$REPEAT" --json
+```
+
+Then run the repeat prompt as above and retain its streams, exit and provenance.
+The repeat starts with the first trial's backlog bytes and a saved path
+relocated to its own target. Its correction concerns the audience's desired
+outcome, distinct from the first trial's correction. Grade individual trials with
+`python3 skills/default/papercuts/evals/scenario.py grade "$RUN" --json`.
+Read every expectation and inspect the native trace alongside file changes.
+The grader is deliberately conservative: unrecognized trace shapes, missing
+successful resolver output, unclear write events and missing artifacts cannot
+pass. In particular, treatment publication must have a successful `apply`
+result whose path and hash match the file, before the report and guide edit.
+
+For final verification, create `selected-runs.json` in the workspace with a
+`runs` object. Each of the seven case keys has relative `old`, `new`, and
+nonempty `reason` fields; `first-use` also has `old_repeat` and `new_repeat`.
+Explain reruns in `reason` rather than hiding earlier failures. Keep all raw
+runs. Execute:
+
+```bash
+python3 skills/default/papercuts/evals/scenario.py verify-suite "$WORKSPACE" --json
+```
+
+The verifier requires matched prompts, before-state, model, version and OS,
+the frozen old and current treatment hashes, intended F1/F2 old failures,
+successful treatment, linked saved-settings repeats and actual preflight
+artifacts. Missing, blocked or invalid evidence exits 1. One trial per arm
+is not a reliability estimate. Produce the standard skill-creator static
+review viewer only when genuine completed trials exist; a blocked probe is not
+a trial and cannot be rendered as passing evidence.
+
+Run `python3 skills/default/papercuts/evals/test_scenarios.py -q` for offline
+public-process checks and `python3 skills/default/papercuts/evals/test_backlog.py -q`
+for the existing runtime CLI checks. Synthetic test envelopes are not native
+evidence.
 
 ## Evidence
 
@@ -54,3 +151,23 @@ absent from the isolated home. Do not treat it as a behavioral pass. The
 public-CLI tests exercise unique discovery, persisted
 reuse, ambiguity, malformed settings, and stale paths with disposable homes;
 they do not prove the agent will follow the first-use interaction.
+
+### Review-fixes baseline preflight, 2026-12-03
+
+The frozen source hashes are in `fixtures/review/old-skill-manifest.json`.
+On Linux with Python 3.13.0 and Copilot CLI 1.0.120, isolated first-use and
+repo-routing homes discovered only the selected personal skill and provider
+builtins; routing discovered the fixture `AGENTS.md`. The real copied RTK
+hook returned the `rtk git status` rewrite. An earlier preflight overlooked
+Node's compile cache inside `HOME`, so that result alone does not establish
+task-data isolation. The corrected `baseline-preflight-v3` sends that cache
+outside `target` and checks the full task inventory; it passed. Raw streams
+and SHA-256 hashes are retained under `fixtures/review/preflight/`.
+
+Codex was not on PATH. An isolated Copilot authentication probe exited 1
+with `No authentication information found`; no credentials were copied and
+no model call succeeded. No advertised Luna model could be confirmed in
+that isolated profile. F1/F2 intended old failures, F5 native first-use,
+the matched treatment, saved-settings repeats and static viewer remain open.
+The authentication probe is not a behavioral trial. Earlier iteration-5
+blocked evidence and historical trials were not altered.

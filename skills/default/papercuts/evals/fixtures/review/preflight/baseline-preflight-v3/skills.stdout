@@ -1,0 +1,30 @@
+[
+  {
+    "name": "papercuts",
+    "description": "Records actionable skill improvements as soon as friction occurs. Use immediately when a global or repository skill causes friction, frustration, an error, or a user correction during a work session; unrelated tool or environment failures do not qualify.",
+    "source": "personal-agents",
+    "path": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t1-evidence/skills/default/papercuts-workspace/review-fixes/baseline-preflight-v3/target/home/.agents/skills/papercuts",
+    "enabled": true
+  },
+  {
+    "name": "customize-cloud-agent",
+    "description": "Skill for customizing the Copilot cloud agent (formerly known as Copilot coding agent) environment, including copilot-setup-steps.yml configuration, preinstalling tools and dependencies, runners, and settings. Use when the user mentions copilot-setup-steps, copilot setup steps, or wants to configure the cloud agent environment.",
+    "source": "builtin",
+    "path": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t1-evidence/skills/default/papercuts-workspace/review-fixes/baseline-preflight-v3/cache/pkg/linux-x64/1.0.120/builtin/customize-cloud-agent",
+    "enabled": true
+  },
+  {
+    "name": "github-pr-media",
+    "description": "Upload an image or video to GitHub's user attachments API and embed it in a pull request description or comment. Use when asked to add screenshots, diagrams, recordings, or other media to a PR or GitHub comment.",
+    "source": "builtin",
+    "path": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t1-evidence/skills/default/papercuts-workspace/review-fixes/baseline-preflight-v3/cache/pkg/linux-x64/1.0.120/builtin/github-pr-media",
+    "enabled": true
+  },
+  {
+    "name": "pr-stack",
+    "description": "Manage GitHub pull request stacks. Use before merging or landing a PR and its dependencies (including partial merges), or creating, splitting, extending, restacking, or rebasing dependent PRs. Uses Git branches/worktrees and native GitHub Stack linking; not for independent PRs.",
+    "source": "builtin",
+    "path": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t1-evidence/skills/default/papercuts-workspace/review-fixes/baseline-preflight-v3/cache/pkg/linux-x64/1.0.120/builtin/pr-stack",
+    "enabled": true
+  }
+]
