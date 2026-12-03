@@ -6,6 +6,8 @@
 
 ## Repository maintenance
 
+49. [x] Address all six `papercuts` review findings: follow project backlog guidance, honor task write restrictions, coordinate concurrent backlog updates, correct first-use fixture scope, obtain passing native first-use evidence with actual hooks, and safely recover interrupted settings writes. Preserve existing backlog formats and global resolver behavior. [ExecPlan](plans/49-papercuts-review-fixes/plan.md) - Completed with all five tasks and three acceptance milestones passing; archived with native and installed evidence.
+
 44. [x] Updated [Council](../../skills/default/council/SKILL.md) to select the newest enabled family version numerically, honor explicit pins, retry the same ID across authorized routes, and explain downgrades. Verified default Sol 6.2 and pinned Sol 6.1 in the [routing scenarios](../../skills/default/council/evals/evals.json).
 
 40. [ ] Update `delegate-to-subagents` and `execplan-implement` to skip `subagent-model-router` when the user specifies a model for an assignment. Dispatch with that model directly. Keep routing assignments for which the user specifies only a tier or leaves model selection open. - Archived at user request.

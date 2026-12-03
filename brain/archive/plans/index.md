@@ -1,5 +1,8 @@
 # Completed plans
 
+- [49: Safe papercuts logging across projects and sessions](49-papercuts-review-fixes/plan.md)
+- [49: Papercuts accomplishment report](49-papercuts-review-fixes/accomplishment-report.md)
+
 - [Brain migration](01-brain-migration/ExecPlan.md)
 - [Brain migration disposition ledger](01-brain-migration/migration-map.md)
 - [Markdown link migration](09-markdown-links/ExecPlan.md)

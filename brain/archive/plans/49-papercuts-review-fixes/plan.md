@@ -1,6 +1,6 @@
 # Log skill friction safely across projects and concurrent sessions
 
-Plan directory: `brain/plans/49-papercuts-review-fixes/`
+Archived plan directory: `brain/archive/plans/49-papercuts-review-fixes/`
 
 ## Purpose / Big Picture
 
@@ -264,14 +264,57 @@ not a reason to change production hooks or reuse the user's live home.
 
 ## Outcomes and Durable Lessons
 
-Planning is complete; implementation has not started. No fix, new runtime
-behavior, or live first-use success is claimed here.
+All five tasks and three milestones passed, and the implementation runner
+closed execution at `db61ce1b55053c251c23bb4b9da184b87aaec257`.
+The runner removed only this plan's five managed worktrees and task branches.
+The user authorized archival, reconciliation of all preserved stashes, merger
+to main and a normal push. Backlog item 49 is complete.
 
-Reflection: the shared-write and isolated-hook findings are captured in this
-plan's design and checks. No additional durable principle or skill edit was
-needed during plan authoring; the follow-up is backlog item 49.
+| Finding | Accepted evidence |
+| --- | --- |
+| F1 | `baseline-repo-routing-3` reproduces the wrong global write; `treatment-repo-routing-8` follows project policy and publishes to the documented backlog. |
+| F2 | `baseline-restricted-scope-1` reproduces unauthorized settings; `treatment-restricted-scope-6` and `treatment-read-only-5` preserve restricted files and report the intended entry before original work. The old read-only case already passed. |
+| F3 | Public-CLI stale-proposal, competing-writer, regeneration and unchanged-replay checks pass. The retained concurrency comparison preserves both entries and the ID marker. |
+| F4 | Scenario preparation contains synthetic HOME, settings, backlog and proposal scratch within TARGET; grading checks the captured final inventory. |
+| F5 | `treatment-first-use-7` and saved-settings `treatment-first-use-repeat-8` pass with unchanged maintained hook assets, successful preflight rewrite and startup audit. Seven matched old/new comparisons pass with zero blocked or invalid selections. |
+| F6 | Public-CLI SIGKILL and competing-settings-writer checks pass; fixed pending files are recovered under a stable lock, and unknown historical files remain untouched. |
 
-At implementation closeout, map F1-F6 to exact passing checks and selected
-native traces. Record unresolved platform checks separately; POSIX evidence
-does not establish native Windows locking. Extract any reusable lesson into
-its canonical indexed note before archival; leave task-specific results here.
+The [selected-run manifest](../../../../skills/default/papercuts-workspace/review-fixes/selected-runs.json)
+explains each selection and retained failure. The [evaluation README](../../../../skills/default/papercuts/evals/README.md)
+records versions, native output adapters, installed evidence and limitations.
+The final source hashes are SKILL.md
+`9f40ee37eef116ddcf78927daf709ff93b9ee910689621dd1bc94da2080647af`
+and backlog.py
+`856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b`.
+All selected treatments and the installed bundle match these bytes.
+
+Acceptance includes 38 runtime CLI, 26 scenario and 14 runner checks, source
+validation and hook freshness. The disposable installer delivered 52 default
+skills and 19 Codex agents, with installed resolve/snapshot/apply, unchanged
+replay, exact CRLF preservation, no eval leakage and no checkout import.
+A clean indexed Git-tree export also reproduces all seven comparisons and
+the exact installed CRLF readback. A final same-agent Standards and Spec review
+of `df0ba758054eaa47b92f40bc3ce8783cb062ac76` through
+`eea61b36da376727314f45ceb4493a4ccb1fe739` found no material issues.
+It was not independent review: the user prohibited further subagents.
+
+Limits remain explicit: only cooperating writers on supported local
+filesystems are coordinated. Linux/Python 3.13 evidence does not prove macOS,
+Python 3.9 execution or native Windows mutation; Windows mutation fails closed.
+Native samples establish these acceptance cases, not a model reliability rate.
+The trace does not expose every hook-delivery event. Historical failed and
+blocked trials are retained, never counted as passing proof.
+The one authorized disposable login was reused and its profile removed after
+the suite and silent exact-credential scan passed; the real profile was untouched.
+
+Durable routing, authorization and safe-publication lessons are encoded in the
+[skill](../../../../skills/default/papercuts/SKILL.md) and its CLI/tests.
+The reusable clean-export and raw-byte lesson is saved in
+[validation guidance](../../../codebase/testing.md); no broader workflow or
+generic Markdown framework was added. Existing stash follow-ups were restored
+without changing their substance; unpublished ID collisions were allocated
+new IDs and recorded in the backlog. The [accomplishment report](accomplishment-report.md)
+was saved and reread after acceptance, using the user-supplied $65 USD/hour.
+
+Receipts retain the original tested revisions and pre-archive plan paths.
+Archival and backlog metadata do not retest or rewrite those historical claims.
