@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m1-mechanics",
+  "tested_sha": "3fb2260f1cbede6dc9b8f90c3bbfc7776a82829b",
+  "task_receipts": {
+    "t1-evidence": "e1a92b3e934c036c98f247a2b39b101289edb354",
+    "t2-settings": "5ca8ccc8ceb20794ac60f4607eff14cbb2abb304",
+    "t3-publication": "88e2d420e8f181b2cccefda61cc5a1633a206391"
+  },
+  "checks": [
+    {
+      "id": "m1-cli",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_backlog.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "m1-scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_scenarios.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-03T22:33:29Z"
+}
