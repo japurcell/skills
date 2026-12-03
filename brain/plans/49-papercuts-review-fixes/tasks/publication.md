@@ -46,6 +46,13 @@ and Python 3.9+ standard library only. Keep `allow_abbrev=False` on parsers.
   keeps its existing caller contract but moves the read/recheck/write decision
   under the same settings lock. Reread settings after lock acquisition so a
   discovery result cannot overwrite a concurrently saved explicit choice.
+- Implemented private safety helpers shared by settings and backlog writes:
+  `sidecar(path: Path, kind: str) -> Path` derives the lock/pending path;
+  `safe_file(info: os.stat_result, path: Path, *, private: bool = True) -> None`
+  validates a file's type, ownership, links and permissions;
+  `safe_parent(path: Path) -> None` validates its directory;
+  `discard_pending(path: Path) -> None` removes only a validated fixed stage
+  under the held lock. Validation and filesystem failures raise `OSError`.
 
 Every new helper added during implementation must have its exact name,
 inputs and result recorded here before its task is handed off.
