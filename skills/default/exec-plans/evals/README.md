@@ -8,7 +8,7 @@ Run the unit test suite for `scripts/execplan.py` (registered in `scripts/test-a
 python3 skills/default/exec-plans/evals/test_execplan.py
 ```
 
-Cross-skill Schema v1 parity against `implement.py` is tested by:
+Cross-skill Schema v1 parity is tested by:
 
 ```bash
 python3 scripts/tests/tooling/test_execplan_schema_parity.py

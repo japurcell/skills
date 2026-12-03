@@ -3,9 +3,7 @@
 
 from __future__ import annotations
 
-import copy
 import json
-import os
 from pathlib import Path
 import stat
 import subprocess
@@ -154,6 +152,7 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "init", "-b", "main")
         git(repo, "config", "user.name", "Test User")
         git(repo, "config", "user.email", "test@example.com")
+        git(repo, "config", "commit.gpgsign", "false")
         pdir = repo / plan_rel
         pdir.mkdir(parents=True)
         (pdir / "plan.md").write_text("# Demo\n\n- DEC-01: Decision\n", encoding="utf-8")
@@ -552,6 +551,98 @@ class TestImplementCLI(unittest.TestCase):
         th2.join()
         statuses = sorted(d["status"] for _, d in results if d)
         self.assertEqual(statuses, ["already_merged", "merged"])
+
+    def test_multi_terminal_dag_progression_and_diverged_orphan_branch(self):
+        plan = {
+            "schema_version": 1,
+            "slug": "dag-plan",
+            "title": "Multi-Terminal DAG Plan",
+            "milestones": [
+                {"id": "m1", "title": "Base", "prerequisites": [], "required_checks": []},
+                {"id": "m2", "title": "Branch A", "prerequisites": ["m1"], "required_checks": []},
+                {"id": "m3", "title": "Branch B", "prerequisites": ["m1"], "required_checks": []},
+            ],
+            "tasks": [
+                {
+                    "id": "t1", "milestone": "m1", "title": "Base task", "prerequisites": [],
+                    "write_scope": ["src/a.py"], "outputs": ["src/a.py"], "required_checks": [],
+                    "decision_refs": ["DEC-01"], "brief_file": None, "stop_condition": "Done",
+                },
+                {
+                    "id": "t2", "milestone": "m2", "title": "Branch A task", "prerequisites": ["t1"],
+                    "write_scope": ["src/b.py"], "outputs": ["src/b.py"], "required_checks": [],
+                    "decision_refs": ["DEC-01"], "brief_file": None, "stop_condition": "Done",
+                },
+                {
+                    "id": "t3", "milestone": "m3", "title": "Branch B task", "prerequisites": ["t1"],
+                    "write_scope": ["src/c.py"], "outputs": ["src/c.py"], "required_checks": [],
+                    "decision_refs": ["DEC-01"], "brief_file": None, "stop_condition": "Done",
+                },
+            ],
+            "replacement": None,
+        }
+        repo = self.make_repo(plan)
+        plan_rel = "brain/plans/demo-plan"
+
+        # verify-milestone m2 blocked before m1 is met
+        rc, vm_blocked, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2")
+        self.assertEqual(rc, 1)
+        self.assertEqual(vm_blocked["status"], "prerequisite_milestone_open")
+
+        # Complete t1 and verify m1
+        rc, wt1, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        (Path(wt1["path"]) / "src/a.py").write_text("a = 1\n", encoding="utf-8")
+        git(Path(wt1["path"]), "add", "src/a.py")
+        git(Path(wt1["path"]), "commit", "-m", "t1")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")[0], 0)
+
+        # Complete t2 and merge; frontier must keep m1 met and report m2 in milestone_ready
+        rc, wt2, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t2")
+        self.assertEqual(rc, 0)
+        (Path(wt2["path"]) / "src/b.py").write_text("b = 1\n", encoding="utf-8")
+        git(Path(wt2["path"]), "add", "src/b.py")
+        git(Path(wt2["path"]), "commit", "-m", "t2")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t2")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t2")[0], 0)
+
+        rc, fr, _ = self.run_cli(repo, "--plan", plan_rel, "frontier")
+        self.assertEqual(rc, 0)
+        self.assertIn("m2", fr["milestone_ready"])
+        self.assertNotIn("m1", fr["milestone_ready"])
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2")[0], 0)
+
+        # Complete t3 -> merges code after m2 was verified -> closeout must require m2 re-verify as terminal milestone
+        rc, wt3, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3")
+        self.assertEqual(rc, 0)
+        (Path(wt3["path"]) / "src/c.py").write_text("c = 1\n", encoding="utf-8")
+        git(Path(wt3["path"]), "add", "src/c.py")
+        git(Path(wt3["path"]), "commit", "-m", "t3")
+        # Test diverged orphan branch (remove worktree dir, keep ahead branch)
+        git(repo, "worktree", "remove", wt3["path"])
+        rc, div, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3")
+        self.assertEqual(rc, 1)
+        self.assertEqual(div["status"], "worktree_exists_diverged")
+        # Reset restores worktree cleanly
+        rc, wt3_reset, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3", "--reset")
+        self.assertEqual(rc, 0)
+        (Path(wt3_reset["path"]) / "src/c.py").write_text("c = 2\n", encoding="utf-8")
+        git(Path(wt3_reset["path"]), "add", "src/c.py")
+        git(Path(wt3_reset["path"]), "commit", "-m", "t3 final")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t3")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t3")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m3")[0], 0)
+
+        # Terminal milestone m2 is no longer code-tree-equivalent to HEAD -> closeout blocks until re-verified
+        rc, cl_blk, _ = self.run_cli(repo, "--plan", plan_rel, "closeout")
+        self.assertEqual(rc, 1)
+        self.assertEqual(cl_blk["status"], "closeout_blocked")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2")[0], 0)
+        rc, cl_ok, _ = self.run_cli(repo, "--plan", plan_rel, "closeout")
+        self.assertEqual(rc, 0)
+        self.assertEqual(cl_ok["status"], "closed")
 
 
 if __name__ == "__main__":

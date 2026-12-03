@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -93,6 +92,7 @@ def init_git_repo(root: Path) -> None:
     git(root, "init", "-b", "main")
     git(root, "config", "user.name", "Test User")
     git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "commit.gpgsign", "false")
 
 
 class TestExecPlanCLI(unittest.TestCase):

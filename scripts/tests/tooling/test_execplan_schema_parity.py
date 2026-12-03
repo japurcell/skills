@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import copy
 import json
 from pathlib import Path
 import subprocess
@@ -90,6 +89,7 @@ class TestExecPlanSchemaParity(unittest.TestCase):
             git(repo, "init", "-b", "main")
             git(repo, "config", "user.name", "Test")
             git(repo, "config", "user.email", "test@example.com")
+            git(repo, "config", "commit.gpgsign", "false")
             plan_rel = "brain/plans/parity-demo"
             pdir = repo / plan_rel
             (pdir / "tasks").mkdir(parents=True)
@@ -165,6 +165,51 @@ class TestExecPlanSchemaParity(unittest.TestCase):
         for name, raw, expected in cases:
             with self.subTest(case=name):
                 self.check_case(raw, expected)
+
+    def test_receipt_round_trip_between_implement_and_execplan_status(self):
+        with tempfile.TemporaryDirectory(prefix="parity-rt-") as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            git(repo, "init", "-b", "main")
+            git(repo, "config", "user.name", "Test")
+            git(repo, "config", "user.email", "test@example.com")
+            git(repo, "config", "commit.gpgsign", "false")
+            plan_rel = "brain/plans/parity-demo"
+            plan = base_plan()
+            plan["milestones"] = [
+                {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []}
+            ]
+            plan["tasks"] = [plan["tasks"][0]]
+            pdir = repo / plan_rel
+            (pdir / "tasks").mkdir(parents=True)
+            (pdir / "plan.md").write_text("# Parity\n\n- DEC-01: Valid anchor.\n", encoding="utf-8")
+            (pdir / "tasks/t1.md").write_text("# T1\n", encoding="utf-8")
+            (pdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+            (repo / "src").mkdir()
+            (repo / "src/a.py").write_text("x = 1\n", encoding="utf-8")
+            git(repo, "add", "-A")
+            git(repo, "commit", "-m", "init")
+
+            wt = json.loads(subprocess.check_output(
+                [sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "worktree", "create", "t1"],
+                cwd=str(repo), text=True,
+            ))
+            wt_path = Path(wt["path"])
+            (wt_path / "src/a.py").write_text("x = 2\n", encoding="utf-8")
+            git(wt_path, "add", "src/a.py")
+            git(wt_path, "commit", "-m", "t1")
+            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "handback", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "merge", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "verify-milestone", "m1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+
+            st = json.loads(subprocess.check_output(
+                [sys.executable, str(EXECPLAN_CLI), "status", plan_rel, "--rev", "HEAD", "--json"],
+                cwd=str(repo), text=True,
+            ))
+            self.assertEqual(st["tasks"][0]["status"], "done")
+            self.assertEqual(st["milestones"][0]["status"], "met")
+            self.assertFalse(st["milestones"][0]["stale"])
+            self.assertEqual(st["malformed_receipts"], [])
 
 
 if __name__ == "__main__":

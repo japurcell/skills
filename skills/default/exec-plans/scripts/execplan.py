@@ -1302,6 +1302,18 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="execplan.py",
         description="Author, validate, and inspect ExecPlan v1 directories.",
+        epilog=(
+            "Output formats:\n"
+            "  Human-readable text on stdout by default; pass --json for a single JSON\n"
+            "  object on stdout (exits 0 and 1). Diagnostics for exit 2 go to stderr.\n\n"
+            "Exit statuses:\n"
+            "  0    Command succeeded\n"
+            "  1    Validation/domain failure or broken pipe\n"
+            "  2    CLI usage error, malformed/duplicate-key JSON, unknown schema_version, or Git error\n"
+            "  130  Interrupted by SIGINT\n"
+            "  143  Terminated by SIGTERM"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         allow_abbrev=False,
     )
     sub = parser.add_subparsers(dest="command", required=True)

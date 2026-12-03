@@ -1196,15 +1196,20 @@ def _check_task_readiness(
         if mrec is None or mrec.get("status") != "met":
             blockers.append(f"prerequisite milestone {pre_mid} is not met")
 
-    # 3. Replacement promotion manual approval check
+    # 3. Replacement promotion manual approval check (scoped to promotion milestone + prereqs)
     rep = plan.get("replacement")
     if isinstance(rep, dict):
         prom = rep.get("promotion", {})
         if prom.get("task_id") == task_id and prom.get("approval_check_id"):
             acid = prom["approval_check_id"]
-            # Find which milestone declares this manual check
+            _, m_trans = _check_cycles_and_reachability(
+                list(miles_by_id.keys()),
+                {m["id"]: m["prerequisites"] for m in plan["milestones"]},
+            )
+            allowed_miles = {task["milestone"]} | m_trans.get(task["milestone"], set())
             approved = False
-            for m in plan["milestones"]:
+            for mid in allowed_miles:
+                m = miles_by_id[mid]
                 if any(c["id"] == acid and c["runner"] == "manual" for c in m["required_checks"]):
                     mrec, _ = _load_milestone_receipt(main_repo_root, head_sha, plan_rel, plan, m)
                     if mrec is not None:
@@ -1259,6 +1264,37 @@ def _list_plan_worktrees(main_repo_root: Path, slug: str, integration_head: str)
     return entries
 
 
+def _milestone_receipt_still_valid_on_head(
+    main_repo_root: Path,
+    head_sha: str,
+    plan_rel: str,
+    plan: dict[str, Any],
+    milestone: dict[str, Any],
+    tested_sha: str,
+    *,
+    is_terminal: bool,
+) -> tuple[bool, str | None]:
+    mid = milestone["id"]
+    if not _git_is_ancestor(main_repo_root, tested_sha, head_sha):
+        return False, f"milestone {mid}: tested_sha {tested_sha[:12]} is not an ancestor of HEAD"
+    equiv = _is_code_tree_equivalent(main_repo_root, plan_rel, plan, tested_sha, head_sha)
+    if is_terminal and not equiv:
+        return False, f"terminal milestone {mid}: tested_sha {tested_sha[:12]} is not code-tree-equivalent to HEAD"
+    if not equiv:
+        changed = _git_diff_names(main_repo_root, tested_sha, head_sha)
+        plan_json_path = f"{plan_rel}/plan.json"
+        member_scopes = [
+            pat
+            for t in plan["tasks"]
+            if t["milestone"] == mid
+            for pat in t["write_scope"]
+        ]
+        for path in changed:
+            if path == plan_json_path or any(glob_match(pat, path) for pat in member_scopes):
+                return False, f"milestone {mid}: {path} changed after tested_sha {tested_sha[:12]}"
+    return True, None
+
+
 def _evaluate_closeout_blockers(
     main_repo_root: Path,
     head_sha: str,
@@ -1266,7 +1302,6 @@ def _evaluate_closeout_blockers(
     plan: dict[str, Any],
 ) -> list[str]:
     blockers: list[str] = []
-    miles_by_id = {m["id"]: m for m in plan["milestones"]}
     depended_on: set[str] = set()
     for m in plan["milestones"]:
         depended_on.update(m["prerequisites"])
@@ -1281,33 +1316,17 @@ def _evaluate_closeout_blockers(
         if mrec.get("status") != "met":
             blockers.append(f"milestone {mid}: status is {mrec.get('status')!r}, expected 'met'")
             continue
-        tested_sha = mrec["tested_sha"]
-        if not _git_is_ancestor(main_repo_root, tested_sha, head_sha):
-            blockers.append(f"milestone {mid}: tested_sha {tested_sha[:12]} is not an ancestor of HEAD")
-            continue
-
-        equiv = _is_code_tree_equivalent(main_repo_root, plan_rel, plan, tested_sha, head_sha)
-        if mid in terminal_milestones and not equiv:
-            blockers.append(
-                f"terminal milestone {mid}: tested_sha {tested_sha[:12]} is not code-tree-equivalent to HEAD"
-            )
-            continue
-
-        if not equiv:
-            changed = _git_diff_names(main_repo_root, tested_sha, head_sha)
-            plan_json_path = f"{plan_rel}/plan.json"
-            member_scopes = [
-                pat
-                for t in plan["tasks"]
-                if t["milestone"] == mid
-                for pat in t["write_scope"]
-            ]
-            for path in changed:
-                if path == plan_json_path or any(glob_match(pat, path) for pat in member_scopes):
-                    blockers.append(
-                        f"milestone {mid}: {path} changed after tested_sha {tested_sha[:12]}"
-                    )
-                    break
+        ok, reason = _milestone_receipt_still_valid_on_head(
+            main_repo_root,
+            head_sha,
+            plan_rel,
+            plan,
+            m,
+            mrec["tested_sha"],
+            is_terminal=(mid in terminal_milestones),
+        )
+        if not ok and reason:
+            blockers.append(reason)
     return blockers
 
 
@@ -1326,9 +1345,6 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     slug = plan["slug"]
     fork_point = _git_config_get(main_repo_root, f"branch.{branch}.execplanForkPoint") if branch else None
     needs_integration_branch = branch in ("main", "master")
-
-    tasks_by_id = {t["id"]: t for t in plan["tasks"]}
-    miles_by_id = {m["id"]: m for m in plan["milestones"]}
 
     # Unblock counts (direct dependents)
     unblock_count = {t["id"]: 0 for t in plan["tasks"]}
@@ -1372,6 +1388,11 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             merge_ready_ids.add(tid)
 
     # Milestone states
+    depended_on: set[str] = set()
+    for m in plan["milestones"]:
+        depended_on.update(m["prerequisites"])
+    terminal_milestones = {m["id"] for m in plan["milestones"] if m["id"] not in depended_on}
+
     met_milestones: set[str] = set()
     milestone_ready: list[str] = []
     milestones_pending_external: list[dict[str, Any]] = []
@@ -1381,7 +1402,16 @@ def cmd_frontier(args: argparse.Namespace) -> int:
         mid = m["id"]
         mrec, _ = _load_milestone_receipt(main_repo_root, head_sha, plan_rel, plan, m)
         if mrec is not None and mrec.get("status") == "met":
-            if _is_code_tree_equivalent(main_repo_root, plan_rel, plan, mrec["tested_sha"], head_sha):
+            still_ok, _ = _milestone_receipt_still_valid_on_head(
+                main_repo_root,
+                head_sha,
+                plan_rel,
+                plan,
+                m,
+                mrec["tested_sha"],
+                is_terminal=(mid in terminal_milestones),
+            )
+            if still_ok:
                 met_milestones.add(mid)
                 continue
         if active_milestone is None:
@@ -1539,12 +1569,27 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         wt_path.parent.mkdir(parents=True, exist_ok=True)
         branch_exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{wbranch}"], cwd=main_repo_root).returncode == 0
         if branch_exists:
-            _git(["worktree", "add", str(wt_path), wbranch], cwd=main_repo_root, check=True)
-            ahead_proc = _git(["rev-list", "--count", f"{integration_head}..HEAD"], cwd=wt_path)
+            ahead_proc = _git(["rev-list", "--count", f"{integration_head}..refs/heads/{wbranch}"], cwd=main_repo_root)
             ahead = int(ahead_proc.stdout.decode().strip()) if ahead_proc.returncode == 0 else 0
+            branch_sha = _git(["rev-parse", f"refs/heads/{wbranch}"], cwd=main_repo_root, check=True).stdout.decode().strip()
+            if ahead > 0 and not args.reset:
+                return _emit(
+                    {
+                        "status": "worktree_exists_diverged",
+                        "task_id": task_id,
+                        "path": str(wt_path),
+                        "branch": wbranch,
+                        "base_sha": branch_sha,
+                        "integration_head": integration_head,
+                        "ahead_count": ahead,
+                        "dirty": False,
+                    },
+                    1,
+                )
+            _git(["worktree", "add", str(wt_path), wbranch], cwd=main_repo_root, check=True)
             if ahead == 0:
                 _git(["merge", "--ff-only", integration_head], cwd=wt_path, check=True)
-            elif args.reset:
+            else:
                 _git(["reset", "--hard", integration_head], cwd=wt_path, check=True)
                 _git(["clean", "-fd"], cwd=wt_path, check=True)
         else:
@@ -2279,13 +2324,13 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
 
         m_rel = _milestone_receipt_rel(plan_rel, mid)
         m_abs = main_repo_root / m_rel
+        if args.mode == "full" and _git_head_sha(main_repo_root) != head_sha:
+            return _emit({"status": "head_moved", "milestone_id": mid}, 1)
         _atomic_write_json(m_abs, receipt)
 
         committed = False
         receipt_commit: str | None = None
         if args.mode == "full":
-            if _git_head_sha(main_repo_root) != head_sha:
-                return _emit({"status": "head_moved", "milestone_id": mid}, 1)
             _git(["add", "--", m_rel], cwd=main_repo_root, check=True)
             diff_cached = _git(["diff", "--cached", "--quiet", "--", m_rel], cwd=main_repo_root)
             if diff_cached.returncode != 0:
@@ -2385,6 +2430,18 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="implement.py",
         description="Stateless-over-Git ExecPlan v1 implementation CLI.",
+        epilog=(
+            "Output formats:\n"
+            "  Single JSON object on stdout for exits 0 and 1. Diagnostics for exit 2\n"
+            "  are written to stderr with empty stdout.\n\n"
+            "Exit statuses:\n"
+            "  0    Command succeeded (including open milestone with pending external checks)\n"
+            "  1    Domain, gate, validation, scope, conflict, or check failure\n"
+            "  2    CLI usage error, malformed/duplicate-key JSON, unknown schema_version, Git or --mode error\n"
+            "  130  Interrupted by SIGINT\n"
+            "  143  Terminated by SIGTERM"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
         parents=[shared],
         allow_abbrev=False,
     )
