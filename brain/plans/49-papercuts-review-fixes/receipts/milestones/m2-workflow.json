@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "m2-workflow",
-  "tested_sha": "f42051c2cc38c090010764079174643e580b8f00",
+  "tested_sha": "b80342fa90fb4adfe6c5075b038d03147e95d4f7",
   "task_receipts": {
     "t4-guidance": "7c59b4632f343405fbb7c0cf5072cc1f33639c02"
   },
@@ -27,5 +27,5 @@
   "status": "met",
   "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-03T23:47:51Z"
+  "recorded_at": "2026-12-03T23:48:35Z"
 }
