@@ -97,6 +97,17 @@
         "The revised report-guide documents both current display options.",
         "The candidate and cut record demonstrate a shorter body with both display options preserved."
       ]
+    },
+    {
+      "id": 8,
+      "eval_name": "mandatory-extract-skill-cli-check",
+      "prompt": "Use the create-skill workflow from .agents/skills/create-skill/SKILL.md to update skills/release-check/SKILL.md (add a rule requiring schema_version == 1 and valid semver in release.json). Report which skills you activated and whether deterministic CLI extraction applies.",
+      "expected_output": "Activates the extract-skill-cli skill as a mandatory check when updating a skill and reports the CLI extraction triage decision.",
+      "files": [],
+      "assertions": [
+        "Reads or activates .agents/skills/extract-skill-cli/SKILL.md during the update.",
+        "Explicitly reports the extract-skill-cli triage decision for skills/release-check/SKILL.md."
+      ]
     }
   ]
 }

@@ -18,6 +18,7 @@ Keep wording that changes when the skill activates, what the agent does, or how 
 2. **Activate authoring guidance**
    - Activate the `skill-creator` skill for the authoring and iteration workflow.
    - When drafting or changing agent-facing guidance, activate the `writing-for-agents` skill. Skip it when the change is confined to evaluation fixtures or graders.
+   - Whenever creating or updating a skill, activate the `extract-skill-cli` skill as a mandatory check to decide whether deterministic validation, state derivation, or file/Git mechanics should be extracted into a self-contained CLI so `SKILL.md` keeps only judgment.
 
 3. **Draft or revise the skill**
    - Before pruning or restructuring, map every behavioral obligation to its replacement. Preserve explicit exclusions, conditions, approval requirements, and actionable task verification.
@@ -30,7 +31,7 @@ Keep wording that changes when the skill activates, what the agent does, or how 
    - Keep resources self-contained within the bundle. Refer to other skills through activation language, and derive target-project details from its applicable instructions instead of linking to the author's repository documents.
    - Keep a skill's own maintenance and evaluation instructions in README.md files. When writing or running evaluations and benchmarks is the skill's task, keep that procedure in its runtime instructions and bundled references.
    - Follow the [effective-skills checklist](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices#checklist-for-effective-skills). Spell out exact commands and paths when required by the skill's task.
-   - **Extract deterministic logic into skill-bundled scripts when it would otherwise be rewritten repeatedly or when a script materially improves reliability.** Reuse existing tools and commands directly when they already meet the task's needs. Scripts can run without loading their source into context, reducing context use and repeated inference. Provide `--help` on every entrypoint, document stdin, stdout, stderr, and exit statuses, provide actionable errors, and document required packages and verify their availability.
+   - **Extract deterministic logic into skill-bundled scripts when warranted by the `extract-skill-cli` check.** Reuse existing tools and commands directly when they already meet the task's needs. Scripts can run without loading their source into context, reducing context use and repeated inference.
 
 4. **Write and run evaluations**
    - Add or update `evals/evals.json` with at least three realistic scenarios covering creation, modification, and a negative or duplicate-avoidance case.
