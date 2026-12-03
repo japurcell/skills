@@ -17,7 +17,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "backlog.py"
 
 class BacklogTests(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(dir=SCRIPT.parents[4])
         self.addCleanup(self.temp.cleanup)
         self.home = Path(self.temp.name) / "home"
         self.home.mkdir()
@@ -287,6 +287,332 @@ class BacklogTests(unittest.TestCase):
                         proc.kill()
                         proc.communicate()
                     ready.unlink(missing_ok=True)
+
+    def test_killed_writer_recovers_fixed_stage_before_and_after_replace(self):
+        if os.name != "posix":
+            self.skipTest("POSIX signals required")
+        first = self.candidate("dev/one")
+        second = self.home / "other.md"
+        second.write_text("other")
+        self.result(self.run_cli("resolve", "--mode", "write", "--set", str(first)), 0)
+        legacy = self.settings.parent / ".settings-legacy"
+        legacy.write_text("unknown")
+        hook = self.home / "sitecustomize.py"
+        hook.write_text(
+            "import os, time\n"
+            "real_fsync, real_replace = os.fsync, os.replace\n"
+            "def pause():\n"
+            "    open(os.environ['TEST_READY'], 'w').close()\n"
+            "    while True: time.sleep(1)\n"
+            "def fsync(fd):\n"
+            "    if os.environ['TEST_POINT'] == 'before': pause()\n"
+            "    return real_fsync(fd)\n"
+            "def replace(*args, **kwargs):\n"
+            "    result = real_replace(*args, **kwargs)\n"
+            "    if os.environ['TEST_POINT'] == 'after': pause()\n"
+            "    return result\n"
+            "os.fsync, os.replace = fsync, replace\n"
+        )
+        for point in ("before", "after"):
+            with self.subTest(point=point):
+                self.result(self.run_cli("resolve", "--mode", "write", "--set", str(first)), 0)
+                ready = self.home / "ready"
+                env = {**self.env, "PYTHONPATH": str(self.home),
+                       "TEST_READY": str(ready), "TEST_POINT": point}
+                proc = subprocess.Popen(
+                    [sys.executable, str(SCRIPT), "resolve", "--mode", "write", "--set", str(second)],
+                    env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                try:
+                    deadline = time.monotonic() + 10
+                    while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    self.assertTrue(ready.exists(), "writer did not reach barrier")
+                    proc.kill()
+                    proc.communicate(timeout=10)
+                    pending = self.settings.parent / "settings.pending"
+                    if point == "before":
+                        self.assertTrue(pending.exists())
+                    self.assertEqual(json.loads(self.settings.read_text())["backlog"],
+                                     str(first if point == "before" else second))
+                    result = self.result(self.run_cli("resolve", "--mode", "write", "--set", str(first)), 0)
+                    self.assertEqual(result["path"], str(first))
+                    self.assertFalse(pending.exists())
+                    self.assertEqual(legacy.read_text(), "unknown")
+                    self.assertIn(legacy.name, " ".join(result["warnings"]))
+                    self.assertTrue((self.settings.parent / "settings.lock").is_file())
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.communicate()
+                    ready.unlink(missing_ok=True)
+
+    def test_discovery_does_not_overwrite_concurrent_explicit_choice(self):
+        target = self.candidate("dev/one")
+        explicit = self.home / "explicit.md"
+        explicit.write_text("explicit")
+        hook = self.home / "sitecustomize.py"
+        ready, release = self.home / "ready", self.home / "release"
+        hook.write_text(
+            "import os, time\n"
+            "real_open = os.open\n"
+            "def delayed(path, flags, *args, **kwargs):\n"
+            "    fd = real_open(path, flags, *args, **kwargs)\n"
+            "    if str(path) == os.environ['TEST_TARGET']:\n"
+            "        open(os.environ['TEST_READY'], 'w').close()\n"
+            "        while not os.path.exists(os.environ['TEST_RELEASE']): time.sleep(.01)\n"
+            "    return fd\n"
+            "os.open = delayed\n"
+        )
+        env = {**self.env, "PYTHONPATH": str(self.home), "TEST_TARGET": str(target),
+               "TEST_READY": str(ready), "TEST_RELEASE": str(release)}
+        proc = subprocess.Popen([sys.executable, str(SCRIPT), "resolve", "--mode", "write"],
+                                env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(ready.exists())
+            self.result(self.run_cli("resolve", "--mode", "write", "--set", str(explicit)), 0)
+            release.touch()
+            stdout, stderr = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 0, stderr)
+            self.assertEqual(json.loads(stdout)["path"], str(explicit))
+            self.assertEqual(json.loads(stdout)["source"], "saved")
+            self.assertEqual(json.loads(self.settings.read_text())["backlog"], str(explicit))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_explicit_choice_is_rechecked_after_concurrent_write(self):
+        first = self.candidate("dev/one")
+        second = self.home / "other.md"
+        second.write_text("other")
+        self.result(self.run_cli("resolve", "--mode", "write", "--set", str(first)), 0)
+        hook = self.home / "sitecustomize.py"
+        ready, release = self.home / "ready", self.home / "release"
+        hook.write_text(
+            "import os, time\n"
+            "real_open = os.open\n"
+            "def delayed(path, flags, *args, **kwargs):\n"
+            "    fd = real_open(path, flags, *args, **kwargs)\n"
+            "    if str(path) == os.environ['TEST_TARGET']:\n"
+            "        open(os.environ['TEST_READY'], 'w').close()\n"
+            "        while not os.path.exists(os.environ['TEST_RELEASE']): time.sleep(.01)\n"
+            "    return fd\n"
+            "os.open = delayed\n"
+        )
+        env = {**self.env, "PYTHONPATH": str(self.home), "TEST_TARGET": str(first),
+               "TEST_READY": str(ready), "TEST_RELEASE": str(release)}
+        proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "resolve", "--mode", "write", "--set", str(first)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(ready.exists())
+            self.result(self.run_cli("resolve", "--mode", "write", "--set", str(second)), 0)
+            release.touch()
+            stdout, stderr = proc.communicate(timeout=10)
+            self.assertEqual(proc.returncode, 0, stderr)
+            self.assertEqual(json.loads(stdout)["path"], str(first))
+            self.assertEqual(json.loads(self.settings.read_text())["backlog"], str(first))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_unsafe_companions_are_refused_without_modifying_them(self):
+        target = self.candidate("dev/one")
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        victim = self.home / "victim"
+        victim.write_text("untouched")
+        for name in ("settings.lock", "settings.pending"):
+            for kind in ("symlink", "hardlink", "permissions", "fifo"):
+                with self.subTest(name=name, kind=kind):
+                    if kind == "fifo" and not hasattr(os, "mkfifo"):
+                        continue
+                    companion = self.settings.parent / name
+                    if kind == "symlink":
+                        companion.symlink_to(victim)
+                    elif kind == "hardlink":
+                        os.link(victim, companion)
+                    elif kind == "fifo":
+                        os.mkfifo(companion)
+                    else:
+                        companion.write_text("unsafe")
+                        companion.chmod(0o666)
+                    try:
+                        proc = self.run_cli("resolve", "--mode", "write", "--set", str(target))
+                        self.assertNotEqual(proc.returncode, 0)
+                        self.assertEqual(victim.read_text(), "untouched")
+                        self.assertTrue(companion.is_symlink() or companion.exists())
+                    finally:
+                        companion.unlink(missing_ok=True)
+
+    def test_hardlinked_settings_and_unsafe_directory_are_refused(self):
+        if os.name != "posix":
+            self.skipTest("POSIX links and permissions required")
+        target = self.candidate("dev/one")
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        victim = self.home / "victim.json"
+        victim.write_text(json.dumps({"backlog": str(target)}))
+        os.link(victim, self.settings)
+        proc = self.run_cli("resolve", "--mode", "write", "--set", str(target))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("multiple links", proc.stderr)
+        self.assertEqual(victim.read_text(), json.dumps({"backlog": str(target)}))
+        self.settings.unlink()
+        self.settings.parent.chmod(0o777)
+        proc = self.run_cli("resolve", "--mode", "write", "--set", str(target))
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("writable", proc.stderr)
+        self.assertFalse(self.settings.exists())
+
+    def test_read_only_reports_legacy_file_without_changing_anything(self):
+        target = self.candidate("dev/one")
+        self.save_raw(json.dumps({"backlog": str(target)}))
+        legacy = self.settings.parent / ".settings-unknown"
+        legacy.write_text("opaque")
+        before = {p.name: (p.stat().st_mode, p.read_bytes()) for p in self.settings.parent.iterdir()}
+        result = self.result(self.run_cli("resolve"), 0)
+        self.assertIn(legacy.name, " ".join(result["warnings"]))
+        after = {p.name: (p.stat().st_mode, p.read_bytes()) for p in self.settings.parent.iterdir()}
+        self.assertEqual(after, before)
+
+    def test_wrong_owner_companion_is_refused(self):
+        if os.name != "posix":
+            self.skipTest("POSIX ownership required")
+        target = self.candidate("dev/one")
+        self.settings.parent.mkdir(parents=True, mode=0o700)
+        hook = self.home / "sitecustomize.py"
+        hook.write_text(
+            "import os\n"
+            "from pathlib import Path\n"
+            "real_fstat, real_lstat = os.fstat, Path.lstat\n"
+            "def wrong(info):\n"
+            "    values = list(info)\n"
+            "    values[4] = os.getuid() + 1\n"
+            "    return os.stat_result(values)\n"
+            "def fstat(fd):\n"
+            "    info = real_fstat(fd)\n"
+            "    target = os.stat(os.environ['TEST_COMPANION'])\n"
+            "    return wrong(info) if (info.st_dev, info.st_ino) == (target.st_dev, target.st_ino) else info\n"
+            "def lstat(path, *args, **kwargs):\n"
+            "    info = real_lstat(path, *args, **kwargs)\n"
+            "    return wrong(info) if str(path) == os.environ['TEST_COMPANION'] else info\n"
+            "os.fstat, Path.lstat = fstat, lstat\n"
+        )
+        for name in ("settings.lock", "settings.pending"):
+            companion = self.settings.parent / name
+            companion.write_text("untouched")
+            companion.chmod(0o600)
+            env = {**self.env, "PYTHONPATH": str(self.home), "TEST_COMPANION": str(companion)}
+            proc = self.run_cli("resolve", "--mode", "write", "--set", str(target), env=env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("owned", proc.stdout + proc.stderr)
+            self.assertEqual(companion.read_text(), "untouched")
+            companion.unlink()
+
+    def test_live_writer_keeps_pending_and_second_writer_times_out(self):
+        if os.name != "posix":
+            self.skipTest("POSIX locking required")
+        target = self.candidate("dev/one")
+        other = self.home / "other.md"
+        other.write_text("other")
+        hook = self.home / "sitecustomize.py"
+        ready = self.home / "ready"
+        hook.write_text(
+            "import os, time\n"
+            "def pause(fd):\n"
+            "    open(os.environ['TEST_READY'], 'w').close()\n"
+            "    while True: time.sleep(1)\n"
+            "os.fsync = pause\n"
+        )
+        env = {**self.env, "PYTHONPATH": str(self.home), "TEST_READY": str(ready)}
+        proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "resolve", "--mode", "write", "--set", str(target)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(ready.exists())
+            pending = self.settings.parent / "settings.pending"
+            self.assertTrue(pending.exists())
+            start = time.monotonic()
+            result = self.result(self.run_cli("resolve", "--mode", "write", "--set", str(other)), 1)
+            self.assertEqual(result["status"], "unavailable")
+            self.assertIn("lock", result["message"].lower())
+            self.assertLess(time.monotonic() - start, 7)
+            self.assertTrue(pending.exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_recovery_after_mode_applied_to_pending(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions required")
+        first = self.candidate("dev/one")
+        second = self.home / "other.md"
+        second.write_text("other")
+        self.result(self.run_cli("resolve", "--mode", "write", "--set", str(first)), 0)
+        self.settings.chmod(0o644)
+        hook = self.home / "sitecustomize.py"
+        ready = self.home / "ready"
+        hook.write_text(
+            "import os, time\n"
+            "real = os.fchmod\n"
+            "def pause(fd, mode):\n"
+            "    real(fd, mode)\n"
+            "    open(os.environ['TEST_READY'], 'w').close()\n"
+            "    while True: time.sleep(1)\n"
+            "os.fchmod = pause\n"
+        )
+        env = {**self.env, "PYTHONPATH": str(self.home), "TEST_READY": str(ready)}
+        proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "resolve", "--mode", "write", "--set", str(second)],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists() and proc.poll() is None and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertTrue(ready.exists())
+            proc.kill()
+            proc.communicate(timeout=10)
+            result = self.result(self.run_cli("resolve", "--mode", "write", "--set", str(second)), 0)
+            self.assertEqual(result["path"], str(second))
+            self.assertEqual(self.settings.stat().st_mode & 0o777, 0o644)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+
+    def test_directory_fsync_error_reports_uncertain_result(self):
+        if os.name != "posix":
+            self.skipTest("directory fsync required")
+        target = self.candidate("dev/one")
+        hook = self.home / "sitecustomize.py"
+        hook.write_text(
+            "import os, stat\n"
+            "real = os.fsync\n"
+            "def fsync(fd):\n"
+            "    if stat.S_ISDIR(os.fstat(fd).st_mode): raise OSError('injected directory fsync failure')\n"
+            "    return real(fd)\n"
+            "os.fsync = fsync\n"
+        )
+        env = {**self.env, "PYTHONPATH": str(self.home)}
+        result = self.result(self.run_cli("resolve", "--mode", "write", "--set", str(target), env=env), 1)
+        self.assertIn("may have succeeded", result["message"])
+        self.assertEqual(json.loads(self.settings.read_text())["backlog"], str(target))
+        result = self.result(self.run_cli("resolve", "--mode", "write", "--set", str(target)), 0)
+        self.assertEqual(result["path"], str(target))
 
 
 if __name__ == "__main__":
