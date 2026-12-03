@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import fnmatch
 import json
+import ntpath
 import os
 from pathlib import Path
 import re
@@ -624,8 +625,13 @@ def _validate_replacement(
 
     if cand_tid is not None:
         ctask = tasks_by_id[cand_tid]
-        c_scopes = [p for p in ctask.get("write_scope", []) if _is_valid_glob_pattern(p)]
-        c_outputs = set(ctask.get("outputs", [])) if isinstance(ctask.get("outputs"), list) else set()
+        scopes = ctask.get("write_scope")
+        outputs = ctask.get("outputs")
+        c_scopes = [p for p in scopes if _is_valid_glob_pattern(p)] if isinstance(scopes, list) else []
+        c_outputs = (
+            {path for path in outputs if _is_normalized_posix_path(path)}
+            if isinstance(outputs, list) else set()
+        )
         for cpath in cand_paths:
             if not any(glob_match(pat, cpath) for pat in c_scopes):
                 errors.append(
@@ -752,11 +758,10 @@ def _git_dir(worktree_root: Path) -> Path:
 
 
 @contextmanager
-def _integration_lock(repo_root: Path, slug: str) -> Iterator[None]:
-    lock_path = _git_common_dir(repo_root) / f"execplan-{slug}.lock"
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(lock_path, "a+b")
-    try:
+def _integration_lock(repo_root: Path) -> Iterator[None]:
+    # Every plan integrates through the same main checkout and index.
+    lock_path = _git_common_dir(repo_root) / "execplan-integration.lock"
+    with lock_path.open("a+b") as fh:
         if os.name == "nt":
             import msvcrt  # type: ignore
 
@@ -767,19 +772,6 @@ def _integration_lock(repo_root: Path, slug: str) -> Iterator[None]:
 
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
         yield
-    finally:
-        try:
-            if os.name == "nt":
-                import msvcrt  # type: ignore
-
-                fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-        finally:
-            fh.close()
 
 
 def _normalize_plan_arg(raw_plan: str) -> str:
@@ -827,9 +819,10 @@ def _git_ahead_count(cwd: Path, base: str, tip: str) -> int:
 
 
 def _git_is_clean(cwd: Path, *, include_untracked: bool = True) -> bool:
-    args = ["status", "--porcelain", "-z", _INCLUDE_SUBMODULE_CHANGES]
-    if not include_untracked:
-        args.append("-uno")
+    args = [
+        "--no-optional-locks", "status", "--porcelain", "-z", _INCLUDE_SUBMODULE_CHANGES,
+        "--untracked-files=all" if include_untracked else "--untracked-files=no",
+    ]
     proc = _git(args, cwd=cwd, check=True)
     return len(proc.stdout) == 0
 
@@ -839,7 +832,7 @@ def _git_has_merge_head(cwd: Path) -> bool:
 
 
 def _decode_git_paths(output: bytes) -> list[str]:
-    return [path.decode("utf-8", errors="replace") for path in output.split(b"\0") if path]
+    return [os.fsdecode(path) for path in output.split(b"\0") if path]
 
 
 def _git_diff_names(cwd: Path, rev_a: str, rev_b: str) -> list[str]:
@@ -850,16 +843,6 @@ def _git_diff_names(cwd: Path, rev_a: str, rev_b: str) -> list[str]:
 def _git_path_exists_at_rev(cwd: Path, rev: str, rel_path: str) -> bool:
     proc = _git(["cat-file", "-e", f"{rev}:{rel_path}"], cwd=cwd)
     return proc.returncode == 0
-
-
-def _git_tree_mode(cwd: Path, rev: str, rel_path: str) -> str | None:
-    proc = _git(["ls-tree", "-z", rev, "--", rel_path], cwd=cwd)
-    if proc.returncode != 0 or not proc.stdout:
-        return None
-    entry = proc.stdout.split(b"\0")[0].decode("utf-8", errors="replace")
-    if not entry:
-        return None
-    return entry.split("\t", 1)[0].split(" ")[0]
 
 
 def _git_config_get(cwd: Path, key: str) -> str | None:
@@ -1616,10 +1599,12 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     task_id = args.task_id
-    with _integration_lock(main_repo_root, slug):
+    with _integration_lock(main_repo_root):
         branch = _git_current_branch(main_repo_root)
         if branch is None:
             return _emit({"status": "detached_head", "message": "cannot create worktree from detached HEAD"}, 1)
+        if _git_has_merge_head(main_repo_root):
+            return _emit({"status": "pending_merge", "task_id": task_id}, 1)
 
         locked_head = _git_head_sha(main_repo_root)
         if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
@@ -1831,7 +1816,7 @@ def cmd_worktree_cleanup(args: argparse.Namespace) -> int:
         return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
 
     slug = plan["slug"]
-    with _integration_lock(main_repo_root, slug):
+    with _integration_lock(main_repo_root):
         if _plan_changed(main_repo_root, plan_rel, head_sha, _git_head_sha(main_repo_root)):
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         ok, payload = _cleanup_slug_worktrees(main_repo_root, slug, force=bool(args.force))
@@ -1923,7 +1908,10 @@ def cmd_handback(args: argparse.Namespace) -> int:
 
         # Idempotency Case B: crash recovery - ONLY receipt file is dirty/untracked and matches HEAD
         if not _git_is_clean(wt_root):
-            st_proc = _git(["status", "--porcelain", "-z", "-uall", _INCLUDE_SUBMODULE_CHANGES], cwd=wt_root, check=True)
+            st_proc = _git(
+                ["--no-optional-locks", "status", "--porcelain", "-z", "-uall", _INCLUDE_SUBMODULE_CHANGES],
+                cwd=wt_root, check=True,
+            )
             dirty_paths: list[str] = []
             for entry in st_proc.stdout.split(b"\0"):
                 if not entry:
@@ -2016,33 +2004,100 @@ def cmd_handback(args: argparse.Namespace) -> int:
     return _emit(result, 0)
 
 
-def _check_symlinks_in_diff(
-    main_repo_root: Path,
-    base_sha: str,
-    tip_sha: str,
+def _git_tree_entries(repo_root: Path, tree: str) -> dict[str, tuple[bytes, str]]:
+    proc = _git(["ls-tree", "-r", "-t", "-z", tree], cwd=repo_root, check=True)
+    entries = {}
+    for record in proc.stdout.split(b"\0"):
+        if record:
+            metadata, path = record.split(b"\t", 1)
+            mode, _, oid = metadata.split()
+            entries[os.fsdecode(path)] = (mode, oid.decode("ascii"))
+    return entries
+
+
+def _resolve_tree_symlink(
+    repo_root: Path,
+    entries: dict[str, tuple[bytes, str]],
+    link: str,
+    targets: dict[str, str],
+) -> tuple[str | None, str | None]:
+    # Resolve one component at a time. A symlink must be expanded before a
+    # subsequent ".." can remove a directory from the resolved path.
+    resolved: list[str] = []
+    pending = deque(link.split("/"))
+    followed = 0
+    while pending:
+        component = pending.popleft()
+        if component in ("", "."):
+            continue
+        if component == "..":
+            if not resolved:
+                return None, "escapes repository root"
+            resolved.pop()
+            continue
+
+        path = "/".join([*resolved, component])
+        mode, oid = entries.get(path, (b"", ""))
+        if mode == b"120000":
+            followed += 1
+            if followed > 40:
+                return None, "exceeds the symlink traversal limit"
+            if oid not in targets:
+                blob = _git(["cat-file", "blob", oid], cwd=repo_root, check=True).stdout
+                targets[oid] = os.fsdecode(blob)
+            target = targets[oid]
+            if not target or "\0" in target:
+                return None, f"has an invalid target {target!r} at {path!r}"
+            if os.name == "nt":
+                if ntpath.splitdrive(target)[0]:
+                    return None, f"escapes repository root via {target!r} at {path!r}"
+                target = target.replace("\\", "/")
+            if target.startswith("/"):
+                return None, f"escapes repository root via {target!r} at {path!r}"
+            pending.extendleft(reversed(target.split("/")))
+            continue
+        if mode and mode != b"040000" and pending:
+            return None, f"traverses non-directory {path!r}"
+        resolved.append(component)
+    return "/".join(resolved) or ".", None
+
+
+def _check_tree_symlinks(
+    repo_root: Path,
+    before: dict[str, tuple[bytes, str]],
+    after: dict[str, tuple[bytes, str]],
     write_scope: list[str],
+    targets: dict[str, str],
+    *,
+    validate_always: set[str],
 ) -> list[str]:
     violations: list[str] = []
-    changed = _git_diff_names(main_repo_root, base_sha, tip_sha)
-    for rel in changed:
-        mode = _git_tree_mode(main_repo_root, tip_sha, rel)
-        if mode != "120000":
+    for link, entry in after.items():
+        if entry[0] != b"120000":
             continue
-        target_raw = _git_show_text(main_repo_root, tip_sha, rel)
-        if target_raw is None:
-            violations.append(f"unreadable symlink {rel}")
+        resolution = _resolve_tree_symlink(repo_root, after, link, targets)
+        if (
+            link not in validate_always
+            and entry == before.get(link)
+            and resolution == _resolve_tree_symlink(repo_root, before, link, targets)
+        ):
             continue
-        target = target_raw.strip()
-        if target.startswith("/"):
-            violations.append(f"symlink {rel} -> {target} escapes repository root")
-            continue
-        joined = os.path.normpath(os.path.join(str(Path(rel).parent), target)).replace("\\", "/")
-        if joined == ".." or joined.startswith("../"):
-            violations.append(f"symlink {rel} -> {target} escapes repository root")
-            continue
-        if not any(glob_match(pat, joined) for pat in write_scope):
-            violations.append(f"symlink {rel} -> {joined} escapes task write_scope")
+        target, error = resolution
+        if error is not None:
+            violations.append(f"symlink {link!r} {error}")
+        elif not any(glob_match(pat, target) for pat in write_scope):
+            violations.append(f"symlink {link!r} resolves to {target!r} outside task write_scope")
     return violations
+
+
+def _owns_integration_merge(repo_root: Path, branch: str, head: str, tip: str) -> bool:
+    merge_head = _git_dir(repo_root) / "MERGE_HEAD"
+    try:
+        if merge_head.read_bytes() != f"{tip}\n".encode("ascii"):
+            return False
+    except FileNotFoundError:
+        return False
+    return _git_current_branch(repo_root) == branch and _git_head_sha(repo_root) == head
 
 
 def cmd_merge(args: argparse.Namespace) -> int:
@@ -2059,7 +2114,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
         return _emit({"status": "unknown_task", "task_id": task_id}, 1)
     task = tasks_by_id[task_id]
 
-    with _integration_lock(main_repo_root, slug):
+    with _integration_lock(main_repo_root):
         cur_branch = _git_current_branch(main_repo_root)
         if cur_branch is None:
             return _emit({"status": "detached_head", "task_id": task_id}, 1)
@@ -2153,90 +2208,120 @@ def cmd_merge(args: argparse.Namespace) -> int:
         if readiness_blockers:
             return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
 
-        symlink_violations = _check_symlinks_in_diff(main_repo_root, base_sha, tip_sha, task["write_scope"])
-        if symlink_violations:
-            return _emit(
-                {
-                    "status": "symlink_violation",
-                    "task_id": task_id,
-                    "violations": symlink_violations,
-                },
-                1,
-            )
-
-        merge_proc = _git(
-            ["-c", "merge.ff=false", "merge", "--no-ff", "--no-commit", tip_sha],
-            cwd=main_repo_root,
+        base_entries = _git_tree_entries(main_repo_root, base_sha)
+        tip_entries = _git_tree_entries(main_repo_root, tip_sha)
+        worker_links = {
+            path for path, entry in tip_entries.items()
+            if entry[0] == b"120000" and entry != base_entries.get(path)
+        }
+        symlink_targets: dict[str, str] = {}
+        symlink_violations = _check_tree_symlinks(
+            main_repo_root, base_entries, tip_entries, task["write_scope"], symlink_targets,
+            validate_always=worker_links,
         )
-        if merge_proc.returncode != 0:
-            uproc = _git(["diff", "--name-only", "--diff-filter=U", "-z"], cwd=main_repo_root)
-            conflicts = _decode_git_paths(uproc.stdout)
-            _git(["merge", "--abort"], cwd=main_repo_root)
-            return _emit(
-                {
-                    "status": "conflict",
-                    "task_id": task_id,
-                    "conflicting_files": conflicts,
-                    "integration_head": head_sha,
-                    "worker_tip": tip_sha,
-                },
-                1,
-            )
+        if symlink_violations:
+            return _emit({"status": "symlink_violation", "task_id": task_id, "violations": symlink_violations}, 1)
 
-        # Staged integration-delta check
-        staged_proc = _git(["diff", "--cached", *_CHANGED_PATH_OPTIONS, "HEAD"], cwd=main_repo_root, check=True)
-        staged_paths = _decode_git_paths(staged_proc.stdout)
-        reserved_files, reserved_dirs = _reserved_plan_paths(plan_rel)
-        unauthorized = [
-            p
-            for p in staged_paths
-            if p != receipt_rel and (
-                p in reserved_files
-                or any(p == d or p.startswith(d + "/") for d in reserved_dirs)
-                or not any(glob_match(pat, p) for pat in task["write_scope"])
+        keep_staged = False
+        merge_started = False
+        try:
+            merge_proc = _git(
+                ["-c", "merge.ff=false", "merge", "--no-ff", "--no-commit", tip_sha],
+                cwd=main_repo_root,
             )
-        ]
-        staged_receipt_bytes = _git_show_bytes(main_repo_root, f":{receipt_rel}")
-        if unauthorized or staged_receipt_bytes != tip_receipt_bytes:
-            _git(["merge", "--abort"], cwd=main_repo_root)
-            if staged_receipt_bytes != tip_receipt_bytes and receipt_rel not in unauthorized:
-                unauthorized.append(receipt_rel)
-            return _emit(
-                {
-                    "status": "scope_violation_on_merge",
-                    "task_id": task_id,
-                    "unauthorized_paths": unauthorized,
-                },
-                1,
-            )
+            # Git returns 1 for merge conflicts. A fatal refusal to start a
+            # merge must never trigger cleanup of another merge's state.
+            merge_started = merge_proc.returncode in (0, 1)
+            if merge_proc.returncode != 0:
+                uproc = _git(["diff", "--name-only", "--diff-filter=U", "-z"], cwd=main_repo_root, check=True)
+                return _emit(
+                    {
+                        "status": "conflict",
+                        "task_id": task_id,
+                        "conflicting_files": _decode_git_paths(uproc.stdout),
+                        "integration_head": head_sha,
+                        "worker_tip": tip_sha,
+                    },
+                    1,
+                )
+            if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
+                return _emit({"status": "head_moved", "task_id": task_id}, 1)
 
-        if args.mode == "no-commit":
             tree_oid = _git(["write-tree"], cwd=main_repo_root, check=True).stdout.decode().strip()
+            staged_paths = _git_diff_names(main_repo_root, head_sha, tree_oid)
+            reserved_files, reserved_dirs = _reserved_plan_paths(plan_rel)
+            unauthorized = [
+                p
+                for p in staged_paths
+                if p != receipt_rel and (
+                    p in reserved_files
+                    or any(p == d or p.startswith(d + "/") for d in reserved_dirs)
+                    or not any(glob_match(pat, p) for pat in task["write_scope"])
+                )
+            ]
+            staged_receipt_bytes = _git_show_bytes(main_repo_root, f"{tree_oid}:{receipt_rel}")
+            if unauthorized or staged_receipt_bytes != tip_receipt_bytes:
+                if staged_receipt_bytes != tip_receipt_bytes and receipt_rel not in unauthorized:
+                    unauthorized.append(receipt_rel)
+                return _emit(
+                    {
+                        "status": "scope_violation_on_merge",
+                        "task_id": task_id,
+                        "unauthorized_paths": unauthorized,
+                    },
+                    1,
+                )
+
+            integration_entries = _git_tree_entries(main_repo_root, head_sha)
+            staged_entries = _git_tree_entries(main_repo_root, tree_oid)
+            symlink_violations = _check_tree_symlinks(
+                main_repo_root, integration_entries, staged_entries, task["write_scope"], symlink_targets,
+                validate_always=worker_links,
+            )
+            if symlink_violations:
+                return _emit({"status": "symlink_violation", "task_id": task_id, "violations": symlink_violations}, 1)
+
+            # Recheck ownership and the certified index tree before leaving the
+            # merge staged for the caller or committing it.
+            if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
+                return _emit({"status": "head_moved", "task_id": task_id}, 1)
+            current_tree = _git(["write-tree"], cwd=main_repo_root, check=True).stdout.decode().strip()
+            if current_tree != tree_oid:
+                return _emit(
+                    {"status": "scope_violation_on_merge", "task_id": task_id,
+                     "unauthorized_paths": _git_diff_names(main_repo_root, tree_oid, current_tree)},
+                    1,
+                )
+
+            if args.mode == "no-commit":
+                result = _emit(
+                    {
+                        "status": "staged_merge",
+                        "task_id": task_id,
+                        "parents": [head_sha, tip_sha],
+                        "tree_oid": tree_oid,
+                    },
+                    0,
+                )
+                keep_staged = True
+                return result
+
+            _git(["commit", "-m", f"chore(execplan): merge {task_id} into integration"], cwd=main_repo_root, check=True)
+            merge_sha = _git_head_sha(main_repo_root)
             return _emit(
                 {
-                    "status": "staged_merge",
+                    "status": "merged",
                     "task_id": task_id,
-                    "parents": [head_sha, tip_sha],
-                    "tree_oid": tree_oid,
+                    "worker_tip": tip_sha,
+                    "merge_sha": merge_sha,
                 },
                 0,
             )
-
-        if _git_head_sha(main_repo_root) != head_sha:
-            _git(["merge", "--abort"], cwd=main_repo_root)
-            return _emit({"status": "head_moved", "task_id": task_id}, 1)
-
-        _git(["commit", "-m", f"chore(execplan): merge {task_id} into integration"], cwd=main_repo_root, check=True)
-        merge_sha = _git_head_sha(main_repo_root)
-        return _emit(
-            {
-                "status": "merged",
-                "task_id": task_id,
-                "worker_tip": tip_sha,
-                "merge_sha": merge_sha,
-            },
-            0,
-        )
+        finally:
+            if merge_started and not keep_staged and _owns_integration_merge(
+                main_repo_root, cur_branch, head_sha, tip_sha,
+            ):
+                _git(["merge", "--abort"], cwd=main_repo_root, check=True)
 
 
 def cmd_verify_milestone(args: argparse.Namespace) -> int:
@@ -2253,7 +2338,7 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
         return _emit({"status": "unknown_milestone", "milestone_id": mid}, 1)
     milestone = miles_by_id[mid]
 
-    with _integration_lock(main_repo_root, slug):
+    with _integration_lock(main_repo_root):
         cur_branch = _git_current_branch(main_repo_root)
         if cur_branch is None:
             return _emit({"status": "detached_head", "milestone_id": mid}, 1)
@@ -2553,7 +2638,7 @@ def cmd_closeout(args: argparse.Namespace) -> int:
         )
 
     if args.mode == "full" and not args.keep_worktrees:
-        with _integration_lock(main_repo_root, slug):
+        with _integration_lock(main_repo_root):
             return _run_closeout()
     return _run_closeout()
 

@@ -28,7 +28,7 @@ Sibling closeout documents such as `accomplishment-report.md` inside `<plan-dir>
 - **Decision references** (`decision_refs`): each entry must match `^DEC-[0-9]{2,4}$`.
 - **Repo-relative paths** (`write_scope`, `outputs`, `replacement.original`, `replacement.candidate.paths`, `check.cwd`): normalized POSIX paths with no leading `/`, no `..` segments, no `.` segments (except `check.cwd` may be `"."`), no backslashes (`\`), no empty `//` segments, and no trailing `/`.
 - **JSON strictness**: duplicate keys in any JSON object are rejected (exit `2`). Unknown keys at any schema level fail validation (exit `1`).
-- **`brief_file`**: optional/nullable. When non-null, it is **plan-dir-relative**, normalized POSIX, matching `tasks/<subpath>.md` with no `..` segments and no symlink escaping `<plan-dir>/tasks/`.
+- **`brief_file`**: optional/nullable. When non-null, it is **plan-dir-relative**, normalized POSIX, matching `tasks/<subpath>.md` with no `..` segments. In both filesystem and Git revision validation, the complete path must resolve to a regular file within the plan's `tasks/` directory.
 - **`write_scope` matching**: segment-wise case-sensitive glob matching (`fnmatchcase`) where `*` never crosses `/` and `**` matches zero or more whole path segments. Partial-segment `**` patterns (such as `a**b`, `**a`, or `a**`) are invalid.
 - **Reserved control paths**: ordinary task `write_scope` patterns must not match `<plan-dir>/plan.json`, `<plan-dir>/plan.md`, `<plan-dir>/tasks/**`, `<plan-dir>/receipts/**`, or `<plan-dir>/accomplishment-report.md`.
 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import stat
 import subprocess
@@ -174,6 +175,75 @@ class TestImplementCLI(unittest.TestCase):
         )
         payload = json.loads(proc.stdout) if proc.stdout.strip() else None
         return proc.returncode, payload, proc.stderr
+
+    def test_invalid_replacement_candidate_fields_report_plan_errors(self):
+        for field, value, expected in (
+            ("outputs", [{"path": "src/cand.py"}], "invalid output path"),
+            ("write_scope", 1, "write_scope must be a non-empty list"),
+        ):
+            with self.subTest(field=field):
+                plan = make_plan(with_ci=True, with_replacement=True)
+                plan["tasks"][0][field] = value
+                repo = self.make_repo(plan)
+                rc, result, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(result["status"], "invalid_plan")
+                self.assertTrue(any(expected in message for message in result["errors"]))
+
+    def test_merge_detects_untracked_files_when_git_config_hides_them(self):
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"])
+        (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        git(worker, "add", "src/a.py")
+        git(worker, "commit", "-m", "implement task")
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+
+        git(repo, "config", "status.showUntrackedFiles", "no")
+        (repo / "notes.txt").write_text("untracked notes\n", encoding="utf-8")
+        head = git(repo, "rev-parse", "HEAD")
+        rc, result, err = self.run_cli(repo, *args, "merge", "t1")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "dirty_integration")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(repo, "status", "--short", "--untracked-files=all"), "?? notes.txt")
+
+    def test_read_only_frontier_does_not_refresh_git_index(self):
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"])
+        index = worker / git(worker, "rev-parse", "--git-path", "index")
+        before = index.read_bytes()
+        os.utime(worker / "src/a.py", (1, 1))
+
+        rc, result, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(result["active_worktrees"][0]["dirty"])
+        self.assertEqual(index.read_bytes(), before)
+
+    def test_merge_preserves_exact_targets_in_an_in_scope_symlink_chain(self):
+        plan = make_plan()
+        plan["tasks"][0]["write_scope"] += ["src/link", "src/alias", "src/target[ ]"]
+        repo = self.make_repo(plan)
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"])
+        (worker / "src/target ").write_text("target contents\n", encoding="utf-8")
+        (worker / "src/alias").symlink_to("target ")
+        (worker / "src/link").symlink_to("alias")
+        git(worker, "add", "src")
+        git(worker, "commit", "-m", "add in-scope alias")
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+
+        rc, result, err = self.run_cli(repo, *args, "merge", "t1")
+        self.assertEqual(rc, 0, (result, err))
+        self.assertEqual(result["status"], "merged")
+        self.assertEqual((repo / "src/link").read_text(encoding="utf-8"), "target contents\n")
 
     def test_happy_path_end_to_end_from_main(self):
         repo = self.make_repo(make_plan())

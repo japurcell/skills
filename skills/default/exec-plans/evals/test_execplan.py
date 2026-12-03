@@ -259,6 +259,22 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertEqual(res2.returncode, 1)
             self.assertIn("escapes", " ".join(json.loads(res2.stdout)["errors"]))
 
+    def test_brief_symlink_chain_resolves_to_regular_file_on_disk_and_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            plan = make_valid_plan()
+            plan["tasks"][0]["brief_file"] = "tasks/alias-two.md"
+            pdir = self.make_plan_dir(root, plan=plan)
+            (pdir / "tasks/alias-one.md").symlink_to("t1.md")
+            (pdir / "tasks/alias-two.md").symlink_to("alias-one.md")
+            disk = self.run_cli("validate", "brain/plans/demo-plan", "--json", cwd=root)
+            self.assertEqual(disk.returncode, 0, disk.stdout + disk.stderr)
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "add plan with task brief links")
+            rev = self.run_cli("validate", "brain/plans/demo-plan", "--rev", "HEAD", "--json", cwd=root)
+            self.assertEqual(rev.returncode, 0, rev.stdout + rev.stderr)
+
     def test_replacement_slot_isolation_and_approval(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -358,7 +374,19 @@ class TestExecPlanCLI(unittest.TestCase):
                 "milestone_id": "m1",
                 "tested_sha": sha1,
                 "task_receipts": {},
-                "checks": [],
+                "checks": [
+                    {
+                        "id": "m1-unit",
+                        "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "outcome": "pass",
+                        "exit_code": 0,
+                        "timed_out": False,
+                        "summary": "passed",
+                    },
+                    {"id": "m1-ci", "runner": "ci", "outcome": "pass", "summary": "passed"},
+                    {"id": "m1-approve", "runner": "manual", "outcome": "pass", "summary": "approved"},
+                ],
                 "status": "met",
                 "pending_checks": [],
                 "failed_checks": [],
@@ -372,6 +400,7 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertEqual(st1.returncode, 0, st1.stderr)
             d1 = json.loads(st1.stdout)
             self.assertFalse(d1["milestones"][0]["stale"])
+            self.assertEqual(d1["milestones"][0]["status"], "met")
             self.assertIn("receipts/tasks/orphan.json", d1["orphaned_receipts"])
 
             # Mutate code -> milestone becomes stale
@@ -393,6 +422,54 @@ class TestExecPlanCLI(unittest.TestCase):
             data = json.loads(res.stdout)
             self.assertIsNone(data["git_head"])
             self.assertEqual(data["tasks"][0]["status"], "pending")
+
+    def test_status_does_not_report_milestone_met_without_declared_check_receipts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = self.make_plan_dir(root)
+            receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": "a" * 40,
+                "task_receipts": {},
+                "checks": [],
+                "status": "met",
+                "pending_checks": [],
+                "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertNotEqual(data["milestones"][0]["status"], "met")
+            self.assertIn("receipts/milestones/m1.json", data["malformed_receipts"])
+
+            receipt["checks"] = [{"id": "m1-unit", "runner": "local", "outcome": []}]
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            malformed = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(malformed.returncode, 0, malformed.stderr)
+            self.assertIn("receipts/milestones/m1.json", json.loads(malformed.stdout)["malformed_receipts"])
+
+    def test_malformed_replacement_paths_return_validation_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            plan["tasks"][0]["write_scope"] = None
+            plan["tasks"][0]["outputs"] = [["unhashable"]]
+            plan["replacement"] = {
+                "probes": [],
+                "original": ["src/old.py"],
+                "candidate": {"task_id": "t1", "paths": ["src/new.py"]},
+                "comparison": {"task_id": "t1"},
+                "promotion": {"task_id": "t1", "approval_check_id": None},
+            }
+            pdir = self.make_plan_dir(root, plan=plan)
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 1)
+            self.assertNotIn("Traceback", res.stderr)
+            self.assertFalse(json.loads(res.stdout)["valid"])
 
     def test_malformed_null_tasks_returns_structured_error_not_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:

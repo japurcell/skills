@@ -8,11 +8,14 @@ from collections import deque
 import fnmatch
 import json
 import os
+import posixpath
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
 from typing import Any, Iterator
 
 
@@ -732,8 +735,14 @@ def _validate_replacement(
     # Candidate paths covered by candidate task's write_scope and outputs
     if cand_tid is not None:
         ctask = tasks_by_id[cand_tid]
-        c_scopes = [p for p in ctask.get("write_scope", []) if _is_valid_glob_pattern(p)]
-        c_outputs = set(ctask.get("outputs", [])) if isinstance(ctask.get("outputs"), list) else set()
+        raw_scopes = ctask.get("write_scope")
+        c_scopes = (
+            [p for p in raw_scopes if _is_valid_glob_pattern(p)]
+            if isinstance(raw_scopes, list)
+            else []
+        )
+        raw_outputs = ctask.get("outputs")
+        c_outputs = {path for path in raw_outputs if isinstance(path, str)} if isinstance(raw_outputs, list) else set()
         for cpath in cand_paths:
             if not any(glob_match(pat, cpath) for pat in c_scopes):
                 errors.append(
@@ -852,7 +861,18 @@ def _validate_authoring_disk(
 
     if not isinstance(data.get("tasks"), list):
         return
-    tasks_dir_resolved = (plan_dir / "tasks").resolve()
+    tasks_dir = plan_dir / "tasks"
+    try:
+        tasks_dir_info = tasks_dir.lstat()
+        if not stat.S_ISDIR(tasks_dir_info.st_mode):
+            errors.append(f"tasks path is not a directory: {tasks_dir}")
+            return
+        tasks_dir_resolved = tasks_dir.resolve(strict=True)
+        plan_dir_resolved = plan_dir.resolve(strict=True)
+        tasks_dir_resolved.relative_to(plan_dir_resolved)
+    except (OSError, ValueError):
+        errors.append(f"tasks directory is missing or escapes plan directory: {tasks_dir}")
+        return
     for tid, unanchored, brief in _task_authoring_references(data, anchors):
         for dec in unanchored:
             errors.append(
@@ -861,16 +881,17 @@ def _validate_authoring_disk(
             )
         if brief is not None:
             brief_path = plan_dir / brief
-            if not brief_path.exists():
-                errors.append(f"task {tid}: brief_file {brief!r} does not exist")
-            else:
-                try:
-                    resolved = brief_path.resolve(strict=True)
-                    resolved.relative_to(tasks_dir_resolved)
-                except (OSError, ValueError):
-                    errors.append(
-                        f"task {tid}: brief_file {brief!r} escapes {plan_dir / 'tasks'}"
-                    )
+            try:
+                resolved = brief_path.resolve(strict=True)
+                resolved.relative_to(tasks_dir_resolved)
+                if not stat.S_ISREG(resolved.stat().st_mode):
+                    raise ValueError("brief target is not a regular file")
+            except FileNotFoundError:
+                errors.append(f"task {tid}: brief_file {brief!r} is missing or dangling")
+            except (OSError, RuntimeError, ValueError):
+                errors.append(
+                    f"task {tid}: brief_file {brief!r} is cyclic, non-regular, or escapes {tasks_dir}"
+                )
 
 
 def _validate_authoring_git(
@@ -894,23 +915,32 @@ def _validate_authoring_git(
                 f"task {tid}: decision_ref {dec} not anchored in {prefix}plan.md at {rev}"
             )
         if brief is not None:
-            full_rel = f"{prefix}{brief}"
-            mode = _git_tree_mode(repo_root, rev, full_rel)
-            if mode is None:
-                errors.append(f"task {tid}: brief_file {brief!r} missing at {rev}")
-            elif mode == "120000":
-                target = _git_show_text(repo_root, rev, full_rel)
-                if target is None:
-                    errors.append(f"task {tid}: unreadable symlink brief_file {brief!r} at {rev}")
-                else:
-                    target_str = target.strip()
-                    parent_rel = Path(full_rel).parent
-                    joined = os.path.normpath(os.path.join(str(parent_rel), target_str)).replace("\\", "/")
-                    tasks_prefix = f"{prefix}tasks/"
-                    if target_str.startswith("/") or not joined.startswith(tasks_prefix):
-                        errors.append(
-                            f"task {tid}: symlink brief_file {brief!r} escapes {tasks_prefix} at {rev}"
-                        )
+            valid, reason = _git_brief_target_is_regular(repo_root, rev, prefix, brief)
+            if not valid:
+                errors.append(f"task {tid}: brief_file {brief!r} {reason} at {rev}")
+
+
+def _git_brief_target_is_regular(
+    repo_root: Path, rev: str, prefix: str, brief: str
+) -> tuple[bool, str]:
+    tasks_root = f"{prefix}tasks/"
+    current = f"{prefix}{brief}"
+    seen: set[str] = set()
+    while True:
+        if not current.startswith(tasks_root) or current in seen:
+            return False, "is cyclic or escapes tasks/"
+        seen.add(current)
+        mode = _git_tree_mode(repo_root, rev, current)
+        if mode is None:
+            return False, "is missing or dangling"
+        if mode in {"100644", "100755"}:
+            return True, ""
+        if mode != "120000":
+            return False, "does not resolve to a regular file"
+        target = _git_show_text(repo_root, rev, current)
+        if target is None or not target or target.startswith("/") or "\\" in target:
+            return False, "has an invalid symlink target"
+        current = posixpath.normpath(posixpath.join(posixpath.dirname(current), target))
 
 
 def _load_plan_source(
@@ -973,6 +1003,67 @@ def _is_code_tree_equivalent(
     return all(path in allowed for path in changed)
 
 
+def _validated_milestone_receipt_status(
+    receipt: dict[str, Any], milestone: dict[str, Any]
+) -> tuple[str, list[str], list[str]]:
+    """Validate receipt check evidence and derive status from declared checks."""
+    if not (_is_int(receipt.get("schema_version")) and receipt.get("schema_version") == 1):
+        raise ValueError("unsupported receipt schema_version")
+    if not isinstance(receipt.get("tested_sha"), str) or not SHA_RE.fullmatch(receipt["tested_sha"]):
+        raise ValueError("invalid tested_sha")
+    task_receipts = receipt.get("task_receipts")
+    if not isinstance(task_receipts, dict) or not all(
+        isinstance(task_id, str) and isinstance(sha, str) and SHA_RE.fullmatch(sha)
+        for task_id, sha in task_receipts.items()
+    ):
+        raise ValueError("invalid task_receipts")
+    if not _is_nonempty_str(receipt.get("recorded_at")):
+        raise ValueError("missing recorded_at")
+    raw_checks = receipt.get("checks")
+    if not isinstance(raw_checks, list):
+        raise ValueError("checks must be a list")
+    declared = {check["id"]: check for check in milestone["required_checks"]}
+    actual: dict[str, dict[str, Any]] = {}
+    for check in raw_checks:
+        if not isinstance(check, dict):
+            raise ValueError("check evidence must be an object")
+        check_id = check.get("id")
+        if not isinstance(check_id, str) or check_id not in declared or check_id in actual:
+            raise ValueError("check evidence does not match declared checks")
+        expected = declared[check_id]
+        if check.get("runner") != expected["runner"]:
+            raise ValueError("check runner mismatch")
+        outcome = check.get("outcome")
+        if not isinstance(outcome, str) or outcome not in {"pass", "pending", "failed"}:
+            raise ValueError("invalid check outcome")
+        if expected["runner"] == "local":
+            if (
+                check.get("cmd") != expected["cmd"]
+                or not _is_int(check.get("exit_code"))
+                or not isinstance(check.get("timed_out"), bool)
+                or not _is_nonempty_str(check.get("summary"))
+            ):
+                raise ValueError("incomplete local check evidence")
+            if outcome == "pass" and (check["exit_code"] != 0 or check["timed_out"]):
+                raise ValueError("local check pass contradicts exit evidence")
+            if outcome == "failed" and check["exit_code"] == 0 and not check["timed_out"]:
+                raise ValueError("local check failure contradicts exit evidence")
+        elif not _is_nonempty_str(check.get("summary")):
+            raise ValueError("incomplete external check evidence")
+        actual[check_id] = check
+    if set(actual) != set(declared):
+        raise ValueError("receipt does not contain every declared check")
+
+    pending = sorted(cid for cid, check in actual.items() if check["outcome"] == "pending")
+    failed = sorted(cid for cid, check in actual.items() if check["outcome"] == "failed")
+    derived = "failed" if failed else "open" if pending else "met"
+    if receipt.get("status") != derived:
+        raise ValueError("receipt status contradicts check evidence")
+    if receipt.get("pending_checks") != pending or receipt.get("failed_checks") != failed:
+        raise ValueError("receipt pending/failed check lists contradict check evidence")
+    return derived, pending, failed
+
+
 def _sanitize_slug(name: str) -> str:
     s = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
     s = re.sub(r"-{2,}", "-", s)[:64].strip("-")
@@ -981,6 +1072,9 @@ def _sanitize_slug(name: str) -> str:
 
 def cmd_init(args: argparse.Namespace) -> int:
     plan_dir = Path(args.plan_dir)
+    if plan_dir.exists() and not plan_dir.is_dir():
+        print(f"error: plan path is not a directory: {plan_dir}", file=sys.stderr)
+        return 1
     if plan_dir.exists() and not args.force:
         print(
             f"error: directory already exists: {plan_dir} (pass --force to overwrite plan.md and plan.json)",
@@ -993,6 +1087,23 @@ def cmd_init(args: argparse.Namespace) -> int:
         raise UsageError(f"invalid slug {slug!r}: must match {ID_RE.pattern}")
     if not _is_nonempty_str(args.title):
         raise UsageError("--title must be a non-empty string")
+
+    if plan_dir.is_symlink():
+        print(f"error: plan directory must not be a symlink: {plan_dir}", file=sys.stderr)
+        return 1
+    if args.force and plan_dir.is_dir():
+        for name in ("plan.md", "plan.json"):
+            target = plan_dir / name
+            try:
+                info = target.lstat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                print(f"error: cannot inspect scaffold destination {target}: {exc}", file=sys.stderr)
+                return 1
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                print(f"error: scaffold destination must be an unlinked regular file: {target}", file=sys.stderr)
+                return 1
 
     plan_dir.mkdir(parents=True, exist_ok=True)
     (plan_dir / "tasks").mkdir(exist_ok=True)
@@ -1061,12 +1172,26 @@ def cmd_init(args: argparse.Namespace) -> int:
         "replacement": None,
     }
 
-    (plan_dir / "plan.md").write_text(plan_md, encoding="utf-8")
-    (plan_dir / "plan.json").write_text(
-        json.dumps(plan_json, indent=2) + "\n", encoding="utf-8"
-    )
+    _atomic_write_scaffold(plan_dir, "plan.md", plan_md)
+    _atomic_write_scaffold(plan_dir, "plan.json", json.dumps(plan_json, indent=2) + "\n")
     print(f"Initialized ExecPlan at {plan_dir} (slug: {slug})")
     return 0
+
+
+def _atomic_write_scaffold(plan_dir: Path, name: str, content: str) -> None:
+    target = plan_dir / name
+    fd, temp_name = tempfile.mkstemp(prefix=f".{name}.", dir=plan_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp_name, target)
+    finally:
+        try:
+            os.unlink(temp_name)
+        except FileNotFoundError:
+            pass
 
 
 def _print_validation_errors(plan_rel: str, errors: list[str]) -> None:
@@ -1195,8 +1320,13 @@ def cmd_status(args: argparse.Namespace) -> int:
             continue
         try:
             rec = _loads_strict_json(milestone_receipt_raw[mid], f"receipts/milestones/{mid}.json")
-            if not isinstance(rec, dict) or rec.get("kind") != "milestone" or rec.get("milestone_id") != mid:
+            if (
+                not isinstance(rec, dict)
+                or rec.get("kind") != "milestone"
+                or rec.get("milestone_id") != mid
+            ):
                 raise ValueError("receipt header mismatch")
+            status, pending_checks, failed_checks = _validated_milestone_receipt_status(rec, m)
             tested_sha = rec.get("tested_sha")
             stale = False
             if (
@@ -1209,11 +1339,11 @@ def cmd_status(args: argparse.Namespace) -> int:
             milestone_statuses.append({
                 "id": mid,
                 "title": m["title"],
-                "status": rec.get("status", "open"),
+                "status": status,
                 "stale": stale,
                 "tested_sha": tested_sha,
-                "pending_checks": rec.get("pending_checks", []),
-                "failed_checks": rec.get("failed_checks", []),
+                "pending_checks": pending_checks,
+                "failed_checks": failed_checks,
             })
         except (UsageError, ValueError):
             malformed_receipts.append(f"receipts/milestones/{mid}.json")
