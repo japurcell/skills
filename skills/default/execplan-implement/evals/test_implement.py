@@ -426,6 +426,60 @@ class TestImplementCLI(unittest.TestCase):
         self.assertTrue(log_path.is_file())
         self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
 
+    def test_unavailable_check_reports_failure_with_private_log(self):
+        for command, cwd in [(["/nonexistent/execplan-check"], "."), ([sys.executable, "-V"], "missing-dir")]:
+            with self.subTest(command=command, cwd=cwd):
+                plan = make_plan()
+                plan["tasks"][0]["required_checks"][0].update(cmd=command, cwd=cwd)
+                repo = self.make_repo(plan)
+                args = ("--plan", "brain/plans/demo-plan")
+                rc, worktree, _ = self.run_cli(repo, *args, "worktree", "create", "t1")
+                self.assertEqual(rc, 0)
+                rc, result, stderr = self.run_cli(repo, *args, "handback", "t1")
+                self.assertEqual(rc, 1)
+                self.assertNotIn("Traceback", stderr)
+                self.assertEqual(result["status"], "checks_failed")
+                log = Path(result["checks"][0]["log_path"])
+                self.addCleanup(log.parent.rmdir)
+                self.addCleanup(log.unlink)
+                self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
+                self.assertIn("Could not start check", log.read_text(encoding="utf-8"))
+                self.assertEqual(git(Path(worktree["path"]), "status", "--porcelain"), "")
+
+    def test_checks_that_modify_committed_files_cannot_issue_passing_receipts(self):
+        mutate = [sys.executable, "-c", "from pathlib import Path; Path('src/a.py').write_text('v = 1\\n')"]
+        for phase in ("handback", "verify-milestone"):
+            with self.subTest(phase=phase):
+                plan = make_plan()
+                owner = plan["tasks"][0] if phase == "handback" else plan["milestones"][0]
+                owner["required_checks"][0]["cmd"] = mutate
+                repo = self.make_repo(plan)
+                plan_rel = "brain/plans/demo-plan"
+                args = ("--plan", plan_rel)
+                rc, worktree, _ = self.run_cli(repo, *args, "worktree", "create", "t1")
+                self.assertEqual(rc, 0)
+                if phase == "handback":
+                    command = ("handback", "t1")
+                    root = Path(worktree["path"])
+                    receipt = root / plan_rel / "receipts/tasks/t1.json"
+                else:
+                    self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+                    self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+                    command = ("verify-milestone", "m1")
+                    root = repo
+                    receipt = root / plan_rel / "receipts/milestones/m1.json"
+                head = git(root, "rev-parse", "HEAD")
+                rc, result, stderr = self.run_cli(repo, *args, *command)
+                self.assertEqual(rc, 1, (result, stderr))
+                self.assertEqual(result["status"], "checks_failed")
+                log = Path(result["checks"][0]["log_path"])
+                self.addCleanup(log.parent.rmdir)
+                self.addCleanup(log.unlink)
+                self.assertIn("changed the checkout", log.read_text(encoding="utf-8"))
+                self.assertEqual(git(root, "rev-parse", "HEAD"), head)
+                self.assertFalse(receipt.exists())
+
     def test_worktree_reuse_diverged_reset_and_ignored_preservation(self):
         repo = self.make_repo(make_plan())
         plan_rel = "brain/plans/demo-plan"
@@ -599,6 +653,15 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t1")[0], 0)
         self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")[0], 0)
 
+        # A review fix in m1's scope requires re-verification before dependent work.
+        (repo / "src/a.py").write_text("a = 2\n", encoding="utf-8")
+        git(repo, "commit", "-am", "review fix in m1 scope")
+        rc, blocked, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t2")
+        self.assertEqual((rc, blocked["status"]), (1, "not_ready"))
+        rc, blocked, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2")
+        self.assertEqual((rc, blocked["status"]), (1, "prerequisite_milestone_open"))
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")[0], 0)
+
         # Complete t2 and merge; frontier must keep m1 met and report m2 in milestone_ready
         rc, wt2, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t2")
         self.assertEqual(rc, 0)
@@ -643,6 +706,41 @@ class TestImplementCLI(unittest.TestCase):
         rc, cl_ok, _ = self.run_cli(repo, "--plan", plan_rel, "closeout")
         self.assertEqual(rc, 0)
         self.assertEqual(cl_ok["status"], "closed")
+
+    def test_stale_milestone_blocks_transitive_dependents(self):
+        plan = make_plan()
+        for number in (2, 3):
+            mid = f"m{number}"
+            output = f"src/task{number}.py"
+            plan["milestones"].append(dict(id=mid, title=mid, prerequisites=[f"m{number - 1}"], required_checks=[]))
+            plan["tasks"].append(dict(plan["tasks"][0], id=f"t{number}", milestone=mid,
+                                      write_scope=[output], outputs=[output], required_checks=[]))
+        repo = self.make_repo(plan)
+        args = ("--plan", "brain/plans/demo-plan")
+        for number in (1, 2):
+            tid = f"t{number}"
+            rc, worktree, _ = self.run_cli(repo, *args, "worktree", "create", tid)
+            self.assertEqual(rc, 0)
+            if number == 2:
+                root = Path(worktree["path"])
+                (root / "src/task2.py").write_text("value = 2\n", encoding="utf-8")
+                git(root, "add", "src/task2.py")
+                git(root, "commit", "-m", "finish t2")
+            self.assertEqual(self.run_cli(repo, *args, "handback", tid)[0], 0)
+            self.assertEqual(self.run_cli(repo, *args, "merge", tid)[0], 0)
+            self.assertEqual(self.run_cli(repo, *args, "verify-milestone", f"m{number}")[0], 0)
+        (repo / "src/a.py").write_text("v = 3\n", encoding="utf-8")
+        git(repo, "commit", "-am", "review fix in m1 scope")
+        rc, frontier, _ = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0)
+        self.assertEqual(frontier["milestone_ready"], ["m1"])
+        self.assertFalse(frontier["dispatch_ready"])
+        rc, blocked, _ = self.run_cli(repo, *args, "worktree", "create", "t3")
+        self.assertEqual((rc, blocked["status"]), (1, "not_ready"))
+        rc, blocked, _ = self.run_cli(repo, *args, "verify-milestone", "m3")
+        self.assertEqual((rc, blocked["status"]), (1, "prerequisite_milestone_open"))
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1")[0], 0)
+        self.assertEqual(self.run_cli(repo, *args, "worktree", "create", "t3")[0], 0)
 
     def test_review_regressions_ownership_branch_approval_closeout_and_symlink(self):
         # 1. Pre-promotion manual approval on promotion's own milestone + array-order-independent frontier

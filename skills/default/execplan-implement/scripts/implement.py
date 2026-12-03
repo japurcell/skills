@@ -114,14 +114,16 @@ def _is_valid_glob_pattern(pattern: Any) -> bool:
     return True
 
 
-def _glob_matches_segments(pat_segs: list[str], path_segs: list[str]) -> bool:
+def _glob_matches_segments(
+    pat_segs: list[str], path_segs: list[str], *, prefix: bool = False
+) -> bool:
     memo: dict[tuple[int, int], bool] = {}
 
     def _dp(i: int, j: int) -> bool:
         key = (i, j)
         if key in memo:
             return memo[key]
-        if i == len(pat_segs) and j == len(path_segs):
+        if j == len(path_segs) and (prefix or i == len(pat_segs)):
             res = True
         elif i == len(pat_segs):
             res = False
@@ -146,57 +148,26 @@ def _paths_overlap_literal(a: str, b: str) -> bool:
 
 
 def _pattern_overlaps_path(pattern: str, target_path: str) -> bool:
-    if glob_match(pattern, target_path):
-        return True
-    if glob_match(pattern, target_path + "/__probe__"):
-        return True
-    if glob_match(pattern, target_path + "/__a__/__b__"):
-        return True
-    literal_prefix: list[str] = []
-    for seg in pattern.split("/"):
-        if any(ch in seg for ch in "*?[") or seg == "**":
-            break
-        literal_prefix.append(seg)
-    if literal_prefix:
-        prefix_str = "/".join(literal_prefix)
-        if prefix_str == target_path or prefix_str.startswith(target_path + "/"):
-            return True
-    tgt_segs = target_path.split("/")
-    for k in range(1, len(tgt_segs)):
-        if glob_match(pattern, "/".join(tgt_segs[:k])):
-            return True
-    return False
+    target_segments = target_path.split("/")
+    return _glob_matches_segments(pattern.split("/"), target_segments, prefix=True) or any(
+        glob_match(pattern, "/".join(target_segments[:length]))
+        for length in range(1, len(target_segments))
+    )
+
+
+def _reserved_plan_paths(plan_rel: str) -> tuple[list[str], list[str]]:
+    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    return (
+        [prefix + name for name in ("plan.json", "plan.md", "accomplishment-report.md")],
+        [prefix + name for name in ("tasks", "receipts")],
+    )
 
 
 def _pattern_touches_reserved_plan_paths(pattern: str, plan_rel: str) -> bool:
-    prefix = plan_rel.strip("/")
-    if not prefix or prefix == ".":
-        probes = [
-            "plan.json",
-            "plan.md",
-            "accomplishment-report.md",
-            "tasks/t.md",
-            "receipts/tasks/t.json",
-            "receipts/milestones/m.json",
-        ]
-        reserved_dirs = ["tasks", "receipts"]
-    else:
-        probes = [
-            f"{prefix}/plan.json",
-            f"{prefix}/plan.md",
-            f"{prefix}/accomplishment-report.md",
-            f"{prefix}/tasks/t.md",
-            f"{prefix}/receipts/tasks/t.json",
-            f"{prefix}/receipts/milestones/m.json",
-        ]
-        reserved_dirs = [f"{prefix}/tasks", f"{prefix}/receipts"]
-    for probe in probes:
-        if glob_match(pattern, probe):
-            return True
-    for rdir in reserved_dirs:
-        if _pattern_overlaps_path(pattern, rdir):
-            return True
-    return False
+    files, directories = _reserved_plan_paths(plan_rel)
+    return any(glob_match(pattern, path) for path in files) or any(
+        _pattern_overlaps_path(pattern, path) for path in directories
+    )
 
 
 def _check_cycles_and_reachability(
@@ -850,7 +821,7 @@ def _git_is_ancestor(cwd: Path, anc: str, desc: str) -> bool:
 
 
 def _git_is_clean(cwd: Path, *, include_untracked: bool = True) -> bool:
-    args = ["status", "--porcelain", "-z"]
+    args = ["status", "--porcelain", "-z", "--ignore-submodules=none"]
     if not include_untracked:
         args.append("-uno")
     proc = _git(args, cwd=cwd, check=True)
@@ -862,7 +833,7 @@ def _git_has_merge_head(cwd: Path) -> bool:
 
 
 def _git_diff_names(cwd: Path, rev_a: str, rev_b: str) -> list[str]:
-    proc = _git(["diff", "--name-only", "-z", "--no-renames", rev_a, rev_b], cwd=cwd, check=True)
+    proc = _git(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", rev_a, rev_b], cwd=cwd, check=True)
     return [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\0") if p]
 
 
@@ -930,22 +901,11 @@ def _atomic_write_json(path: Path, payload: dict[str, Any], *, root: Path) -> No
 
 
 def _write_private_log(slug: str, stem: str, content: bytes) -> str:
-    log_root = Path(tempfile.gettempdir()) / "execplan-logs" / slug
-    log_root.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(log_root.parent, 0o700)
-        os.chmod(log_root, 0o700)
-    except OSError:
-        pass
-    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    log_path = log_root / f"{stem}-{ts}-{os.getpid()}.log"
-    fd = os.open(str(log_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    try:
-        os.write(fd, content)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    return str(log_path)
+    log_root = Path(tempfile.mkdtemp(prefix=f"execplan-logs-{slug}-"))
+    fd, filename = tempfile.mkstemp(prefix=f"{stem}-", suffix=".log", dir=log_root)
+    with os.fdopen(fd, "wb") as log:
+        log.write(content)
+    return filename
 
 
 def _run_local_check(
@@ -954,6 +914,7 @@ def _run_local_check(
     work_root: Path,
     slug: str,
     owner_id: str,
+    expected_head: str | None = None,
 ) -> dict[str, Any]:
     cwd_rel = chk.get("cwd", ".")
     run_cwd = work_root if cwd_rel == "." else (work_root / cwd_rel)
@@ -961,41 +922,52 @@ def _run_local_check(
     cmd = chk["cmd"]
 
     timed_out = False
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(run_cwd),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
-    out_bytes = b""
+    start_error = None
     try:
-        out_bytes, _ = proc.communicate(timeout=timeout)
-        exit_code = proc.returncode
-    except subprocess.TimeoutExpired:
-        timed_out = True
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(run_cwd),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    except (OSError, ValueError) as exc:
+        start_error = f"Could not start check: {exc}"
+        out_bytes = start_error.encode("utf-8", errors="replace")
+        exit_code = 127
+    else:
         try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-        try:
-            out_bytes, _ = proc.communicate(timeout=2)
+            out_bytes, _ = proc.communicate(timeout=timeout)
+            exit_code = proc.returncode
         except subprocess.TimeoutExpired:
+            timed_out = True
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                os.killpg(proc.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass
             try:
                 out_bytes, _ = proc.communicate(timeout=2)
             except subprocess.TimeoutExpired:
-                out_bytes = b""
-        exit_code = 124
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    out_bytes, _ = proc.communicate(timeout=2)
+                except subprocess.TimeoutExpired:
+                    out_bytes = b""
+            exit_code = 124
 
+    passed = (not timed_out) and exit_code == 0
+    checkout_changed = passed and expected_head is not None and (
+        _git_head_sha(work_root) != expected_head or not _git_is_clean(work_root)
+    )
+    if checkout_changed:
+        out_bytes += b"\nCheck changed the checkout; restore a clean tested tree before retrying.\n"
     text = out_bytes.decode("utf-8", errors="replace")
     lines = text.splitlines()
-    passed = (not timed_out) and exit_code == 0
-    if passed:
+    if passed and not checkout_changed:
         summary = lines[-1][:200] if lines else "ok"
         return {
             "id": chk["id"],
@@ -1010,7 +982,12 @@ def _run_local_check(
 
     log_path = _write_private_log(slug, f"{owner_id}-{chk['id']}", out_bytes)
     tail = "\n".join(lines[-40:])
-    summary = f"timed out after {timeout}s" if timed_out else f"failed with exit code {exit_code}"
+    if checkout_changed:
+        summary = lines[-1]
+    elif timed_out:
+        summary = f"timed out after {timeout}s"
+    else:
+        summary = start_error or f"failed with exit code {exit_code}"
     return {
         "id": chk["id"],
         "runner": "local",
@@ -1033,6 +1010,13 @@ def _load_plan_from_rev(repo_root: Path, rev: str, plan_rel: str) -> tuple[dict[
     return data, errors
 
 
+def _plan_changed(repo_root: Path, plan_rel: str, before: str, after: str) -> bool:
+    path = f"{plan_rel}/plan.json"
+    return before != after and _git_show_bytes(repo_root, f"{before}:{path}") != _git_show_bytes(
+        repo_root, f"{after}:{path}"
+    )
+
+
 def _task_receipt_rel(plan_rel: str, task_id: str) -> str:
     return f"{plan_rel}/receipts/tasks/{task_id}.json"
 
@@ -1045,8 +1029,38 @@ def _worker_branch_name(slug: str, task_id: str) -> str:
     return f"execplan/tasks/{slug}/{task_id}"
 
 
+def _worker_worktree_dir(main_repo_root: Path, slug: str) -> Path:
+    parent = main_repo_root.parent / f"{main_repo_root.name}.worktrees"
+    slug_dir = parent / slug
+    if parent.is_symlink() or slug_dir.is_symlink():
+        raise UsageError(f"worktree directory must not traverse a symlink: {slug_dir}")
+    return slug_dir
+
+
 def _worker_worktree_path(main_repo_root: Path, slug: str, task_id: str) -> Path:
-    return (main_repo_root.parent / f"{main_repo_root.name}.worktrees" / slug / task_id).resolve()
+    path = _worker_worktree_dir(main_repo_root, slug) / task_id
+    if path.is_symlink():
+        raise UsageError(f"worktree path must not be a symlink: {path}")
+    return path
+
+
+def _registered_worktree_branches(repo_root: Path) -> dict[Path, str]:
+    proc = _git(["worktree", "list", "--porcelain", "-z"], cwd=repo_root, check=True)
+    entries = {}
+    for record in proc.stdout.split(b"\0\0"):
+        fields = dict(field.split(" ", 1) for field in os.fsdecode(record).split("\0") if " " in field)
+        if "worktree" in fields and fields.get("branch", "").startswith("refs/heads/"):
+            entries[Path(fields["worktree"])] = fields["branch"].removeprefix("refs/heads/")
+    return entries
+
+
+def _owns_worker_worktree(repo_root: Path, path: Path, branch: str) -> bool:
+    if _registered_worktree_branches(repo_root).get(path) != branch:
+        return False
+    try:
+        return _git_common_dir(path) == _git_common_dir(repo_root) and _git_current_branch(path) == branch
+    except UsageError:
+        return False
 
 
 def _is_code_tree_equivalent(
@@ -1058,7 +1072,7 @@ def _is_code_tree_equivalent(
 ) -> bool:
     if sha_a == sha_b:
         return True
-    proc = _git(["diff", "--name-only", "-z", "--no-renames", sha_a, sha_b], cwd=main_repo_root)
+    proc = _git(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", sha_a, sha_b], cwd=main_repo_root)
     if proc.returncode != 0:
         return False
     changed = [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\0") if p]
@@ -1068,6 +1082,32 @@ def _is_code_tree_equivalent(
     for m in plan["milestones"]:
         allowed.add(_milestone_receipt_rel(plan_rel, m["id"]))
     return all(path in allowed for path in changed)
+
+
+def _is_passing_local_check(check: dict[str, Any]) -> bool:
+    return (
+        check.get("outcome") == "pass"
+        and check.get("runner") == "local"
+        and _is_int(check.get("exit_code"))
+        and check["exit_code"] == 0
+        and check.get("timed_out") is False
+        and isinstance(check.get("summary"), str)
+        and "log_path" in check
+        and check["log_path"] is None
+    )
+
+
+def _index_receipt_checks(checks: list[Any], errors: list[str]) -> dict[str, dict[str, Any]]:
+    by_id = {}
+    for check in checks:
+        if not isinstance(check, dict) or not isinstance(check.get("id"), str):
+            errors.append("receipt checks must be objects with string IDs")
+            continue
+        cid = check["id"]
+        if cid in by_id:
+            errors.append(f"receipt duplicate check {cid!r}")
+        by_id[cid] = check
+    return by_id
 
 
 def _validate_task_receipt_against_plan(
@@ -1101,14 +1141,14 @@ def _validate_task_receipt_against_plan(
     if not isinstance(rec_checks, list):
         errs.append("task receipt checks must be a list")
         return errs
-    by_id = {c.get("id"): c for c in rec_checks if isinstance(c, dict)}
+    by_id = _index_receipt_checks(rec_checks, errs)
     for decl in task["required_checks"]:
         cid = decl["id"]
         rc = by_id.get(cid)
         if rc is None:
             errs.append(f"task receipt missing required check {cid!r}")
-        elif rc.get("outcome") != "pass":
-            errs.append(f"task receipt check {cid!r} did not pass")
+        elif not _is_passing_local_check(rc):
+            errs.append(f"task receipt check {cid!r} is not a valid passing local check")
         elif rc.get("cmd") != decl["cmd"]:
             errs.append(f"task receipt check {cid!r} cmd does not match plan.json")
     return errs
@@ -1185,7 +1225,7 @@ def _load_milestone_receipt(
         errs.append(f"milestone {mid} receipt checks must be a list")
         all_passed = False
     else:
-        by_id = {c.get("id"): c for c in rec_checks if isinstance(c, dict)}
+        by_id = _index_receipt_checks(rec_checks, errs)
         for decl in milestone["required_checks"]:
             cid = decl["id"]
             rc = by_id.get(cid)
@@ -1199,6 +1239,9 @@ def _load_milestone_receipt(
                 errs.append(f"milestone {mid} receipt check {cid!r} cmd mismatch")
                 all_passed = False
             elif rc.get("outcome") != "pass":
+                all_passed = False
+            elif decl["runner"] == "local" and not _is_passing_local_check(rc):
+                errs.append(f"milestone {mid} receipt check {cid!r} is not a valid passing local check")
                 all_passed = False
 
     if rec.get("status") == "met" and not all_passed:
@@ -1229,10 +1272,9 @@ def _check_task_readiness(
 
     # 2. Milestone prerequisites must be met on HEAD
     mile = miles_by_id[task["milestone"]]
-    for pre_mid in mile["prerequisites"]:
-        mrec, _ = _load_milestone_receipt(main_repo_root, head_sha, plan_rel, plan, miles_by_id[pre_mid])
-        if mrec is None or mrec.get("status") != "met":
-            blockers.append(f"prerequisite milestone {pre_mid} is not met")
+    waiting_on = _unmet_milestone_prerequisite(main_repo_root, head_sha, plan_rel, plan, mile)
+    if waiting_on is not None:
+        blockers.append(f"prerequisite milestone {waiting_on} is not met")
 
     # 3. Replacement promotion manual approval check (scoped to promotion milestone + prereqs, revision-bound)
     rep = plan.get("replacement")
@@ -1276,43 +1318,26 @@ def _check_task_readiness(
 
 
 def _list_plan_worktrees(main_repo_root: Path, slug: str, integration_head: str) -> list[dict[str, Any]]:
-    base_dir = (main_repo_root.parent / f"{main_repo_root.name}.worktrees" / slug).resolve()
-    proc = _git(["worktree", "list", "--porcelain", "-z"], cwd=main_repo_root, check=True)
-    tokens = proc.stdout.split(b"\0")
-    entries: list[dict[str, Any]] = []
-    cur: dict[str, str] = {}
-    for tok in tokens:
-        if not tok:
-            if cur:
-                wt_path = Path(cur["worktree"]).resolve()
-                try:
-                    wt_path.relative_to(base_dir)
-                    inside = True
-                except ValueError:
-                    inside = False
-                if inside:
-                    branch_ref = cur.get("branch", "")
-                    branch = branch_ref[len("refs/heads/"):] if branch_ref.startswith("refs/heads/") else branch_ref
-                    task_id = wt_path.name
-                    if branch == _worker_branch_name(slug, task_id):
-                        dirty = not _git_is_clean(wt_path)
-                        ahead_proc = _git(["rev-list", "--count", f"{integration_head}..HEAD"], cwd=wt_path)
-                        ahead = int(ahead_proc.stdout.decode().strip()) if ahead_proc.returncode == 0 else 0
-                        entries.append({
-                            "task_id": task_id,
-                            "path": str(wt_path),
-                            "branch": branch,
-                            "dirty": dirty,
-                            "ahead_count": ahead,
-                        })
-                cur = {}
+    base_dir = _worker_worktree_dir(main_repo_root, slug)
+    entries = []
+    common_dir = _git_common_dir(main_repo_root)
+    for wt_path, branch in _registered_worktree_branches(main_repo_root).items():
+        if wt_path.parent != base_dir or branch != _worker_branch_name(slug, wt_path.name):
             continue
-        line = tok.decode("utf-8", errors="replace")
-        if " " in line:
-            k, v = line.split(" ", 1)
-            cur[k] = v
-        else:
-            cur[line] = "true"
+        if wt_path.is_symlink():
+            raise UsageError(f"worktree path must not be a symlink: {wt_path}")
+        if not wt_path.is_dir():
+            continue
+        if _git_common_dir(wt_path) != common_dir or _git_current_branch(wt_path) != branch:
+            raise UsageError(f"worktree registration does not match checkout: {wt_path}")
+        ahead_proc = _git(["rev-list", "--count", f"{integration_head}..HEAD"], cwd=wt_path)
+        entries.append({
+            "task_id": wt_path.name,
+            "path": str(wt_path),
+            "branch": branch,
+            "dirty": not _git_is_clean(wt_path),
+            "ahead_count": int(ahead_proc.stdout.decode().strip()) if ahead_proc.returncode == 0 else 0,
+        })
     return entries
 
 
@@ -1345,6 +1370,30 @@ def _milestone_receipt_still_valid_on_head(
             if path == plan_json_path or any(glob_match(pat, path) for pat in member_scopes):
                 return False, f"milestone {mid}: {path} changed after tested_sha {tested_sha[:12]}"
     return True, None
+
+
+def _unmet_milestone_prerequisite(
+    repo_root: Path, head_sha: str, plan_rel: str, plan: dict[str, Any], milestone: dict[str, Any]
+) -> str | None:
+    if not milestone["prerequisites"]:
+        return None
+    by_id = {m["id"]: m for m in plan["milestones"]}
+    _, ancestry = _check_cycles_and_reachability(
+        list(by_id), {mid: m["prerequisites"] for mid, m in by_id.items()}
+    )
+    for mid in ancestry:
+        if mid not in ancestry[milestone["id"]]:
+            continue
+        prerequisite = by_id[mid]
+        receipt, _ = _load_milestone_receipt(repo_root, head_sha, plan_rel, plan, prerequisite)
+        if receipt is None or receipt["status"] != "met":
+            return mid
+        valid, _ = _milestone_receipt_still_valid_on_head(
+            repo_root, head_sha, plan_rel, plan, prerequisite, receipt["tested_sha"], is_terminal=False
+        )
+        if not valid:
+            return mid
+    return None
 
 
 def _evaluate_closeout_blockers(
@@ -1435,7 +1484,8 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             rec = _loads_strict_json(rec_raw, f"{wbranch}:{_task_receipt_rel(plan_rel, tid)}")
         except UsageError:
             continue
-        if not _validate_task_receipt_against_plan(rec, t, require_committed_sha=True):
+        if (not _validate_task_receipt_against_plan(rec, t, require_committed_sha=True)
+                and not _check_task_readiness(main_repo_root, head_sha, plan_rel, plan, tid)):
             merge_ready.append({"task_id": tid, "branch": wbranch, "worker_tip": tip_sha})
             merge_ready_ids.add(tid)
 
@@ -1447,11 +1497,15 @@ def cmd_frontier(args: argparse.Namespace) -> int:
 
     loaded_mrecs: dict[str, dict[str, Any] | None] = {}
     met_milestones: set[str] = set()
-    for m in plan["milestones"]:
-        mid = m["id"]
+    miles_by_id = {m["id"]: m for m in plan["milestones"]}
+    _, ancestry = _check_cycles_and_reachability(
+        list(miles_by_id), {mid: m["prerequisites"] for mid, m in miles_by_id.items()}
+    )
+    for mid in ancestry:
+        m = miles_by_id[mid]
         mrec, _ = _load_milestone_receipt(main_repo_root, head_sha, plan_rel, plan, m)
         loaded_mrecs[mid] = mrec
-        if mrec is not None and mrec.get("status") == "met":
+        if mrec is not None and mrec.get("status") == "met" and ancestry[mid] <= met_milestones:
             still_ok, _ = _milestone_receipt_still_valid_on_head(
                 main_repo_root,
                 head_sha,
@@ -1474,6 +1528,8 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             continue
         if active_milestone is None:
             active_milestone = mid
+        if not ancestry[mid] <= met_milestones:
+            continue
         mrec = loaded_mrecs[mid]
         if mrec is not None and mrec.get("status") == "open":
             if _is_code_tree_equivalent(main_repo_root, plan_rel, plan, mrec["tested_sha"], head_sha):
@@ -1484,8 +1540,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
                     })
                     continue
         member_ids = [t["id"] for t in plan["tasks"] if t["milestone"] == mid]
-        prereqs_met = all(p in met_milestones for p in m["prerequisites"])
-        if prereqs_met and all(tid in merged_tasks for tid in member_ids):
+        if all(tid in merged_tasks for tid in member_ids):
             milestone_ready.append(mid)
 
     dispatch_ready: list[dict[str, Any]] = []
@@ -1548,7 +1603,10 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         if branch is None:
             return _emit({"status": "detached_head", "message": "cannot create worktree from detached HEAD"}, 1)
 
-        head_sha = _git_head_sha(main_repo_root)
+        locked_head = _git_head_sha(main_repo_root)
+        if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
+            return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
+        head_sha = locked_head
 
         # Integration branch selection BEFORE evaluating readiness
         target_int_branch = branch
@@ -1572,6 +1630,8 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         plan, errs = _load_plan_from_rev(main_repo_root, integration_head, plan_rel)
         if errs:
             return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        if plan["slug"] != slug:
+            return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         readiness_blockers = _check_task_readiness(main_repo_root, integration_head, plan_rel, plan, task_id)
         if readiness_blockers:
             return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
@@ -1582,17 +1642,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         wt_path = _worker_worktree_path(main_repo_root, slug, task_id)
 
         if wt_path.exists():
-            # Verify ownership: path must be a registered worktree of this repo on wbranch
-            owned = False
-            try:
-                if (
-                    _git_common_dir(wt_path) == _git_common_dir(main_repo_root)
-                    and _git_current_branch(wt_path) == wbranch
-                ):
-                    owned = True
-            except UsageError:
-                owned = False
-            if not owned:
+            if not _owns_worker_worktree(main_repo_root, wt_path, wbranch):
                 return _emit(
                     {
                         "status": "worktree_path_conflict",
@@ -1747,8 +1797,8 @@ def _cleanup_slug_worktrees(
         if proc.returncode == 0:
             deleted_branches.append(wb)
 
-    slug_dir = (main_repo_root.parent / f"{main_repo_root.name}.worktrees" / slug).resolve()
-    if slug_dir.is_dir():
+    slug_dir = _worker_worktree_dir(main_repo_root, slug)
+    if removed_worktrees:
         try:
             slug_dir.rmdir()
         except OSError:
@@ -1774,6 +1824,8 @@ def cmd_worktree_cleanup(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     with _integration_lock(main_repo_root, slug):
+        if _plan_changed(main_repo_root, plan_rel, head_sha, _git_head_sha(main_repo_root)):
+            return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         ok, payload = _cleanup_slug_worktrees(main_repo_root, slug, force=bool(args.force))
         return _emit(payload, 0 if ok else 1)
 
@@ -1810,6 +1862,9 @@ def cmd_handback(args: argparse.Namespace) -> int:
             },
             1,
         )
+
+    if not _owns_worker_worktree(main_repo_root, wt_root, wbranch):
+        return _emit({"status": "worktree_path_conflict", "task_id": task_id, "path": str(wt_root)}, 1)
 
     int_branch = _git_config_get(main_repo_root, f"branch.{wbranch}.execplanBaseBranch") or _git_current_branch(main_repo_root) or "HEAD"
     receipt_rel = _task_receipt_rel(plan_rel, task_id)
@@ -1850,7 +1905,7 @@ def cmd_handback(args: argparse.Namespace) -> int:
 
         # Idempotency Case B: crash recovery - ONLY receipt file is dirty/untracked and matches HEAD
         if not _git_is_clean(wt_root):
-            st_proc = _git(["status", "--porcelain", "-z", "-uall"], cwd=wt_root, check=True)
+            st_proc = _git(["status", "--porcelain", "-z", "-uall", "--ignore-submodules=none"], cwd=wt_root, check=True)
             dirty_paths: list[str] = []
             for entry in st_proc.stdout.split(b"\0"):
                 if not entry:
@@ -1900,7 +1955,10 @@ def cmd_handback(args: argparse.Namespace) -> int:
         mb_proc = _git(["merge-base", wt_head, int_branch], cwd=wt_root, check=True)
         base_sha = mb_proc.stdout.decode().strip()
 
-        results = [_run_local_check(c, work_root=wt_root, slug=slug, owner_id=task_id) for c in task["required_checks"]]
+        results = [
+            _run_local_check(c, work_root=wt_root, slug=slug, owner_id=task_id, expected_head=wt_head)
+            for c in task["required_checks"]
+        ]
         failed = [r for r in results if r["outcome"] != "pass"]
         if failed:
             return _emit(
@@ -2053,7 +2111,10 @@ def cmd_merge(args: argparse.Namespace) -> int:
         if _git_has_merge_head(main_repo_root) or not _git_is_clean(main_repo_root):
             return _emit({"status": "dirty_integration", "task_id": task_id}, 1)
 
-        head_sha = _git_head_sha(main_repo_root)
+        locked_head = _git_head_sha(main_repo_root)
+        if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
+            return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
+        head_sha = locked_head
         wbranch = _worker_branch_name(slug, task_id)
         tip_proc = _git(["rev-parse", "--verify", f"refs/heads/{wbranch}^{{commit}}"], cwd=main_repo_root)
         if tip_proc.returncode != 0:
@@ -2062,25 +2123,6 @@ def cmd_merge(args: argparse.Namespace) -> int:
 
         receipt_rel = _task_receipt_rel(plan_rel, task_id)
         tip_receipt_bytes = _git_show_bytes(main_repo_root, f"{tip_sha}:{receipt_rel}")
-
-        # Idempotent already_merged check
-        if _git_is_ancestor(main_repo_root, tip_sha, head_sha) and tip_receipt_bytes is not None:
-            head_receipt_bytes = _git_show_bytes(main_repo_root, f"{head_sha}:{receipt_rel}")
-            if head_receipt_bytes == tip_receipt_bytes:
-                return _emit(
-                    {
-                        "status": "already_merged",
-                        "task_id": task_id,
-                        "worker_tip": tip_sha,
-                        "integration_head": head_sha,
-                    },
-                    0,
-                )
-
-        # Enforce DAG / replacement / approval readiness
-        readiness_blockers = _check_task_readiness(main_repo_root, head_sha, plan_rel, plan, task_id)
-        if readiness_blockers:
-            return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
 
         if tip_receipt_bytes is None:
             return _emit({"status": "uncommitted_receipt", "task_id": task_id, "branch": wbranch}, 1)
@@ -2132,6 +2174,25 @@ def cmd_merge(args: argparse.Namespace) -> int:
                 1,
             )
 
+        # Idempotent already_merged check
+        if _git_is_ancestor(main_repo_root, tip_sha, head_sha):
+            head_receipt_bytes = _git_show_bytes(main_repo_root, f"{head_sha}:{receipt_rel}")
+            if head_receipt_bytes == tip_receipt_bytes:
+                return _emit(
+                    {
+                        "status": "already_merged",
+                        "task_id": task_id,
+                        "worker_tip": tip_sha,
+                        "integration_head": head_sha,
+                    },
+                    0,
+                )
+
+        # Enforce DAG / replacement / approval readiness
+        readiness_blockers = _check_task_readiness(main_repo_root, head_sha, plan_rel, plan, task_id)
+        if readiness_blockers:
+            return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
+
         symlink_violations = _check_symlinks_in_diff(main_repo_root, base_sha, tip_sha, task["write_scope"])
         if symlink_violations:
             return _emit(
@@ -2163,12 +2224,17 @@ def cmd_merge(args: argparse.Namespace) -> int:
             )
 
         # Staged integration-delta check
-        staged_proc = _git(["diff", "--cached", "--name-only", "-z", "--no-renames", "HEAD"], cwd=main_repo_root, check=True)
+        staged_proc = _git(["diff", "--cached", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", "HEAD"], cwd=main_repo_root, check=True)
         staged_paths = [p.decode("utf-8", errors="replace") for p in staged_proc.stdout.split(b"\0") if p]
+        reserved_files, reserved_dirs = _reserved_plan_paths(plan_rel)
         unauthorized = [
             p
             for p in staged_paths
-            if p != receipt_rel and not any(glob_match(pat, p) for pat in task["write_scope"])
+            if p != receipt_rel and (
+                p in reserved_files
+                or any(p == d or p.startswith(d + "/") for d in reserved_dirs)
+                or not any(glob_match(pat, p) for pat in task["write_scope"])
+            )
         ]
         staged_receipt_bytes = _git_show_bytes(main_repo_root, f":{receipt_rel}")
         if unauthorized or staged_receipt_bytes != tip_receipt_bytes:
@@ -2244,20 +2310,22 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
         if not _git_is_clean(main_repo_root):
             return _emit({"status": "dirty_integration", "milestone_id": mid}, 1)
 
-        head_sha = _git_head_sha(main_repo_root)
+        locked_head = _git_head_sha(main_repo_root)
+        if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
+            return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
+        head_sha = locked_head
 
         # Verify prerequisite milestones are met
-        for pre_mid in milestone["prerequisites"]:
-            pre_rec, _ = _load_milestone_receipt(main_repo_root, head_sha, plan_rel, plan, miles_by_id[pre_mid])
-            if pre_rec is None or pre_rec.get("status") != "met":
-                return _emit(
-                    {
-                        "status": "prerequisite_milestone_open",
-                        "milestone_id": mid,
-                        "waiting_on": pre_mid,
-                    },
-                    1,
-                )
+        waiting_on = _unmet_milestone_prerequisite(main_repo_root, head_sha, plan_rel, plan, milestone)
+        if waiting_on is not None:
+            return _emit(
+                {
+                    "status": "prerequisite_milestone_open",
+                    "milestone_id": mid,
+                    "waiting_on": waiting_on,
+                },
+                1,
+            )
 
         # Parse and validate --record-json payloads first so pre-promotion manual approval can be detected
         decl_checks_by_id = {c["id"]: c for c in milestone["required_checks"]}
@@ -2426,7 +2494,9 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
                 for decl in milestone["required_checks"]:
                     cid = decl["id"]
                     if decl["runner"] == "local":
-                        res = _run_local_check(decl, work_root=main_repo_root, slug=slug, owner_id=mid)
+                        res = _run_local_check(
+                            decl, work_root=main_repo_root, slug=slug, owner_id=mid, expected_head=head_sha
+                        )
                         final_checks.append(res)
                         if res["outcome"] != "pass":
                             local_failures.append(res)
@@ -2532,6 +2602,8 @@ def cmd_closeout(args: argparse.Namespace) -> int:
         if _git_has_merge_head(main_repo_root) or not _git_is_clean(main_repo_root):
             return _emit({"status": "dirty_integration", "slug": slug}, 1)
         cur_head = _git_head_sha(main_repo_root)
+        if _plan_changed(main_repo_root, plan_rel, head_sha, cur_head):
+            return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         blockers = _evaluate_closeout_blockers(main_repo_root, cur_head, plan_rel, plan)
         if blockers:
             return _emit({"status": "closeout_blocked", "slug": slug, "head_sha": cur_head, "blockers": blockers}, 1)

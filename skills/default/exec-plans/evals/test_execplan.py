@@ -405,6 +405,24 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertNotIn("Traceback", res.stderr)
             self.assertFalse(json.loads(res.stdout)["valid"])
 
+    def test_malformed_decision_refs_report_errors_on_disk_and_at_revision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            plan = make_valid_plan()
+            plan["tasks"][0]["decision_refs"] = None
+            pdir = self.make_plan_dir(root, plan=plan)
+            git(root, "add", ".")
+            git(root, "commit", "-m", "draft plan")
+            for revision in [(), ("--rev", "HEAD")]:
+                with self.subTest(revision=revision):
+                    res = self.run_cli("validate", str(pdir), "--json", *revision, cwd=root)
+                    self.assertNotIn("Traceback", res.stderr)
+                    self.assertEqual(res.returncode, 1)
+                    result = json.loads(res.stdout)
+                    self.assertFalse(result["valid"])
+                    self.assertTrue(any("decision_refs" in error for error in result["errors"]))
+
 
 if __name__ == "__main__":
     unittest.main()

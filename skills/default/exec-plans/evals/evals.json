@@ -24,7 +24,11 @@
         "plan_dir": "brain/plans/cache-refactor",
         "must_pass_execplan_validate": true,
         "no_status_md": true,
-        "plan_md_mentions_any": ["alternative", "option", "tradeoff", "design"]
+        "workflow_evidence": [
+          "The trace shows independent read-only exploration assignments in parallel before authoring.",
+          "The trace shows a fresh codebase-design critique of the alternatives before the decision.",
+          "plan.md compares concrete alternatives and records the critique's ranking, rationale, and effect on the chosen design."
+        ]
       }
     },
     {

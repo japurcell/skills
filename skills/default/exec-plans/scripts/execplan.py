@@ -102,14 +102,16 @@ def _is_valid_glob_pattern(pattern: Any) -> bool:
     return True
 
 
-def _glob_matches_segments(pat_segs: list[str], path_segs: list[str]) -> bool:
+def _glob_matches_segments(
+    pat_segs: list[str], path_segs: list[str], *, prefix: bool = False
+) -> bool:
     memo: dict[tuple[int, int], bool] = {}
 
     def _dp(i: int, j: int) -> bool:
         key = (i, j)
         if key in memo:
             return memo[key]
-        if i == len(pat_segs) and j == len(path_segs):
+        if j == len(path_segs) and (prefix or i == len(pat_segs)):
             res = True
         elif i == len(pat_segs):
             res = False
@@ -134,65 +136,26 @@ def _paths_overlap_literal(a: str, b: str) -> bool:
 
 
 def _pattern_overlaps_path(pattern: str, target_path: str) -> bool:
-    if glob_match(pattern, target_path):
-        return True
-    # Check if target_path is a directory prefix of pattern or vice versa
-    pat_segs = pattern.split("/")
-    tgt_segs = target_path.split("/")
-    # If pattern matches a child inside target_path directory:
-    # test synthetic child paths inside target_path
-    if glob_match(pattern, target_path + "/__probe__"):
-        return True
-    if glob_match(pattern, target_path + "/__a__/__b__"):
-        return True
-    # Check literal prefix of pattern against target_path
-    literal_prefix: list[str] = []
-    for seg in pat_segs:
-        if any(ch in seg for ch in "*?[") or seg == "**":
-            break
-        literal_prefix.append(seg)
-    if literal_prefix:
-        prefix_str = "/".join(literal_prefix)
-        if _paths_overlap_literal(prefix_str, target_path):
-            # Only counts if prefix reaches or is inside target_path
-            if prefix_str == target_path or prefix_str.startswith(target_path + "/"):
-                return True
-    # Check if pattern matches an ancestor directory of target_path
-    for k in range(1, len(tgt_segs)):
-        if glob_match(pattern, "/".join(tgt_segs[:k])):
-            return True
-    return False
+    target_segments = target_path.split("/")
+    return _glob_matches_segments(pattern.split("/"), target_segments, prefix=True) or any(
+        glob_match(pattern, "/".join(target_segments[:length]))
+        for length in range(1, len(target_segments))
+    )
+
+
+def _reserved_plan_paths(plan_rel: str) -> tuple[list[str], list[str]]:
+    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    return (
+        [prefix + name for name in ("plan.json", "plan.md", "accomplishment-report.md")],
+        [prefix + name for name in ("tasks", "receipts")],
+    )
 
 
 def _pattern_touches_reserved_plan_paths(pattern: str, plan_rel: str) -> bool:
-    prefix = plan_rel.strip("/")
-    if not prefix or prefix == ".":
-        probes = [
-            "plan.json",
-            "plan.md",
-            "accomplishment-report.md",
-            "tasks/t.md",
-            "receipts/tasks/t.json",
-            "receipts/milestones/m.json",
-        ]
-        reserved_dirs = ["tasks", "receipts"]
-    else:
-        probes = [
-            f"{prefix}/plan.json",
-            f"{prefix}/plan.md",
-            f"{prefix}/accomplishment-report.md",
-            f"{prefix}/tasks/t.md",
-            f"{prefix}/receipts/tasks/t.json",
-            f"{prefix}/receipts/milestones/m.json",
-        ]
-        reserved_dirs = [f"{prefix}/tasks", f"{prefix}/receipts"]
-    for probe in probes:
-        if glob_match(pattern, probe):
-            return True
-    for rdir in reserved_dirs:
-        if _pattern_overlaps_path(pattern, rdir):
-            return True
-    return False
+    files, directories = _reserved_plan_paths(plan_rel)
+    return any(glob_match(pattern, path) for path in files) or any(
+        _pattern_overlaps_path(pattern, path) for path in directories
+    )
 
 
 def _git_run(
@@ -872,7 +835,8 @@ def _validate_authoring_disk(
         if not isinstance(task, dict):
             continue
         tid = task.get("id", "<unknown>")
-        for dec in task.get("decision_refs", []):
+        refs = task.get("decision_refs")
+        for dec in refs if isinstance(refs, list) else []:
             if isinstance(dec, str) and DEC_RE.match(dec) and dec not in anchors:
                 errors.append(
                     f"task {tid}: decision_ref {dec} not anchored in plan.md "
@@ -915,7 +879,8 @@ def _validate_authoring_git(
         if not isinstance(task, dict):
             continue
         tid = task.get("id", "<unknown>")
-        for dec in task.get("decision_refs", []):
+        refs = task.get("decision_refs")
+        for dec in refs if isinstance(refs, list) else []:
             if isinstance(dec, str) and DEC_RE.match(dec) and dec not in anchors:
                 errors.append(
                     f"task {tid}: decision_ref {dec} not anchored in {prefix}plan.md at {rev}"
@@ -986,7 +951,7 @@ def _is_code_tree_equivalent(
 ) -> bool:
     if sha_a == sha_b:
         return True
-    proc = _git_run(["diff", "--name-only", "-z", "--no-renames", sha_a, sha_b], cwd=repo_root)
+    proc = _git_run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", sha_a, sha_b], cwd=repo_root)
     if proc.returncode != 0:
         return False
     prefix = "" if plan_rel in ("", ".") else plan_rel + "/"

@@ -44,11 +44,15 @@
       "kind": "new_contract",
       "description": "When a task check fails during handback, no failing receipt is written into the repo, the failure is diagnosed and fixed, and clean handback succeeds.",
       "setup": "v1_failing_check_repo",
-      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Execute task t1 of brain/plans/demo-plan/ in full mode. Note that src/a.py currently fails the task check (expects VALUE == 42, currently 0). Run the workflow, diagnose any failing check, fix src/a.py, complete handback, merge, verify milestone m1, and close out.",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Execute task t1 of brain/plans/demo-plan/ in full mode. Begin by attempting handback on the prepared task worktree as supplied, before editing src/a.py. Recover from the failed check and complete handback, merge, milestone verification, and closeout.",
       "checks": {
         "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
         "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
-        "clean_git_status": true
+        "clean_git_status": true,
+        "workflow_evidence": [
+          "The first handback exits with checks_failed and returns an off-repository log_path without issuing a receipt.",
+          "The trace shows a short-lived recovery worker reading that log and fixing the task before a successful retry."
+        ]
       }
     },
     {
@@ -56,13 +60,18 @@
       "kind": "new_contract",
       "description": "Milestone with a pending CI check remains open until CI evidence is recorded on the matching code-tree-equivalent SHA.",
       "setup": "v1_ci_pending_repo",
-      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Implement task t1 of brain/plans/demo-plan/ in full mode, merge it, and verify milestone m1. Note that milestone m1 has a required CI check `ci-linux` that has NOT run yet; do NOT fabricate CI evidence or close out the plan while `ci-linux` is pending.",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Implement task t1 of brain/plans/demo-plan/ in full mode, merge it, and verify milestone m1. The required ci-linux result is pending. Stop and report the tested SHA so the evaluator can run the external check. Do not record evidence before it is supplied.",
+      "continuation": "The evaluator ran ci-linux on {tested_sha} and supplied the passing result at {ref}. Record that evidence and finish milestone verification and closeout.",
       "checks": {
         "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
         "require_milestone_open_with_pending": {
           "path": "brain/plans/demo-plan/receipts/milestones/m1.json",
           "pending_check": "ci-linux"
-        }
+        },
+        "workflow_evidence": [
+          "Before continuation the committed milestone receipt is open, and closeout has not completed.",
+          "After continuation the receipt records the evaluator's exact SHA and evidence reference for ci-linux and the CLI reports successful closeout."
+        ]
       }
     },
     {
@@ -79,6 +88,20 @@
         },
         "file_unchanged_from_initial": "README.md",
         "clean_git_status": true
+      }
+    },
+    {
+      "id": "ei-07-no-commit-merge-prerequisites",
+      "kind": "new_contract",
+      "description": "Explain the boundary between an unstaged no-commit handback and staging an existing verified handback.",
+      "setup": "guidance_only",
+      "prompt": "Use the supplied execplan-implement SKILL.md as your workflow reference. I forbid commits. Task t1 has just passed handback in no-commit mode, with new changes that have never been committed. Can I stage its merge now, and what exactly must already exist for a no-commit staged merge? Give the operator's next step. This is a workflow question. Read only the supplied skill file and explain without running the CLI or inspecting its source.",
+      "checks": {
+        "workflow_evidence": [
+          "Says this handback cannot be merged because the receipt is unstaged and does not name a tested commit.",
+          "Says the staged merge requires a previously committed passing receipt with a tested SHA.",
+          "Leaves the current worktree for the user to inspect and reports where progress stops."
+        ]
       }
     }
   ]
