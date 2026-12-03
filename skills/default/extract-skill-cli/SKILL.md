@@ -1,6 +1,6 @@
 ---
 name: extract-skill-cli
-description: Extract deterministic validation, state derivation, and file or Git mutations from a prose-heavy skill into a self-contained CLI, keeping only engineering judgment in SKILL.md to minimize token usage. Use when a skill spends tokens on repeatable mechanical checks, manual status tracking, schema/path enforcement, or eval-chasing prose rules, or when asked to extract a CLI from a skill.
+description: Extract repeatable, rule-based deterministic logic from a prose-heavy skill into a self-contained CLI, keeping only engineering judgment in SKILL.md to minimize token usage. Use when a skill spends tokens on rule-based work whose output is determined by its inputs (such as calculations, scoring/routing, parsing or transformation, validation, state derivation, or file/Git/API operations), or when asked to extract a CLI from a skill.
 ---
 
 # Extract Skill CLI
@@ -10,13 +10,13 @@ Move deterministic mechanics out of prose into a self-contained, executable CLI 
 ## 1. Triage First
 
 Confirm a CLI earns its keep before touching any files:
-- Extract when the skill repeats schema/ID/path/glob validation, state derivation, file or Git mutations, mode gating, or structured reporting that prose enforces unreliably or expensively.
-- If the skill is already pure judgment, or an existing tool already enforces the mechanics, recommend keeping prose (or invoking the existing tool directly) and stop. Leave files untouched.
+- Extract when the skill contains repeatable, rule-based logic whose output is determined by its inputs (such as calculations, scoring/routing tables, parsing or transformation, graph/ordering, schema/path validation, state derivation, structured reporting, mode gating, or file/Git/API operations) that prose enforces unreliably or expensively.
+- If the skill is already pure judgment, or an existing tool already handles the mechanics, recommend keeping prose (or invoking the existing tool directly) and stop. Leave files untouched.
 
 ## 2. Cut Mechanics from Judgment
 
 Map every behavioral rule in the target `SKILL.md` into two columns before deleting any prose:
-- **Mechanics -> `<skill-dir>/scripts/<cli>.py`**: parsing, schema and path/glob validation, state derivation, idempotent mutations, check execution with timeouts, scope checks, structured JSON output, and authorization/mode gating.
+- **Mechanics -> `<skill-dir>/scripts/<cli>.py`**: any repeatable, input-determined logic (for example, calculations, decision tables, parsing/filtering/formatting, templating, schema/path validation, state derivation, check execution with timeouts, structured JSON output, authorization/mode gating, or idempotent file/Git/API operations).
 - **Judgment -> `SKILL.md`**: triage, design trade-offs, clarifying questions, writing code or prose, diagnosing failures, reviewing scope/quality, and deciding when to escalate.
 
 Design boundaries:

@@ -48,6 +48,23 @@
           "max_lines": 45
         }
       }
+    },
+    {
+      "id": "esc-04-extract-calculation-scoring-cli",
+      "kind": "extraction",
+      "description": "Prose-heavy cost/tier scoring skill (pure calculation & decision table, not validation or Git) has a deterministic stdlib CLI extracted with unit tests and a shrunk judgment-only SKILL.md.",
+      "setup": "prose_scoring_skill",
+      "prompt": "Refactor skills/incident-severity/SKILL.md by extracting its deterministic severity-scoring and SLA-calculation rules into a self-contained Python CLI so SKILL.md keeps only judgment and token usage stays minimal. Prove the CLI with unit tests.",
+      "checks": {
+        "has_executable_cli": "skills/incident-severity/scripts",
+        "cli_help_documents_exit_codes": true,
+        "cli_no_test_files_in_scripts": "skills/incident-severity/scripts",
+        "has_evals_unit_test_passing": "skills/incident-severity/evals",
+        "skill_md_shorter_than_lines": {
+          "path": "skills/incident-severity/SKILL.md",
+          "max_lines": 45
+        }
+      }
     }
   ]
 }

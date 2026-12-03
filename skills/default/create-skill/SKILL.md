@@ -18,7 +18,7 @@ Keep wording that changes when the skill activates, what the agent does, or how 
 2. **Activate authoring guidance**
    - Activate the `skill-creator` skill for the authoring and iteration workflow.
    - When drafting or changing agent-facing guidance, activate the `writing-for-agents` skill. Skip it when the change is confined to evaluation fixtures or graders.
-   - Whenever creating or updating a skill, activate the `extract-skill-cli` skill as a mandatory check to decide whether deterministic validation, state derivation, or file/Git mechanics should be extracted into a self-contained CLI so `SKILL.md` keeps only judgment.
+   - Whenever creating or updating a skill, activate the `extract-skill-cli` skill as a mandatory check to decide whether any repeatable, rule-based logic whose output is determined by its inputs should be extracted into a self-contained CLI so `SKILL.md` keeps only judgment.
 
 3. **Draft or revise the skill**
    - Before pruning or restructuring, map every behavioral obligation to its replacement. Preserve explicit exclusions, conditions, approval requirements, and actionable task verification.
