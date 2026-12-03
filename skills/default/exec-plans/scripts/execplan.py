@@ -1,0 +1,1349 @@
+#!/usr/bin/env python3
+"""Self-contained ExecPlan v1 authoring, validation, and status CLI."""
+
+from __future__ import annotations
+
+import argparse
+from collections import deque
+import fnmatch
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+from typing import Any
+
+
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+DEC_RE = re.compile(r"^DEC-[0-9]{2,4}$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+
+TOP_LEVEL_KEYS = {"schema_version", "slug", "title", "milestones", "tasks", "replacement"}
+MILESTONE_KEYS = {"id", "title", "prerequisites", "required_checks"}
+TASK_KEYS = {
+    "id",
+    "milestone",
+    "title",
+    "prerequisites",
+    "write_scope",
+    "outputs",
+    "required_checks",
+    "decision_refs",
+    "brief_file",
+    "stop_condition",
+}
+LOCAL_CHECK_KEYS = {"id", "runner", "cmd", "cwd", "timeout_seconds"}
+EXTERNAL_CHECK_KEYS = {"id", "runner", "description"}
+REPLACEMENT_KEYS = {"probes", "original", "candidate", "comparison", "promotion"}
+CANDIDATE_KEYS = {"task_id", "paths"}
+COMPARISON_KEYS = {"task_id"}
+PROMOTION_KEYS = {"task_id", "approval_check_id"}
+
+
+class UsageError(Exception):
+    """Raised for exit-2 CLI, malformed JSON, schema_version, or Git errors."""
+
+
+def _install_signal_handlers() -> None:
+    def _handle(signum: int, _frame: Any) -> None:
+        sys.exit(128 + signum)
+
+    signal.signal(signal.SIGINT, _handle)
+    signal.signal(signal.SIGTERM, _handle)
+
+
+def _loads_strict_json(raw: str, source: str) -> Any:
+    def _reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        obj: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in obj:
+                raise UsageError(f"{source}: duplicate JSON key {key!r}")
+            obj[key] = value
+        return obj
+
+    try:
+        return json.loads(raw, object_pairs_hook=_reject_duplicates)
+    except UsageError:
+        raise
+    except json.JSONDecodeError as exc:
+        raise UsageError(f"{source}: invalid JSON: {exc}") from exc
+
+
+def _is_int(value: Any) -> bool:
+    return type(value) is int
+
+
+def _is_nonempty_str(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _is_normalized_posix_path(path: Any, *, allow_dot: bool = False) -> bool:
+    if not isinstance(path, str) or not path:
+        return False
+    if allow_dot and path == ".":
+        return True
+    if "\\" in path or path.startswith("/") or path.endswith("/"):
+        return False
+    segments = path.split("/")
+    for seg in segments:
+        if seg in ("", ".", ".."):
+            return False
+    return True
+
+
+def _is_valid_glob_pattern(pattern: Any) -> bool:
+    if not _is_normalized_posix_path(pattern, allow_dot=False):
+        return False
+    for seg in pattern.split("/"):
+        if "**" in seg and seg != "**":
+            return False
+    return True
+
+
+def _glob_matches_segments(pat_segs: list[str], path_segs: list[str]) -> bool:
+    memo: dict[tuple[int, int], bool] = {}
+
+    def _dp(i: int, j: int) -> bool:
+        key = (i, j)
+        if key in memo:
+            return memo[key]
+        if i == len(pat_segs) and j == len(path_segs):
+            res = True
+        elif i == len(pat_segs):
+            res = False
+        elif pat_segs[i] == "**":
+            res = _dp(i + 1, j) or (j < len(path_segs) and _dp(i, j + 1))
+        elif j == len(path_segs):
+            res = False
+        else:
+            res = fnmatch.fnmatchcase(path_segs[j], pat_segs[i]) and _dp(i + 1, j + 1)
+        memo[key] = res
+        return res
+
+    return _dp(0, 0)
+
+
+def glob_match(pattern: str, path: str) -> bool:
+    return _glob_matches_segments(pattern.split("/"), path.split("/"))
+
+
+def _paths_overlap_literal(a: str, b: str) -> bool:
+    return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def _pattern_overlaps_path(pattern: str, target_path: str) -> bool:
+    if glob_match(pattern, target_path):
+        return True
+    # Check if target_path is a directory prefix of pattern or vice versa
+    pat_segs = pattern.split("/")
+    tgt_segs = target_path.split("/")
+    # If pattern matches a child inside target_path directory:
+    # test synthetic child paths inside target_path
+    if glob_match(pattern, target_path + "/__probe__"):
+        return True
+    if glob_match(pattern, target_path + "/__a__/__b__"):
+        return True
+    # Check literal prefix of pattern against target_path
+    literal_prefix: list[str] = []
+    for seg in pat_segs:
+        if any(ch in seg for ch in "*?[") or seg == "**":
+            break
+        literal_prefix.append(seg)
+    if literal_prefix:
+        prefix_str = "/".join(literal_prefix)
+        if _paths_overlap_literal(prefix_str, target_path):
+            # Only counts if prefix reaches or is inside target_path
+            if prefix_str == target_path or prefix_str.startswith(target_path + "/"):
+                return True
+    # Check if pattern matches an ancestor directory of target_path
+    for k in range(1, len(tgt_segs)):
+        if glob_match(pattern, "/".join(tgt_segs[:k])):
+            return True
+    return False
+
+
+def _pattern_touches_reserved_plan_paths(pattern: str, plan_rel: str) -> bool:
+    prefix = plan_rel.strip("/")
+    if not prefix or prefix == ".":
+        probes = [
+            "plan.json",
+            "plan.md",
+            "accomplishment-report.md",
+            "tasks/t.md",
+            "receipts/tasks/t.json",
+            "receipts/milestones/m.json",
+        ]
+        reserved_dirs = ["tasks", "receipts"]
+    else:
+        probes = [
+            f"{prefix}/plan.json",
+            f"{prefix}/plan.md",
+            f"{prefix}/accomplishment-report.md",
+            f"{prefix}/tasks/t.md",
+            f"{prefix}/receipts/tasks/t.json",
+            f"{prefix}/receipts/milestones/m.json",
+        ]
+        reserved_dirs = [f"{prefix}/tasks", f"{prefix}/receipts"]
+    for probe in probes:
+        if glob_match(pattern, probe):
+            return True
+    for rdir in reserved_dirs:
+        if _pattern_overlaps_path(pattern, rdir):
+            return True
+    return False
+
+
+def _git_run(
+    args: list[str],
+    *,
+    cwd: Path,
+    check: bool = False,
+) -> subprocess.CompletedProcess[bytes]:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if check and proc.returncode != 0:
+        err = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise UsageError(f"git {' '.join(args)} failed: {err}")
+    return proc
+
+
+def _resolve_main_repo_root(start_dir: Path) -> Path | None:
+    proc = _git_run(["worktree", "list", "--porcelain", "-z"], cwd=start_dir)
+    if proc.returncode != 0:
+        return None
+    tokens = proc.stdout.split(b"\0")
+    first_worktree: str | None = None
+    in_first = False
+    for tok in tokens:
+        if not tok:
+            if in_first:
+                break
+            continue
+        text = tok.decode("utf-8", errors="replace")
+        if text.startswith("worktree "):
+            if first_worktree is None:
+                first_worktree = text[len("worktree "):]
+                in_first = True
+            else:
+                break
+        elif in_first and text == "bare":
+            raise UsageError("bare Git repositories are not supported")
+    if first_worktree is None:
+        return None
+    return Path(first_worktree).resolve()
+
+
+def _normalize_plan_rel(plan_dir_arg: str, repo_root: Path | None) -> tuple[Path, str]:
+    raw_path = Path(plan_dir_arg)
+    abs_path = (Path.cwd() / raw_path).resolve() if not raw_path.is_absolute() else raw_path.resolve()
+    if repo_root is not None:
+        try:
+            rel = abs_path.relative_to(repo_root).as_posix()
+            return abs_path, rel
+        except ValueError:
+            pass
+    # Fallback when outside Git repo: try relative to cwd first
+    try:
+        rel = abs_path.relative_to(Path.cwd().resolve()).as_posix()
+        return abs_path, rel
+    except ValueError:
+        pass
+    rel_clean = plan_dir_arg.replace("\\", "/").strip("/")
+    while rel_clean.startswith("./"):
+        rel_clean = rel_clean[2:]
+    return abs_path, rel_clean or "."
+
+
+def _git_show_text(repo_root: Path, rev: str, rel_path: str) -> str | None:
+    proc = _git_run(["show", f"{rev}:{rel_path}"], cwd=repo_root)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout.decode("utf-8", errors="replace")
+
+
+def _git_tree_mode(repo_root: Path, rev: str, rel_path: str) -> str | None:
+    proc = _git_run(["ls-tree", "-z", rev, "--", rel_path], cwd=repo_root)
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    entry = proc.stdout.split(b"\0")[0].decode("utf-8", errors="replace")
+    if not entry:
+        return None
+    meta = entry.split("\t", 1)[0]
+    parts = meta.split(" ")
+    return parts[0] if parts else None
+
+
+def _git_list_tree_files(repo_root: Path, rev: str, rel_dir: str) -> list[str]:
+    prefix = rel_dir.strip("/")
+    args = ["ls-tree", "-r", "--name-only", "-z", rev]
+    if prefix and prefix != ".":
+        args.extend(["--", prefix])
+    proc = _git_run(args, cwd=repo_root)
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    return [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\0") if p]
+
+
+def _check_cycles_and_reachability(
+    nodes: list[str],
+    prereqs: dict[str, list[str]],
+) -> tuple[list[str], dict[str, set[str]]]:
+    """Return (cycle_errors, transitive_prerequisites_map)."""
+    errors: list[str] = []
+    indegree = {n: 0 for n in nodes}
+    dependents: dict[str, list[str]] = {n: [] for n in nodes}
+    for node in nodes:
+        for pre in prereqs.get(node, []):
+            if pre in indegree:
+                indegree[node] += 1
+                dependents[pre].append(node)
+
+    queue = deque(n for n in nodes if indegree[n] == 0)
+    topo: list[str] = []
+    while queue:
+        cur = queue.popleft()
+        topo.append(cur)
+        for nxt in dependents[cur]:
+            indegree[nxt] -= 1
+            if indegree[nxt] == 0:
+                queue.append(nxt)
+
+    if len(topo) != len(nodes):
+        cyclic = sorted(set(nodes) - set(topo))
+        errors.append(f"dependency cycle detected involving: {', '.join(cyclic)}")
+        return errors, {}
+
+    trans: dict[str, set[str]] = {}
+    for node in topo:
+        ancestors: set[str] = set()
+        for pre in prereqs.get(node, []):
+            if pre in trans:
+                ancestors.add(pre)
+                ancestors.update(trans[pre])
+        trans[node] = ancestors
+    return errors, trans
+
+
+def validate_plan_data(
+    data: Any,
+    *,
+    plan_rel: str,
+) -> list[str]:
+    """Validate plan.json v1 schema and semantic invariants (shared contract)."""
+    if not isinstance(data, dict):
+        return ["plan.json top-level value must be a JSON object"]
+
+    if "schema_version" in data:
+        sv = data["schema_version"]
+        if not (_is_int(sv) and sv == 1):
+            raise UsageError(f"unsupported schema_version: {sv!r} (expected 1)")
+
+    errors: list[str] = []
+    unknown_top = sorted(set(data.keys()) - TOP_LEVEL_KEYS)
+    if unknown_top:
+        errors.append(f"unknown top-level keys: {', '.join(unknown_top)}")
+
+    for req in ("schema_version", "slug", "title", "milestones", "tasks"):
+        if req not in data:
+            errors.append(f"missing required top-level key: {req}")
+
+    slug = data.get("slug")
+    if not isinstance(slug, str) or not ID_RE.match(slug):
+        errors.append(f"invalid slug {slug!r}: must match {ID_RE.pattern}")
+
+    if not _is_nonempty_str(data.get("title")):
+        errors.append("title must be a non-empty string")
+
+    milestones_raw = data.get("milestones")
+    tasks_raw = data.get("tasks")
+
+    milestones_by_id: dict[str, dict[str, Any]] = {}
+    milestone_prereqs: dict[str, list[str]] = {}
+    milestone_checks: dict[str, dict[str, dict[str, Any]]] = {}
+
+    if not isinstance(milestones_raw, list) or len(milestones_raw) == 0:
+        errors.append("milestones must be a non-empty array")
+    else:
+        for idx, m in enumerate(milestones_raw):
+            ctx = f"milestones[{idx}]"
+            if not isinstance(m, dict):
+                errors.append(f"{ctx} must be an object")
+                continue
+            unknown = sorted(set(m.keys()) - MILESTONE_KEYS)
+            if unknown:
+                errors.append(f"{ctx}: unknown keys: {', '.join(unknown)}")
+            for req in MILESTONE_KEYS:
+                if req not in m:
+                    errors.append(f"{ctx}: missing required key {req}")
+            mid = m.get("id")
+            if not isinstance(mid, str) or not ID_RE.match(mid):
+                errors.append(f"{ctx}: invalid id {mid!r}")
+                continue
+            if mid in milestones_by_id:
+                errors.append(f"duplicate milestone id: {mid}")
+                continue
+            milestones_by_id[mid] = m
+            if not _is_nonempty_str(m.get("title")):
+                errors.append(f"milestone {mid}: title must be a non-empty string")
+            prereqs = m.get("prerequisites")
+            if not isinstance(prereqs, list) or not all(isinstance(p, str) for p in prereqs):
+                errors.append(f"milestone {mid}: prerequisites must be a list of strings")
+                milestone_prereqs[mid] = []
+            else:
+                milestone_prereqs[mid] = prereqs
+
+            checks_raw = m.get("required_checks")
+            milestone_checks[mid] = {}
+            if not isinstance(checks_raw, list):
+                errors.append(f"milestone {mid}: required_checks must be a list")
+            else:
+                for cidx, chk in enumerate(checks_raw):
+                    _validate_check(
+                        chk,
+                        owner=f"milestone {mid}.required_checks[{cidx}]",
+                        allow_external=True,
+                        seen=milestone_checks[mid],
+                        errors=errors,
+                    )
+
+    for mid, prereqs in milestone_prereqs.items():
+        seen_p: set[str] = set()
+        for pre in prereqs:
+            if pre == mid:
+                errors.append(f"milestone {mid}: cannot depend on itself")
+            elif pre not in milestones_by_id:
+                errors.append(f"milestone {mid}: unknown prerequisite milestone {pre!r}")
+            if pre in seen_p:
+                errors.append(f"milestone {mid}: duplicate prerequisite {pre!r}")
+            seen_p.add(pre)
+
+    m_cycle_errs, m_trans = _check_cycles_and_reachability(
+        list(milestones_by_id.keys()), milestone_prereqs
+    )
+    for err in m_cycle_errs:
+        errors.append(f"milestones: {err}")
+
+    tasks_by_id: dict[str, dict[str, Any]] = {}
+    task_prereqs: dict[str, list[str]] = {}
+    task_checks: dict[str, dict[str, dict[str, Any]]] = {}
+
+    if not isinstance(tasks_raw, list) or len(tasks_raw) == 0:
+        errors.append("tasks must be a non-empty array")
+    else:
+        for idx, t in enumerate(tasks_raw):
+            ctx = f"tasks[{idx}]"
+            if not isinstance(t, dict):
+                errors.append(f"{ctx} must be an object")
+                continue
+            unknown = sorted(set(t.keys()) - TASK_KEYS)
+            if unknown:
+                errors.append(f"{ctx}: unknown keys: {', '.join(unknown)}")
+            for req in (
+                "id",
+                "milestone",
+                "title",
+                "prerequisites",
+                "write_scope",
+                "outputs",
+                "required_checks",
+                "decision_refs",
+                "stop_condition",
+            ):
+                if req not in t:
+                    errors.append(f"{ctx}: missing required key {req}")
+            tid = t.get("id")
+            if not isinstance(tid, str) or not ID_RE.match(tid):
+                errors.append(f"{ctx}: invalid id {tid!r}")
+                continue
+            if tid in tasks_by_id:
+                errors.append(f"duplicate task id: {tid}")
+                continue
+            tasks_by_id[tid] = t
+
+            t_mile = t.get("milestone")
+            if not isinstance(t_mile, str) or t_mile not in milestones_by_id:
+                errors.append(f"task {tid}: unknown milestone {t_mile!r}")
+
+            if not _is_nonempty_str(t.get("title")):
+                errors.append(f"task {tid}: title must be a non-empty string")
+            if not _is_nonempty_str(t.get("stop_condition")):
+                errors.append(f"task {tid}: stop_condition must be a non-empty string")
+
+            prereqs = t.get("prerequisites")
+            if not isinstance(prereqs, list) or not all(isinstance(p, str) for p in prereqs):
+                errors.append(f"task {tid}: prerequisites must be a list of strings")
+                task_prereqs[tid] = []
+            else:
+                task_prereqs[tid] = prereqs
+
+            write_scope = t.get("write_scope")
+            valid_scopes: list[str] = []
+            if not isinstance(write_scope, list) or len(write_scope) == 0:
+                errors.append(f"task {tid}: write_scope must be a non-empty list")
+            else:
+                for pat in write_scope:
+                    if not _is_valid_glob_pattern(pat):
+                        errors.append(f"task {tid}: invalid write_scope pattern {pat!r}")
+                    else:
+                        if _pattern_touches_reserved_plan_paths(pat, plan_rel):
+                            errors.append(
+                                f"task {tid}: write_scope pattern {pat!r} matches reserved plan control path under {plan_rel}"
+                            )
+                        valid_scopes.append(pat)
+
+            outputs = t.get("outputs")
+            if not isinstance(outputs, list):
+                errors.append(f"task {tid}: outputs must be a list")
+            else:
+                for out in outputs:
+                    if not _is_normalized_posix_path(out, allow_dot=False):
+                        errors.append(f"task {tid}: invalid output path {out!r}")
+                    elif valid_scopes and not any(glob_match(pat, out) for pat in valid_scopes):
+                        errors.append(
+                            f"task {tid}: output {out!r} is not matched by any write_scope pattern"
+                        )
+
+            checks_raw = t.get("required_checks")
+            task_checks[tid] = {}
+            if not isinstance(checks_raw, list):
+                errors.append(f"task {tid}: required_checks must be a list")
+            else:
+                for cidx, chk in enumerate(checks_raw):
+                    _validate_check(
+                        chk,
+                        owner=f"task {tid}.required_checks[{cidx}]",
+                        allow_external=False,
+                        seen=task_checks[tid],
+                        errors=errors,
+                    )
+
+            dec_refs = t.get("decision_refs")
+            if not isinstance(dec_refs, list) or not all(
+                isinstance(d, str) and DEC_RE.match(d) for d in dec_refs
+            ):
+                errors.append(f"task {tid}: decision_refs must be a list of DEC-NN identifiers")
+
+            brief_file = t.get("brief_file")
+            if brief_file is not None:
+                if (
+                    not _is_normalized_posix_path(brief_file, allow_dot=False)
+                    or not brief_file.startswith("tasks/")
+                    or not brief_file.endswith(".md")
+                ):
+                    errors.append(
+                        f"task {tid}: brief_file {brief_file!r} must be plan-dir-relative tasks/<subpath>.md"
+                    )
+
+    for tid, prereqs in task_prereqs.items():
+        seen_p: set[str] = set()
+        t_mile = tasks_by_id[tid].get("milestone")
+        for pre in prereqs:
+            if pre == tid:
+                errors.append(f"task {tid}: cannot depend on itself")
+            elif pre not in tasks_by_id:
+                errors.append(f"task {tid}: unknown prerequisite task {pre!r}")
+            else:
+                pre_mile = tasks_by_id[pre].get("milestone")
+                if (
+                    isinstance(t_mile, str)
+                    and isinstance(pre_mile, str)
+                    and t_mile in m_trans
+                    and pre_mile != t_mile
+                    and pre_mile not in m_trans[t_mile]
+                ):
+                    errors.append(
+                        f"task {tid} (milestone {t_mile}) depends on task {pre} "
+                        f"(milestone {pre_mile}), which is not a prerequisite milestone"
+                    )
+            if pre in seen_p:
+                errors.append(f"task {tid}: duplicate prerequisite {pre!r}")
+            seen_p.add(pre)
+
+    t_cycle_errs, t_trans = _check_cycles_and_reachability(
+        list(tasks_by_id.keys()), task_prereqs
+    )
+    for err in t_cycle_errs:
+        errors.append(f"tasks: {err}")
+
+    replacement = data.get("replacement")
+    if replacement is not None:
+        _validate_replacement(
+            replacement,
+            tasks_by_id=tasks_by_id,
+            task_checks=task_checks,
+            t_trans=t_trans,
+            milestones_by_id=milestones_by_id,
+            milestone_checks=milestone_checks,
+            m_trans=m_trans,
+            errors=errors,
+        )
+
+    return errors
+
+
+def _validate_check(
+    chk: Any,
+    *,
+    owner: str,
+    allow_external: bool,
+    seen: dict[str, dict[str, Any]],
+    errors: list[str],
+) -> None:
+    if not isinstance(chk, dict):
+        errors.append(f"{owner}: check must be an object")
+        return
+    cid = chk.get("id")
+    if not isinstance(cid, str) or not ID_RE.match(cid):
+        errors.append(f"{owner}: invalid check id {cid!r}")
+    elif cid in seen:
+        errors.append(f"{owner}: duplicate check id {cid!r}")
+    else:
+        seen[cid] = chk
+
+    runner = chk.get("runner")
+    if runner == "local":
+        unknown = sorted(set(chk.keys()) - LOCAL_CHECK_KEYS)
+        if unknown:
+            errors.append(f"{owner}: unknown keys for local check: {', '.join(unknown)}")
+        cmd = chk.get("cmd")
+        if (
+            not isinstance(cmd, list)
+            or len(cmd) == 0
+            or not all(isinstance(arg, str) and arg != "" for arg in cmd)
+        ):
+            errors.append(f"{owner}: local check cmd must be a non-empty list of non-empty strings")
+        cwd = chk.get("cwd", ".")
+        if not _is_normalized_posix_path(cwd, allow_dot=True):
+            errors.append(f"{owner}: invalid cwd {cwd!r}")
+        timeout = chk.get("timeout_seconds", 300)
+        if not (_is_int(timeout) and timeout > 0):
+            errors.append(f"{owner}: timeout_seconds must be a positive integer")
+    elif runner in ("ci", "manual"):
+        if not allow_external:
+            errors.append(f"{owner}: runner {runner!r} is only allowed on milestones, not tasks")
+            return
+        unknown = sorted(set(chk.keys()) - EXTERNAL_CHECK_KEYS)
+        if unknown:
+            errors.append(f"{owner}: unknown keys for {runner} check: {', '.join(unknown)}")
+        if not _is_nonempty_str(chk.get("description")):
+            errors.append(f"{owner}: {runner} check requires a non-empty description")
+    else:
+        errors.append(f"{owner}: invalid check runner {runner!r}")
+
+
+def _validate_replacement(
+    rep: Any,
+    *,
+    tasks_by_id: dict[str, dict[str, Any]],
+    task_checks: dict[str, dict[str, dict[str, Any]]],
+    t_trans: dict[str, set[str]],
+    milestones_by_id: dict[str, dict[str, Any]],
+    milestone_checks: dict[str, dict[str, dict[str, Any]]],
+    m_trans: dict[str, set[str]],
+    errors: list[str],
+) -> None:
+    if not isinstance(rep, dict):
+        errors.append("replacement must be an object or null")
+        return
+    unknown = sorted(set(rep.keys()) - REPLACEMENT_KEYS)
+    if unknown:
+        errors.append(f"replacement: unknown keys: {', '.join(unknown)}")
+    for req in ("probes", "original", "candidate", "comparison", "promotion"):
+        if req not in rep:
+            errors.append(f"replacement: missing required key {req}")
+
+    probes = rep.get("probes")
+    valid_probes: list[str] = []
+    if not isinstance(probes, list) or not all(isinstance(p, str) for p in probes):
+        errors.append("replacement.probes must be a list of task IDs")
+    else:
+        for pid in probes:
+            if pid not in tasks_by_id:
+                errors.append(f"replacement.probes: unknown task id {pid!r}")
+            else:
+                valid_probes.append(pid)
+
+    original = rep.get("original")
+    valid_original: list[str] = []
+    if not isinstance(original, list) or len(original) == 0:
+        errors.append("replacement.original must be a non-empty list of paths")
+    else:
+        for path in original:
+            if not _is_normalized_posix_path(path, allow_dot=False):
+                errors.append(f"replacement.original: invalid path {path!r}")
+            else:
+                valid_original.append(path)
+
+    candidate = rep.get("candidate")
+    cand_tid: str | None = None
+    cand_paths: list[str] = []
+    if not isinstance(candidate, dict):
+        errors.append("replacement.candidate must be an object")
+    else:
+        u = sorted(set(candidate.keys()) - CANDIDATE_KEYS)
+        if u:
+            errors.append(f"replacement.candidate: unknown keys: {', '.join(u)}")
+        tid = candidate.get("task_id")
+        if not isinstance(tid, str) or tid not in tasks_by_id:
+            errors.append(f"replacement.candidate.task_id: unknown task {tid!r}")
+        else:
+            cand_tid = tid
+        paths = candidate.get("paths")
+        if not isinstance(paths, list) or len(paths) == 0:
+            errors.append("replacement.candidate.paths must be a non-empty list of paths")
+        else:
+            for path in paths:
+                if not _is_normalized_posix_path(path, allow_dot=False):
+                    errors.append(f"replacement.candidate.paths: invalid path {path!r}")
+                else:
+                    cand_paths.append(path)
+
+    comparison = rep.get("comparison")
+    comp_tid: str | None = None
+    if not isinstance(comparison, dict):
+        errors.append("replacement.comparison must be an object")
+    else:
+        u = sorted(set(comparison.keys()) - COMPARISON_KEYS)
+        if u:
+            errors.append(f"replacement.comparison: unknown keys: {', '.join(u)}")
+        tid = comparison.get("task_id")
+        if not isinstance(tid, str) or tid not in tasks_by_id:
+            errors.append(f"replacement.comparison.task_id: unknown task {tid!r}")
+        else:
+            comp_tid = tid
+
+    promotion = rep.get("promotion")
+    prom_tid: str | None = None
+    approval_cid: str | None = None
+    if not isinstance(promotion, dict):
+        errors.append("replacement.promotion must be an object")
+    else:
+        u = sorted(set(promotion.keys()) - PROMOTION_KEYS)
+        if u:
+            errors.append(f"replacement.promotion: unknown keys: {', '.join(u)}")
+        tid = promotion.get("task_id")
+        if not isinstance(tid, str) or tid not in tasks_by_id:
+            errors.append(f"replacement.promotion.task_id: unknown task {tid!r}")
+        else:
+            prom_tid = tid
+        acid = promotion.get("approval_check_id")
+        if acid is not None:
+            if not isinstance(acid, str) or not ID_RE.match(acid):
+                errors.append(f"replacement.promotion.approval_check_id: invalid id {acid!r}")
+            else:
+                approval_cid = acid
+
+    # Distinctness of all named replacement task IDs
+    named_ids = list(valid_probes)
+    for x in (cand_tid, comp_tid, prom_tid):
+        if x is not None:
+            named_ids.append(x)
+    if len(named_ids) != len(set(named_ids)):
+        errors.append("replacement task IDs (probes, candidate, comparison, promotion) must be distinct")
+
+    # Candidate paths disjoint from original (symmetric prefix + glob check)
+    for cpath in cand_paths:
+        for opath in valid_original:
+            if (
+                _paths_overlap_literal(cpath, opath)
+                or _pattern_overlaps_path(cpath, opath)
+                or _pattern_overlaps_path(opath, cpath)
+            ):
+                errors.append(
+                    f"replacement.candidate.paths entry {cpath!r} overlaps original path {opath!r}"
+                )
+
+    # Candidate paths covered by candidate task's write_scope and outputs
+    if cand_tid is not None:
+        ctask = tasks_by_id[cand_tid]
+        c_scopes = [p for p in ctask.get("write_scope", []) if _is_valid_glob_pattern(p)]
+        c_outputs = set(ctask.get("outputs", [])) if isinstance(ctask.get("outputs"), list) else set()
+        for cpath in cand_paths:
+            if not any(glob_match(pat, cpath) for pat in c_scopes):
+                errors.append(
+                    f"replacement.candidate.paths entry {cpath!r} is not matched by candidate task {cand_tid} write_scope"
+                )
+            if cpath not in c_outputs:
+                errors.append(
+                    f"replacement.candidate.paths entry {cpath!r} is missing from candidate task {cand_tid} outputs"
+                )
+
+    # Comparison task: >=1 local check and transitive prereqs on all probes + candidate
+    if comp_tid is not None:
+        comp_local = [c for c in task_checks.get(comp_tid, {}).values() if c.get("runner") == "local"]
+        if not comp_local:
+            errors.append(f"replacement.comparison task {comp_tid} must declare at least one local check")
+        comp_anc = t_trans.get(comp_tid, set())
+        for pid in valid_probes:
+            if pid not in comp_anc:
+                errors.append(
+                    f"replacement.comparison task {comp_tid} must depend transitively on probe {pid}"
+                )
+        if cand_tid is not None and cand_tid not in comp_anc:
+            errors.append(
+                f"replacement.comparison task {comp_tid} must depend transitively on candidate {cand_tid}"
+            )
+
+    # Promotion task: transitive prereq on comparison + optional manual approval check
+    if prom_tid is not None:
+        prom_anc = t_trans.get(prom_tid, set())
+        if comp_tid is not None and comp_tid not in prom_anc:
+            errors.append(
+                f"replacement.promotion task {prom_tid} must depend transitively on comparison {comp_tid}"
+            )
+        if approval_cid is not None:
+            prom_mile = tasks_by_id[prom_tid].get("milestone")
+            allowed_miles: set[str] = set()
+            if isinstance(prom_mile, str) and prom_mile in milestones_by_id:
+                allowed_miles.add(prom_mile)
+                allowed_miles.update(m_trans.get(prom_mile, set()))
+            found_manual = False
+            for mid in allowed_miles:
+                chk = milestone_checks.get(mid, {}).get(approval_cid)
+                if chk is not None and chk.get("runner") == "manual":
+                    found_manual = True
+                    break
+            if not found_manual:
+                errors.append(
+                    f"replacement.promotion.approval_check_id {approval_cid!r} must reference a manual check "
+                    f"on milestone {prom_mile!r} or one of its prerequisite milestones"
+                )
+
+    # Original path isolation: no task other than promotion (or transitive dependents of promotion)
+    # may have a write_scope overlapping any path in original.
+    if valid_original and prom_tid is not None:
+        for tid, task in tasks_by_id.items():
+            if tid == prom_tid or prom_tid in t_trans.get(tid, set()):
+                continue
+            scopes = task.get("write_scope", [])
+            if not isinstance(scopes, list):
+                continue
+            for pat in scopes:
+                if not _is_valid_glob_pattern(pat):
+                    continue
+                for opath in valid_original:
+                    if _pattern_overlaps_path(pat, opath):
+                        errors.append(
+                            f"task {tid}: write_scope {pat!r} overlaps replacement.original {opath!r} "
+                            f"without depending on promotion task {prom_tid}"
+                        )
+
+
+def _find_dec_anchors(plan_md: str) -> set[str]:
+    anchors: set[str] = set()
+    heading_re = re.compile(r"^\s{0,3}#{1,6}\s+(DEC-[0-9]{2,4})\b")
+    list_re = re.compile(r"^\s*[-*+]\s+(DEC-[0-9]{2,4}):")
+    for line in plan_md.splitlines():
+        m1 = heading_re.match(line)
+        if m1:
+            anchors.add(m1.group(1))
+            continue
+        m2 = list_re.match(line)
+        if m2:
+            anchors.add(m2.group(1))
+    return anchors
+
+
+def _validate_authoring_disk(
+    plan_dir: Path,
+    data: dict[str, Any],
+    errors: list[str],
+) -> None:
+    plan_md_path = plan_dir / "plan.md"
+    if not plan_md_path.is_file():
+        errors.append(f"missing plan.md at {plan_md_path}")
+        anchors: set[str] = set()
+    else:
+        anchors = _find_dec_anchors(plan_md_path.read_text(encoding="utf-8", errors="replace"))
+
+    tasks_dir_resolved = (plan_dir / "tasks").resolve()
+    for task in data.get("tasks", []):
+        if not isinstance(task, dict):
+            continue
+        tid = task.get("id", "<unknown>")
+        for dec in task.get("decision_refs", []):
+            if isinstance(dec, str) and DEC_RE.match(dec) and dec not in anchors:
+                errors.append(
+                    f"task {tid}: decision_ref {dec} not anchored in plan.md "
+                    f"(expected ATX heading or '- {dec}:' list label)"
+                )
+        brief = task.get("brief_file")
+        if isinstance(brief, str) and _is_normalized_posix_path(brief, allow_dot=False):
+            brief_path = plan_dir / brief
+            if not brief_path.exists():
+                errors.append(f"task {tid}: brief_file {brief!r} does not exist")
+            else:
+                try:
+                    resolved = brief_path.resolve(strict=True)
+                    resolved.relative_to(tasks_dir_resolved)
+                except (OSError, ValueError):
+                    errors.append(
+                        f"task {tid}: brief_file {brief!r} escapes {plan_dir / 'tasks'}"
+                    )
+
+
+def _validate_authoring_git(
+    repo_root: Path,
+    rev: str,
+    plan_rel: str,
+    data: dict[str, Any],
+    errors: list[str],
+) -> None:
+    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    plan_md = _git_show_text(repo_root, rev, f"{prefix}plan.md")
+    if plan_md is None:
+        errors.append(f"missing {prefix}plan.md at {rev}")
+        anchors: set[str] = set()
+    else:
+        anchors = _find_dec_anchors(plan_md)
+
+    for task in data.get("tasks", []):
+        if not isinstance(task, dict):
+            continue
+        tid = task.get("id", "<unknown>")
+        for dec in task.get("decision_refs", []):
+            if isinstance(dec, str) and DEC_RE.match(dec) and dec not in anchors:
+                errors.append(
+                    f"task {tid}: decision_ref {dec} not anchored in {prefix}plan.md at {rev}"
+                )
+        brief = task.get("brief_file")
+        if isinstance(brief, str) and _is_normalized_posix_path(brief, allow_dot=False):
+            full_rel = f"{prefix}{brief}"
+            mode = _git_tree_mode(repo_root, rev, full_rel)
+            if mode is None:
+                errors.append(f"task {tid}: brief_file {brief!r} missing at {rev}")
+            elif mode == "120000":
+                target = _git_show_text(repo_root, rev, full_rel)
+                if target is None:
+                    errors.append(f"task {tid}: unreadable symlink brief_file {brief!r} at {rev}")
+                else:
+                    target_str = target.strip()
+                    parent_rel = Path(full_rel).parent
+                    joined = os.path.normpath(os.path.join(str(parent_rel), target_str)).replace("\\", "/")
+                    tasks_prefix = f"{prefix}tasks/"
+                    if target_str.startswith("/") or not joined.startswith(tasks_prefix):
+                        errors.append(
+                            f"task {tid}: symlink brief_file {brief!r} escapes {tasks_prefix} at {rev}"
+                        )
+
+
+def _load_plan_source(
+    plan_dir_arg: str,
+    rev: str | None,
+) -> tuple[dict[str, Any], Path, str, Path | None, str | None]:
+    """Return (plan_data, abs_plan_dir, plan_rel, repo_root, resolved_rev)."""
+    raw_path = Path(plan_dir_arg)
+    abs_path = (Path.cwd() / raw_path).resolve() if not raw_path.is_absolute() else raw_path.resolve()
+    search_start = abs_path if abs_path.exists() else Path.cwd()
+    repo_root = _resolve_main_repo_root(search_start)
+    abs_path, plan_rel = _normalize_plan_rel(plan_dir_arg, repo_root)
+
+    if rev is not None:
+        if repo_root is None:
+            raise UsageError("--rev requires a Git repository")
+        verify = _git_run(["rev-parse", "--verify", f"{rev}^{{commit}}"], cwd=repo_root)
+        if verify.returncode != 0:
+            raise UsageError(f"invalid Git revision: {rev!r}")
+        resolved_rev = verify.stdout.decode("utf-8", errors="replace").strip()
+        prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+        raw_json = _git_show_text(repo_root, resolved_rev, f"{prefix}plan.json")
+        if raw_json is None:
+            raise UsageError(f"{prefix}plan.json not found at revision {rev}")
+        data = _loads_strict_json(raw_json, f"{rev}:{prefix}plan.json")
+        return data, abs_path, plan_rel, repo_root, resolved_rev
+
+    plan_json_path = abs_path / "plan.json"
+    if not plan_json_path.is_file():
+        raise UsageError(f"plan.json not found at {plan_json_path}")
+    try:
+        raw_json = plan_json_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise UsageError(f"failed to read {plan_json_path}: {exc}") from exc
+    data = _loads_strict_json(raw_json, str(plan_json_path))
+    return data, abs_path, plan_rel, repo_root, None
+
+
+def _is_code_tree_equivalent(
+    repo_root: Path,
+    plan_rel: str,
+    plan_data: dict[str, Any],
+    sha_a: str,
+    sha_b: str,
+) -> bool:
+    if sha_a == sha_b:
+        return True
+    proc = _git_run(["diff", "--name-only", "-z", "--no-renames", sha_a, sha_b], cwd=repo_root)
+    if proc.returncode != 0:
+        return False
+    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    allowed: set[str] = {f"{prefix}accomplishment-report.md"}
+    for t in plan_data.get("tasks", []):
+        if isinstance(t, dict) and isinstance(t.get("id"), str):
+            allowed.add(f"{prefix}receipts/tasks/{t['id']}.json")
+    for m in plan_data.get("milestones", []):
+        if isinstance(m, dict) and isinstance(m.get("id"), str):
+            allowed.add(f"{prefix}receipts/milestones/{m['id']}.json")
+    changed = [p.decode("utf-8", errors="replace") for p in proc.stdout.split(b"\0") if p]
+    return all(path in allowed for path in changed)
+
+
+def _sanitize_slug(name: str) -> str:
+    s = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+    s = re.sub(r"-{2,}", "-", s)[:64].strip("-")
+    return s
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    plan_dir = Path(args.plan_dir)
+    if plan_dir.exists() and not args.force:
+        print(
+            f"error: directory already exists: {plan_dir} (pass --force to overwrite plan.md and plan.json)",
+            file=sys.stderr,
+        )
+        return 1
+
+    slug = args.slug if args.slug is not None else _sanitize_slug(plan_dir.resolve().name)
+    if not ID_RE.match(slug):
+        raise UsageError(f"invalid slug {slug!r}: must match {ID_RE.pattern}")
+    if not _is_nonempty_str(args.title):
+        raise UsageError("--title must be a non-empty string")
+
+    plan_dir.mkdir(parents=True, exist_ok=True)
+    (plan_dir / "tasks").mkdir(exist_ok=True)
+    (plan_dir / "receipts" / "tasks").mkdir(parents=True, exist_ok=True)
+    (plan_dir / "receipts" / "milestones").mkdir(parents=True, exist_ok=True)
+
+    plan_md = (
+        f"# {args.title.strip()}\n\n"
+        f"Plan directory: `{plan_dir.as_posix().rstrip('/')}/`\n\n"
+        "## Purpose / Big Picture\n\n"
+        "Describe the observable outcome and scope boundaries.\n\n"
+        "## Context and Orientation\n\n"
+        "Name key repository-relative files, invariants, and terms.\n\n"
+        "## Architecture and Design Alternatives\n\n"
+        "Summarize the alternatives evaluated and why this design was selected.\n\n"
+        "## Decision Log\n\n"
+        "- DEC-01: Initial plan scaffold created; replace with concrete engineering decisions.\n\n"
+        "## Interfaces and Recovery\n\n"
+        "Document stable interfaces, contracts, and rollback/recovery steps.\n\n"
+        "## Outcomes and Durable Lessons\n\n"
+        "Pending implementation.\n"
+    )
+
+    plan_json = {
+        "schema_version": 1,
+        "slug": slug,
+        "title": args.title.strip(),
+        "milestones": [
+            {
+                "id": "m1",
+                "title": "Milestone 1",
+                "prerequisites": [],
+                "required_checks": [
+                    {
+                        "id": "m1-check",
+                        "runner": "local",
+                        "cmd": ["python3", "-c", "print('ok')"],
+                        "cwd": ".",
+                        "timeout_seconds": 120,
+                    }
+                ],
+            }
+        ],
+        "tasks": [
+            {
+                "id": "t1",
+                "milestone": "m1",
+                "title": "Initial task",
+                "prerequisites": [],
+                "write_scope": ["src/example.py"],
+                "outputs": ["src/example.py"],
+                "required_checks": [
+                    {
+                        "id": "t1-check",
+                        "runner": "local",
+                        "cmd": ["python3", "-c", "print('ok')"],
+                        "cwd": ".",
+                        "timeout_seconds": 120,
+                    }
+                ],
+                "decision_refs": ["DEC-01"],
+                "brief_file": None,
+                "stop_condition": "Stop after initial task outputs and checks pass.",
+            }
+        ],
+        "replacement": None,
+    }
+
+    (plan_dir / "plan.md").write_text(plan_md, encoding="utf-8")
+    (plan_dir / "plan.json").write_text(
+        json.dumps(plan_json, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"Initialized ExecPlan at {plan_dir} (slug: {slug})")
+    return 0
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    data, abs_plan_dir, plan_rel, repo_root, resolved_rev = _load_plan_source(
+        args.plan_dir, args.rev
+    )
+    errors = validate_plan_data(data, plan_rel=plan_rel)
+    if isinstance(data, dict):
+        if resolved_rev is not None and repo_root is not None:
+            _validate_authoring_git(repo_root, resolved_rev, plan_rel, data, errors)
+        else:
+            _validate_authoring_disk(abs_plan_dir, data, errors)
+
+    valid = len(errors) == 0
+    if args.json:
+        payload = {
+            "valid": valid,
+            "plan_dir": plan_rel,
+            "rev": resolved_rev,
+            "slug": data.get("slug") if isinstance(data, dict) else None,
+            "errors": errors,
+        }
+        print(json.dumps(payload, indent=2))
+    else:
+        if valid:
+            rev_note = f" at {resolved_rev[:12]}" if resolved_rev else ""
+            print(f"OK: {plan_rel}{rev_note} (slug: {data.get('slug')})")
+        else:
+            print(f"INVALID: {plan_rel} ({len(errors)} error(s))")
+            for err in errors:
+                print(f"- {err}")
+    return 0 if valid else 1
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    data, abs_plan_dir, plan_rel, repo_root, resolved_rev = _load_plan_source(
+        args.plan_dir, args.rev
+    )
+    errors = validate_plan_data(data, plan_rel=plan_rel)
+    if errors:
+        if args.json:
+            print(json.dumps({"valid": False, "plan_dir": plan_rel, "errors": errors}, indent=2))
+        else:
+            print(f"INVALID: {plan_rel} ({len(errors)} error(s))")
+            for err in errors:
+                print(f"- {err}")
+        return 1
+
+    # Determine reference commit for staleness checks if inside a Git repo
+    compare_sha: str | None = resolved_rev
+    if compare_sha is None and repo_root is not None:
+        head_proc = _git_run(["rev-parse", "--verify", "HEAD^{commit}"], cwd=repo_root)
+        if head_proc.returncode == 0:
+            compare_sha = head_proc.stdout.decode("utf-8", errors="replace").strip()
+
+    declared_tasks = {t["id"]: t for t in data["tasks"]}
+    declared_milestones = {m["id"]: m for m in data["milestones"]}
+
+    task_receipt_raw: dict[str, str] = {}
+    milestone_receipt_raw: dict[str, str] = {}
+    orphaned_receipts: list[str] = []
+    malformed_receipts: list[str] = []
+
+    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    if resolved_rev is not None and repo_root is not None:
+        files = _git_list_tree_files(repo_root, resolved_rev, f"{prefix}receipts")
+        for fpath in files:
+            rel_inside = fpath[len(prefix):] if prefix and fpath.startswith(prefix) else fpath
+            if rel_inside.startswith("receipts/tasks/") and rel_inside.endswith(".json"):
+                tid = Path(rel_inside).stem
+                content = _git_show_text(repo_root, resolved_rev, fpath)
+                if tid not in declared_tasks:
+                    orphaned_receipts.append(rel_inside)
+                elif content is not None:
+                    task_receipt_raw[tid] = content
+            elif rel_inside.startswith("receipts/milestones/") and rel_inside.endswith(".json"):
+                mid = Path(rel_inside).stem
+                content = _git_show_text(repo_root, resolved_rev, fpath)
+                if mid not in declared_milestones:
+                    orphaned_receipts.append(rel_inside)
+                elif content is not None:
+                    milestone_receipt_raw[mid] = content
+    else:
+        t_dir = abs_plan_dir / "receipts" / "tasks"
+        if t_dir.is_dir():
+            for p in sorted(t_dir.glob("*.json")):
+                tid = p.stem
+                if tid not in declared_tasks:
+                    orphaned_receipts.append(f"receipts/tasks/{p.name}")
+                else:
+                    task_receipt_raw[tid] = p.read_text(encoding="utf-8", errors="replace")
+        m_dir = abs_plan_dir / "receipts" / "milestones"
+        if m_dir.is_dir():
+            for p in sorted(m_dir.glob("*.json")):
+                mid = p.stem
+                if mid not in declared_milestones:
+                    orphaned_receipts.append(f"receipts/milestones/{p.name}")
+                else:
+                    milestone_receipt_raw[mid] = p.read_text(encoding="utf-8", errors="replace")
+
+    task_statuses: list[dict[str, Any]] = []
+    for t in data["tasks"]:
+        tid = t["id"]
+        if tid not in task_receipt_raw:
+            task_statuses.append({"id": tid, "milestone": t["milestone"], "status": "pending", "tested_sha": None, "dirty": False})
+            continue
+        try:
+            rec = _loads_strict_json(task_receipt_raw[tid], f"receipts/tasks/{tid}.json")
+            if not isinstance(rec, dict) or rec.get("kind") != "task" or rec.get("task_id") != tid:
+                raise ValueError("receipt header mismatch")
+            outcome = rec.get("outcome")
+            status = "done" if outcome == "pass" else "failed"
+            task_statuses.append({
+                "id": tid,
+                "milestone": t["milestone"],
+                "status": status,
+                "tested_sha": rec.get("tested_sha"),
+                "dirty": bool(rec.get("dirty", False)),
+            })
+        except (UsageError, ValueError):
+            malformed_receipts.append(f"receipts/tasks/{tid}.json")
+            task_statuses.append({"id": tid, "milestone": t["milestone"], "status": "malformed", "tested_sha": None, "dirty": False})
+
+    milestone_statuses: list[dict[str, Any]] = []
+    for m in data["milestones"]:
+        mid = m["id"]
+        if mid not in milestone_receipt_raw:
+            milestone_statuses.append({
+                "id": mid,
+                "title": m["title"],
+                "status": "open",
+                "stale": False,
+                "tested_sha": None,
+                "pending_checks": [c["id"] for c in m["required_checks"]],
+                "failed_checks": [],
+            })
+            continue
+        try:
+            rec = _loads_strict_json(milestone_receipt_raw[mid], f"receipts/milestones/{mid}.json")
+            if not isinstance(rec, dict) or rec.get("kind") != "milestone" or rec.get("milestone_id") != mid:
+                raise ValueError("receipt header mismatch")
+            tested_sha = rec.get("tested_sha")
+            stale = False
+            if (
+                compare_sha is not None
+                and repo_root is not None
+                and isinstance(tested_sha, str)
+                and SHA_RE.match(tested_sha)
+            ):
+                stale = not _is_code_tree_equivalent(repo_root, plan_rel, data, tested_sha, compare_sha)
+            milestone_statuses.append({
+                "id": mid,
+                "title": m["title"],
+                "status": rec.get("status", "open"),
+                "stale": stale,
+                "tested_sha": tested_sha,
+                "pending_checks": rec.get("pending_checks", []),
+                "failed_checks": rec.get("failed_checks", []),
+            })
+        except (UsageError, ValueError):
+            malformed_receipts.append(f"receipts/milestones/{mid}.json")
+            milestone_statuses.append({
+                "id": mid,
+                "title": m["title"],
+                "status": "malformed",
+                "stale": False,
+                "tested_sha": None,
+                "pending_checks": [],
+                "failed_checks": [],
+            })
+
+    summary = {
+        "slug": data["slug"],
+        "title": data["title"],
+        "plan_dir": plan_rel,
+        "rev": resolved_rev,
+        "git_head": compare_sha,
+        "milestones": milestone_statuses,
+        "tasks": task_statuses,
+        "orphaned_receipts": sorted(orphaned_receipts),
+        "malformed_receipts": sorted(malformed_receipts),
+    }
+
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    else:
+        print(f"ExecPlan: {data['title']} ({data['slug']})")
+        print("Milestones:")
+        for ms in milestone_statuses:
+            flags: list[str] = []
+            if ms["stale"]:
+                flags.append("STALE")
+            if ms["pending_checks"]:
+                flags.append(f"pending={','.join(ms['pending_checks'])}")
+            if ms["failed_checks"]:
+                flags.append(f"failed={','.join(ms['failed_checks'])}")
+            suffix = f" ({'; '.join(flags)})" if flags else ""
+            print(f"  - [{ms['status']}] {ms['id']}: {ms['title']}{suffix}")
+        print("Tasks:")
+        for ts in task_statuses:
+            extra = " (dirty)" if ts["dirty"] else ""
+            print(f"  - [{ts['status']}] {ts['id']} ({ts['milestone']}){extra}")
+        if orphaned_receipts:
+            print(f"Orphaned receipts: {', '.join(sorted(orphaned_receipts))}")
+        if malformed_receipts:
+            print(f"Malformed receipts: {', '.join(sorted(malformed_receipts))}")
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="execplan.py",
+        description="Author, validate, and inspect ExecPlan v1 directories.",
+        allow_abbrev=False,
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Scaffold a new ExecPlan directory.", allow_abbrev=False)
+    p_init.add_argument("plan_dir", help="Target plan directory path.")
+    p_init.add_argument("--title", required=True, help="Action-oriented plan title.")
+    p_init.add_argument("--slug", default=None, help="Optional plan slug.")
+    p_init.add_argument("--force", action="store_true", help="Overwrite existing plan.md and plan.json.")
+    p_init.set_defaults(func=cmd_init)
+
+    p_val = sub.add_parser("validate", help="Validate plan.json and authoring references.", allow_abbrev=False)
+    p_val.add_argument("plan_dir", help="Plan directory path.")
+    p_val.add_argument("--rev", default=None, help="Git revision to validate instead of working tree.")
+    p_val.add_argument("--json", action="store_true", help="Emit structured JSON output.")
+    p_val.set_defaults(func=cmd_validate)
+
+    p_stat = sub.add_parser("status", help="Derive progress from plan.json and receipts.", allow_abbrev=False)
+    p_stat.add_argument("plan_dir", help="Plan directory path.")
+    p_stat.add_argument("--rev", default=None, help="Git revision to inspect instead of working tree.")
+    p_stat.add_argument("--json", action="store_true", help="Emit structured JSON output.")
+    p_stat.set_defaults(func=cmd_status)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    _install_signal_handlers()
+    parser = _build_parser()
+    try:
+        args = parser.parse_args(argv)
+        return args.func(args)
+    except UsageError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except OSError:
+            pass
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

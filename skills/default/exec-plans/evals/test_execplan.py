@@ -1,0 +1,399 @@
+#!/usr/bin/env python3
+"""Unit tests for skills/default/exec-plans/scripts/execplan.py via its public CLI."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+CLI = REPO_ROOT / "skills/default/exec-plans/scripts/execplan.py"
+
+
+def make_valid_plan(slug: str = "demo-plan") -> dict:
+    return {
+        "schema_version": 1,
+        "slug": slug,
+        "title": "Demo Plan",
+        "milestones": [
+            {
+                "id": "m1",
+                "title": "Milestone 1",
+                "prerequisites": [],
+                "required_checks": [
+                    {
+                        "id": "m1-unit",
+                        "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "cwd": ".",
+                        "timeout_seconds": 60,
+                    },
+                    {
+                        "id": "m1-ci",
+                        "runner": "ci",
+                        "description": "CI Linux build",
+                    },
+                    {
+                        "id": "m1-approve",
+                        "runner": "manual",
+                        "description": "Owner approval",
+                    },
+                ],
+            }
+        ],
+        "tasks": [
+            {
+                "id": "t1",
+                "milestone": "m1",
+                "title": "Task 1",
+                "prerequisites": [],
+                "write_scope": ["src/a.py", "tests/test_a.py"],
+                "outputs": ["src/a.py", "tests/test_a.py"],
+                "required_checks": [
+                    {
+                        "id": "t1-unit",
+                        "runner": "local",
+                        "cmd": ["python3", "-c", "print('t1')"],
+                        "cwd": ".",
+                        "timeout_seconds": 60,
+                    }
+                ],
+                "decision_refs": ["DEC-01"],
+                "brief_file": "tasks/t1.md",
+                "stop_condition": "Stop with passing tests.",
+            }
+        ],
+        "replacement": None,
+    }
+
+
+def make_plan_md() -> str:
+    return "# Demo Plan\n\n## Decision Log\n\n- DEC-01: Use modular layout.\n\n### DEC-02: Secondary decision\n"
+
+
+def git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def init_git_repo(root: Path) -> None:
+    git(root, "init", "-b", "main")
+    git(root, "config", "user.name", "Test User")
+    git(root, "config", "user.email", "test@example.com")
+
+
+class TestExecPlanCLI(unittest.TestCase):
+    def run_cli(self, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(CLI), *args],
+            cwd=str(cwd) if cwd else None,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def make_plan_dir(self, root: Path, rel: str = "brain/plans/demo-plan", plan: dict | None = None) -> Path:
+        pdir = root / rel
+        (pdir / "tasks").mkdir(parents=True, exist_ok=True)
+        (pdir / "receipts/tasks").mkdir(parents=True, exist_ok=True)
+        (pdir / "receipts/milestones").mkdir(parents=True, exist_ok=True)
+        (pdir / "plan.md").write_text(make_plan_md(), encoding="utf-8")
+        (pdir / "tasks/t1.md").write_text("# t1\n", encoding="utf-8")
+        (pdir / "plan.json").write_text(
+            json.dumps(plan if plan is not None else make_valid_plan(), indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return pdir
+
+    def test_help_and_allow_abbrev_false(self):
+        res = self.run_cli("--help")
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("init", res.stdout)
+        self.assertIn("validate", res.stdout)
+        self.assertIn("status", res.stdout)
+        self.assertEqual(res.stderr, "")
+
+        # Abbreviated flag must fail with exit 2
+        with tempfile.TemporaryDirectory() as tmp:
+            res2 = self.run_cli("validate", tmp, "--js")
+            self.assertEqual(res2.returncode, 2)
+            self.assertEqual(res2.stdout, "")
+
+    def test_init_scaffolds_valid_skeleton_and_force_preserves_tasks_and_receipts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = root / "brain/plans/my-feature"
+            res = self.run_cli("init", str(pdir), "--title", "My Feature Plan", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertTrue((pdir / "plan.md").is_file())
+            self.assertTrue((pdir / "plan.json").is_file())
+            self.assertTrue((pdir / "tasks").is_dir())
+            self.assertTrue((pdir / "receipts/tasks").is_dir())
+            self.assertTrue((pdir / "receipts/milestones").is_dir())
+
+            # Scaffolded plan must immediately validate
+            val = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(val.returncode, 0, val.stdout + val.stderr)
+            payload = json.loads(val.stdout)
+            self.assertTrue(payload["valid"])
+            self.assertEqual(payload["slug"], "my-feature")
+
+            # Second init without --force refuses
+            res_refuse = self.run_cli("init", str(pdir), "--title", "Overwrite", cwd=root)
+            self.assertEqual(res_refuse.returncode, 1)
+
+            # --force overwrites plan.md/plan.json while preserving tasks/ and receipts/
+            (pdir / "tasks/keep.md").write_text("keep me\n", encoding="utf-8")
+            (pdir / "receipts/tasks/t1.json").write_text("{}", encoding="utf-8")
+            res_force = self.run_cli("init", str(pdir), "--title", "Updated Title", "--force", cwd=root)
+            self.assertEqual(res_force.returncode, 0, res_force.stderr)
+            self.assertEqual((pdir / "tasks/keep.md").read_text(encoding="utf-8"), "keep me\n")
+            self.assertEqual((pdir / "receipts/tasks/t1.json").read_text(encoding="utf-8"), "{}")
+            self.assertIn("Updated Title", (pdir / "plan.md").read_text(encoding="utf-8"))
+
+    def test_valid_plan_and_sibling_accomplishment_report_tolerance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = self.make_plan_dir(root)
+            (pdir / "accomplishment-report.md").write_text("# Report\n", encoding="utf-8")
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertTrue(json.loads(res.stdout)["valid"])
+
+    def test_duplicate_json_keys_and_unknown_schema_version_exit_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = self.make_plan_dir(root)
+            (pdir / "plan.json").write_text('{"schema_version": 1, "schema_version": 1}', encoding="utf-8")
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 2)
+            self.assertEqual(res.stdout, "")
+            self.assertIn("duplicate JSON key", res.stderr)
+
+            bad_ver = make_valid_plan()
+            bad_ver["schema_version"] = 2
+            (pdir / "plan.json").write_text(json.dumps(bad_ver), encoding="utf-8")
+            res2 = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res2.returncode, 2)
+            self.assertEqual(res2.stdout, "")
+            self.assertIn("schema_version", res2.stderr)
+
+    def test_cross_milestone_deadlock_and_check_runner_and_globs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            plan["milestones"].append({
+                "id": "m2",
+                "title": "Milestone 2",
+                "prerequisites": ["m1"],
+                "required_checks": [],
+            })
+            t2 = copy.deepcopy(plan["tasks"][0])
+            t2["id"] = "t2"
+            t2["milestone"] = "m2"
+            t2["brief_file"] = None
+            plan["tasks"].append(t2)
+            # Deadlock: m1 task t1 depends on m2 task t2 (m2 depends on m1)
+            plan["tasks"][0]["prerequisites"] = ["t2"]
+            pdir = self.make_plan_dir(root, plan=plan)
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 1)
+            errs = " ".join(json.loads(res.stdout)["errors"])
+            self.assertIn("not a prerequisite milestone", errs)
+
+            # Task with ci runner forbidden
+            plan2 = make_valid_plan()
+            plan2["tasks"][0]["required_checks"].append({
+                "id": "bad-ci",
+                "runner": "ci",
+                "description": "not allowed on tasks",
+            })
+            (pdir / "plan.json").write_text(json.dumps(plan2), encoding="utf-8")
+            res2 = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res2.returncode, 1)
+            self.assertIn("only allowed on milestones", " ".join(json.loads(res2.stdout)["errors"]))
+
+            # Partial-segment **, .. traversal, reserved plan-dir write_scope, output outside scope
+            plan3 = make_valid_plan()
+            plan3["tasks"][0]["write_scope"] = ["src/a**b.py", "../escape.py", "brain/plans/demo-plan/plan.json"]
+            plan3["tasks"][0]["outputs"] = ["src/not_in_scope.py"]
+            (pdir / "plan.json").write_text(json.dumps(plan3), encoding="utf-8")
+            res3 = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res3.returncode, 1)
+            errs3 = " ".join(json.loads(res3.stdout)["errors"])
+            self.assertIn("a**b.py", errs3)
+            self.assertIn("../escape.py", errs3)
+            self.assertIn("reserved plan control path", errs3)
+
+    def test_dec_anchors_and_brief_file_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            plan["tasks"][0]["decision_refs"] = ["DEC-99"]
+            pdir = self.make_plan_dir(root, plan=plan)
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("DEC-99", " ".join(json.loads(res.stdout)["errors"]))
+
+            # Symlink escape in brief_file
+            plan2 = make_valid_plan()
+            (pdir / "plan.json").write_text(json.dumps(plan2), encoding="utf-8")
+            outside = root / "outside.md"
+            outside.write_text("# outside\n", encoding="utf-8")
+            (pdir / "tasks/t1.md").unlink()
+            (pdir / "tasks/t1.md").symlink_to(outside)
+            res2 = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res2.returncode, 1)
+            self.assertIn("escapes", " ".join(json.loads(res2.stdout)["errors"]))
+
+    def test_replacement_slot_isolation_and_approval(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            plan["tasks"] = [
+                {
+                    "id": "t0-probe",
+                    "milestone": "m1",
+                    "title": "Probe",
+                    "prerequisites": [],
+                    "write_scope": ["notes/probe.md"],
+                    "outputs": ["notes/probe.md"],
+                    "required_checks": [],
+                    "decision_refs": ["DEC-01"],
+                    "brief_file": None,
+                    "stop_condition": "Done",
+                },
+                {
+                    "id": "t1-cand",
+                    "milestone": "m1",
+                    "title": "Candidate",
+                    "prerequisites": ["t0-probe"],
+                    "write_scope": ["src/new.py"],
+                    "outputs": ["src/new.py"],
+                    "required_checks": [],
+                    "decision_refs": ["DEC-01"],
+                    "brief_file": None,
+                    "stop_condition": "Done",
+                },
+                {
+                    "id": "t2-cmp",
+                    "milestone": "m1",
+                    "title": "Compare",
+                    "prerequisites": ["t1-cand"],
+                    "write_scope": ["tests/test_cmp.py"],
+                    "outputs": ["tests/test_cmp.py"],
+                    "required_checks": [
+                        {"id": "cmp", "runner": "local", "cmd": ["python3", "-c", "pass"]}
+                    ],
+                    "decision_refs": ["DEC-01"],
+                    "brief_file": None,
+                    "stop_condition": "Done",
+                },
+                {
+                    "id": "t3-promote",
+                    "milestone": "m1",
+                    "title": "Promote",
+                    "prerequisites": ["t2-cmp"],
+                    "write_scope": ["src/legacy/**"],
+                    "outputs": ["src/legacy/dispatch.py"],
+                    "required_checks": [],
+                    "decision_refs": ["DEC-01"],
+                    "brief_file": None,
+                    "stop_condition": "Done",
+                },
+            ]
+            plan["replacement"] = {
+                "probes": ["t0-probe"],
+                "original": ["src/legacy"],
+                "candidate": {"task_id": "t1-cand", "paths": ["src/new.py"]},
+                "comparison": {"task_id": "t2-cmp"},
+                "promotion": {"task_id": "t3-promote", "approval_check_id": "m1-approve"},
+            }
+            pdir = self.make_plan_dir(root, plan=plan)
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+            # Violate original isolation via directory-prefix overlap in candidate
+            bad = copy.deepcopy(plan)
+            bad["tasks"][1]["write_scope"].append("src/legacy/helper.py")
+            (pdir / "plan.json").write_text(json.dumps(bad), encoding="utf-8")
+            res2 = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res2.returncode, 1)
+            self.assertIn("overlaps replacement.original", " ".join(json.loads(res2.stdout)["errors"]))
+
+    def test_rev_head_ignores_dirty_working_tree_and_status_tracks_staleness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            pdir = self.make_plan_dir(root)
+            (root / "src").mkdir()
+            (root / "src/a.py").write_text("x = 1\n", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "init plan")
+            sha1 = git(root, "rev-parse", "HEAD")
+
+            # Dirty the working tree with broken JSON; --rev HEAD must still pass
+            (pdir / "plan.json").write_text("{broken", encoding="utf-8")
+            res_rev = self.run_cli("validate", "brain/plans/demo-plan", "--rev", "HEAD", "--json", cwd=root)
+            self.assertEqual(res_rev.returncode, 0, res_rev.stdout + res_rev.stderr)
+
+            # Restore plan.json and add a milestone receipt for sha1 + an orphaned receipt
+            git(root, "checkout", "--", "brain/plans/demo-plan/plan.json")
+            m_receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": sha1,
+                "task_receipts": {},
+                "checks": [],
+                "status": "met",
+                "pending_checks": [],
+                "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(m_receipt), encoding="utf-8")
+            (pdir / "receipts/tasks/orphan.json").write_text("{}", encoding="utf-8")
+
+            # At sha1, milestone is NOT stale
+            st1 = self.run_cli("status", "brain/plans/demo-plan", "--json", cwd=root)
+            self.assertEqual(st1.returncode, 0, st1.stderr)
+            d1 = json.loads(st1.stdout)
+            self.assertFalse(d1["milestones"][0]["stale"])
+            self.assertIn("receipts/tasks/orphan.json", d1["orphaned_receipts"])
+
+            # Mutate code -> milestone becomes stale
+            (root / "src/a.py").write_text("x = 2\n", encoding="utf-8")
+            git(root, "add", "src/a.py")
+            git(root, "commit", "-m", "change code")
+            st2 = self.run_cli("status", "brain/plans/demo-plan", "--json", cwd=root)
+            self.assertEqual(st2.returncode, 0, st2.stderr)
+            d2 = json.loads(st2.stdout)
+            self.assertTrue(d2["milestones"][0]["stale"])
+            self.assertFalse((pdir / "STATUS.md").exists())
+
+    def test_status_works_outside_git_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = self.make_plan_dir(root)
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertIsNone(data["git_head"])
+            self.assertEqual(data["tasks"][0]["status"], "pending")
+
+
+if __name__ == "__main__":
+    unittest.main()

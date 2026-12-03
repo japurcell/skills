@@ -1,0 +1,558 @@
+#!/usr/bin/env python3
+"""Unit tests for skills/default/execplan-implement/scripts/implement.py in real disposable Git repos."""
+
+from __future__ import annotations
+
+import copy
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+CLI = REPO_ROOT / "skills/default/execplan-implement/scripts/implement.py"
+
+
+def git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def make_plan(slug: str = "demo-plan", *, with_ci: bool = False, with_replacement: bool = False) -> dict:
+    m1_checks = [
+        {
+            "id": "m1-unit",
+            "runner": "local",
+            "cmd": [sys.executable, "-c", "print('m1 ok')"],
+            "cwd": ".",
+            "timeout_seconds": 30,
+        }
+    ]
+    if with_ci:
+        m1_checks.append({"id": "ci-linux", "runner": "ci", "description": "CI Linux"})
+        m1_checks.append({"id": "owner-approval", "runner": "manual", "description": "Owner approval"})
+
+    tasks = [
+        {
+            "id": "t1",
+            "milestone": "m1",
+            "title": "Task 1",
+            "prerequisites": [],
+            "write_scope": ["src/a.py", "src/sub/**"],
+            "outputs": ["src/a.py"],
+            "required_checks": [
+                {
+                    "id": "t1-check",
+                    "runner": "local",
+                    "cmd": [sys.executable, "-c", "print('t1 ok')"],
+                    "cwd": ".",
+                    "timeout_seconds": 30,
+                }
+            ],
+            "decision_refs": ["DEC-01"],
+            "brief_file": None,
+            "stop_condition": "Done",
+        }
+    ]
+    replacement = None
+    if with_replacement:
+        tasks = [
+            {
+                "id": "t1-cand",
+                "milestone": "m1",
+                "title": "Candidate",
+                "prerequisites": [],
+                "write_scope": ["src/cand.py"],
+                "outputs": ["src/cand.py"],
+                "required_checks": [
+                    {"id": "c1", "runner": "local", "cmd": [sys.executable, "-c", "print('ok')"]}
+                ],
+                "decision_refs": ["DEC-01"],
+                "brief_file": None,
+                "stop_condition": "Done",
+            },
+            {
+                "id": "t2-cmp",
+                "milestone": "m1",
+                "title": "Compare",
+                "prerequisites": ["t1-cand"],
+                "write_scope": ["tests/cmp.py"],
+                "outputs": ["tests/cmp.py"],
+                "required_checks": [
+                    {"id": "cmp", "runner": "local", "cmd": [sys.executable, "-c", "print('ok')"]}
+                ],
+                "decision_refs": ["DEC-01"],
+                "brief_file": None,
+                "stop_condition": "Done",
+            },
+            {
+                "id": "t3-promote",
+                "milestone": "m2",
+                "title": "Promote",
+                "prerequisites": ["t2-cmp"],
+                "write_scope": ["src/legacy.py"],
+                "outputs": ["src/legacy.py"],
+                "required_checks": [],
+                "decision_refs": ["DEC-01"],
+                "brief_file": None,
+                "stop_condition": "Done",
+            },
+        ]
+        replacement = {
+            "probes": [],
+            "original": ["src/legacy.py"],
+            "candidate": {"task_id": "t1-cand", "paths": ["src/cand.py"]},
+            "comparison": {"task_id": "t2-cmp"},
+            "promotion": {"task_id": "t3-promote", "approval_check_id": "owner-approval"},
+        }
+
+    milestones = [
+        {
+            "id": "m1",
+            "title": "Milestone 1",
+            "prerequisites": [],
+            "required_checks": m1_checks,
+        }
+    ]
+    if with_replacement:
+        milestones.append({
+            "id": "m2",
+            "title": "Milestone 2",
+            "prerequisites": ["m1"],
+            "required_checks": [],
+        })
+
+    return {
+        "schema_version": 1,
+        "slug": slug,
+        "title": "Demo Plan",
+        "milestones": milestones,
+        "tasks": tasks,
+        "replacement": replacement,
+    }
+
+
+class TestImplementCLI(unittest.TestCase):
+    def make_repo(self, plan: dict, plan_rel: str = "brain/plans/demo-plan") -> Path:
+        tmp = tempfile.TemporaryDirectory(prefix="impl-test-")
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name) / "repo"
+        repo.mkdir()
+        git(repo, "init", "-b", "main")
+        git(repo, "config", "user.name", "Test User")
+        git(repo, "config", "user.email", "test@example.com")
+        pdir = repo / plan_rel
+        pdir.mkdir(parents=True)
+        (pdir / "plan.md").write_text("# Demo\n\n- DEC-01: Decision\n", encoding="utf-8")
+        (pdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+        (repo / "src").mkdir(exist_ok=True)
+        (repo / "src/a.py").write_text("v = 0\n", encoding="utf-8")
+        (repo / ".gitignore").write_text("*.ignored\n", encoding="utf-8")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-m", "initial commit")
+        return repo
+
+    def run_cli(self, repo: Path, *args: str) -> tuple[int, dict | None, str]:
+        proc = subprocess.run(
+            [sys.executable, str(CLI), *args],
+            cwd=str(repo),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        payload = json.loads(proc.stdout) if proc.stdout.strip() else None
+        return proc.returncode, payload, proc.stderr
+
+    def test_happy_path_end_to_end_from_main(self):
+        repo = self.make_repo(make_plan())
+        plan_rel = "brain/plans/demo-plan"
+
+        # frontier works with --plan after subcommand too
+        rc, data, err = self.run_cli(repo, "frontier", "--plan", f"./{plan_rel}/")
+        self.assertEqual(rc, 0, err)
+        self.assertTrue(data["needs_integration_branch"])
+        self.assertEqual([t["task_id"] for t in data["dispatch_ready"]], ["t1"])
+
+        # worktree create switches off main to execplan/integration/demo-plan and creates nested worktree
+        rc, wt, err = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(wt["integration_branch"], "execplan/integration/demo-plan")
+        self.assertEqual(wt["branch"], "execplan/tasks/demo-plan/t1")
+        wt_path = Path(wt["path"])
+        self.assertTrue(wt_path.is_dir())
+        self.assertEqual(wt_path.parent.name, "demo-plan")
+        self.assertEqual(wt_path.parent.parent.name, "repo.worktrees")
+
+        # Worker commits code inside worktree
+        (wt_path / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        git(wt_path, "add", "src/a.py")
+        git(wt_path, "commit", "-m", "feat: implement t1")
+
+        # Handback invoked from main_repo_root still executes strictly inside worker_worktree_root
+        rc, hb, err = self.run_cli(repo, "--plan", plan_rel, "handback", "t1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(hb["status"], "handed_back")
+        self.assertTrue(hb["committed"])
+
+        # Idempotent second handback
+        rc, hb2, err = self.run_cli(repo, "--plan", plan_rel, "handback", "t1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(hb2["status"], "already_handed_back")
+
+        # Merge into integration
+        rc, mg, err = self.run_cli(repo, "--plan", plan_rel, "merge", "t1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(mg["status"], "merged")
+
+        # Idempotent second merge
+        rc, mg2, err = self.run_cli(repo, "--plan", plan_rel, "merge", "t1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(mg2["status"], "already_merged")
+
+        # Verify milestone
+        rc, vm, err = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(vm["status"], "met")
+        self.assertTrue(vm["committed"])
+
+        # Sibling accomplishment-report.md tolerated by closeout
+        (repo / plan_rel / "accomplishment-report.md").write_text("# Report\n", encoding="utf-8")
+        git(repo, "add", f"{plan_rel}/accomplishment-report.md")
+        git(repo, "commit", "-m", "docs: add accomplishment report")
+
+        # Closeout succeeds and removes worker worktree & branch while preserving integration branch
+        rc, cl, err = self.run_cli(repo, "--plan", plan_rel, "closeout")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(cl["status"], "closed")
+        self.assertFalse(wt_path.exists())
+        branches = git(repo, "branch", "--list")
+        self.assertIn("execplan/integration/demo-plan", branches)
+        self.assertNotIn("execplan/tasks/demo-plan/t1", branches)
+
+    def test_clean_merge_rename_scope_escape_aborts_merge(self):
+        repo = self.make_repo(make_plan())
+        plan_rel = "brain/plans/demo-plan"
+
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        wt_path = Path(wt["path"])
+
+        # Worker edits src/a.py and hands back
+        (wt_path / "src/a.py").write_text("v = 2\n", encoding="utf-8")
+        git(wt_path, "add", "src/a.py")
+        git(wt_path, "commit", "-m", "edit a")
+        rc, _, _ = self.run_cli(repo, "--plan", plan_rel, "handback", "t1")
+        self.assertEqual(rc, 0)
+
+        # Integration renames src/a.py -> src/renamed_outside_scope.py
+        git(repo, "mv", "src/a.py", "src/renamed_outside_scope.py")
+        git(repo, "commit", "-m", "rename a on integration")
+
+        # Git clean-merges the worker edit into src/renamed_outside_scope.py, which is outside write_scope!
+        rc, mg, _ = self.run_cli(repo, "--plan", plan_rel, "merge", "t1")
+        self.assertEqual(rc, 1)
+        self.assertEqual(mg["status"], "scope_violation_on_merge")
+        self.assertIn("src/renamed_outside_scope.py", mg["unauthorized_paths"])
+        # Integration worktree must be left spotless
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+
+    def test_code_tree_equivalence_record_json_and_stale_ci_reset(self):
+        repo = self.make_repo(make_plan(with_ci=True))
+        plan_rel = "brain/plans/demo-plan"
+
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        wt_path = Path(wt["path"])
+        (wt_path / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        git(wt_path, "add", "src/a.py")
+        git(wt_path, "commit", "-m", "t1 work")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t1")[0], 0)
+
+        # First verify-milestone runs local check, leaves ci + manual pending
+        rc, vm1, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(vm1["status"], "open")
+        self.assertEqual(sorted(vm1["pending_checks"]), ["ci-linux", "owner-approval"])
+        tested_sha = vm1["tested_sha"]
+
+        # Wrong tested_sha in --record-json is rejected
+        bad_rec = json.dumps({
+            "id": "ci-linux",
+            "outcome": "pass",
+            "tested_sha": "0" * 40,
+            "ref": "run-1",
+            "summary": "wrong sha",
+        })
+        rc, vm_bad, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1", "--record-json", bad_rec)
+        self.assertEqual(rc, 1)
+        self.assertEqual(vm_bad["status"], "stale_record_sha")
+
+        # Valid --record-json for both external checks reuses local check and marks milestone met
+        rec_ci = json.dumps({
+            "id": "ci-linux",
+            "outcome": "pass",
+            "tested_sha": tested_sha,
+            "ref": "gh-run-123",
+            "summary": "green",
+        })
+        rec_man = json.dumps({
+            "id": "owner-approval",
+            "outcome": "pass",
+            "tested_sha": tested_sha,
+            "ref": "approved-by-adam",
+            "summary": "ok",
+        })
+        rc, vm2, _ = self.run_cli(
+            repo, "--plan", plan_rel, "verify-milestone", "m1",
+            "--record-json", rec_ci,
+            "--record-json", rec_man,
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(vm2["status"], "met")
+        self.assertTrue(vm2["reused_local"])
+
+        # Closeout succeeds (milestone receipt commit did not self-invalidate)
+        rc, cl1, _ = self.run_cli(repo, "--plan", plan_rel, "closeout", "--keep-worktrees")
+        self.assertEqual(rc, 0)
+        self.assertEqual(cl1["status"], "closed")
+
+        # Post-review code edit invalidates closeout and resets CI/manual to pending on re-verify
+        (repo / "src/a.py").write_text("v = 99\n", encoding="utf-8")
+        git(repo, "add", "src/a.py")
+        git(repo, "commit", "-m", "fix: post-review edit")
+        rc, cl2, _ = self.run_cli(repo, "--plan", plan_rel, "closeout")
+        self.assertEqual(rc, 1)
+        self.assertEqual(cl2["status"], "closeout_blocked")
+
+        rc, vm3, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(vm3["status"], "open")
+        self.assertFalse(vm3["reused_local"])
+        self.assertEqual(sorted(vm3["pending_checks"]), ["ci-linux", "owner-approval"])
+
+    def test_modes_read_only_and_no_commit(self):
+        repo = self.make_repo(make_plan())
+        plan_rel = "brain/plans/demo-plan"
+
+        # read-only blocks all mutations with exit 2
+        for cmd in (
+            ("worktree", "create", "t1"),
+            ("worktree", "cleanup"),
+            ("handback", "t1"),
+            ("merge", "t1"),
+            ("verify-milestone", "m1"),
+        ):
+            rc, data, err = self.run_cli(repo, "--plan", plan_rel, "--mode", "read-only", *cmd)
+            self.assertEqual(rc, 2, f"expected exit 2 for {cmd}")
+            self.assertIsNone(data)
+            self.assertIn("read-only", err)
+
+        # no-commit: worktree create allowed, dirty handback writes unstaged receipt with tested_sha=null
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "--mode", "no-commit", "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        wt_path = Path(wt["path"])
+        (wt_path / "src/a.py").write_text("dirty = True\n", encoding="utf-8")
+        rc, hb, _ = self.run_cli(repo, "--plan", plan_rel, "--mode", "no-commit", "handback", "t1")
+        self.assertEqual(rc, 0)
+        self.assertIsNone(hb["tested_sha"])
+        self.assertFalse(hb["committed"])
+
+        # merge refuses uncommitted tip
+        rc, mg_refuse, _ = self.run_cli(repo, "--plan", plan_rel, "--mode", "no-commit", "merge", "t1")
+        self.assertEqual(rc, 1)
+        self.assertEqual(mg_refuse["status"], "uncommitted_receipt")
+
+        # Commit worker work + full handback, then merge in no-commit leaves staged merge without committing
+        git(wt_path, "add", "src/a.py")
+        git(wt_path, "commit", "-m", "commit work")
+        (wt_path / f"{plan_rel}/receipts/tasks/t1.json").unlink()
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1")[0], 0)
+
+        rc, mg_nc, _ = self.run_cli(repo, "--plan", plan_rel, "--mode", "no-commit", "merge", "t1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(mg_nc["status"], "staged_merge")
+
+        # verify-milestone refuses pending MERGE_HEAD
+        rc, vm_pend, _ = self.run_cli(repo, "--plan", plan_rel, "--mode", "no-commit", "verify-milestone", "m1")
+        self.assertEqual(rc, 1)
+        self.assertEqual(vm_pend["status"], "pending_merge")
+
+    def test_failing_check_writes_no_repo_receipt_and_private_log_and_kills_grandchild(self):
+        plan = make_plan()
+        # Add a check that spawns a grandchild and sleeps past timeout
+        plan["tasks"][0]["required_checks"] = [
+            {
+                "id": "hang",
+                "runner": "local",
+                "cmd": [
+                    sys.executable,
+                    "-c",
+                    "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)",
+                ],
+                "cwd": ".",
+                "timeout_seconds": 1,
+            }
+        ]
+        repo = self.make_repo(plan)
+        plan_rel = "brain/plans/demo-plan"
+
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        wt_path = Path(wt["path"])
+
+        t0 = time.monotonic()
+        rc, hb, _ = self.run_cli(repo, "--plan", plan_rel, "handback", "t1")
+        elapsed = time.monotonic() - t0
+        self.assertEqual(rc, 1)
+        self.assertEqual(hb["status"], "checks_failed")
+        self.assertTrue(hb["checks"][0]["timed_out"])
+        self.assertLess(elapsed, 10)
+        # Must write NOTHING inside repo tree
+        self.assertEqual(git(wt_path, "status", "--porcelain"), "")
+        log_path = Path(hb["checks"][0]["log_path"])
+        self.assertTrue(log_path.is_file())
+        self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
+
+    def test_worktree_reuse_diverged_reset_and_ignored_preservation(self):
+        repo = self.make_repo(make_plan())
+        plan_rel = "brain/plans/demo-plan"
+        # Switch to custom non-main branch first
+        git(repo, "checkout", "-b", "feature/custom")
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(wt["integration_branch"], "feature/custom")
+        wt_path = Path(wt["path"])
+
+        # Advance integration; clean 0-ahead worktree fast-forwards
+        (repo / "README.md").write_text("hi\n", encoding="utf-8")
+        git(repo, "add", "README.md")
+        git(repo, "commit", "-m", "advance integration")
+        rc, wt2, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(wt2["status"], "reused_worktree")
+
+        # Dirty worktree + ignored file -> diverged without --reset, reset preserves ignored file
+        (wt_path / "keep.ignored").write_text("precious\n", encoding="utf-8")
+        (wt_path / "dirty.txt").write_text("dirty\n", encoding="utf-8")
+        rc, wt3, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 1)
+        self.assertEqual(wt3["status"], "worktree_exists_diverged")
+
+        rc, wt4, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1", "--reset")
+        self.assertEqual(rc, 0)
+        self.assertEqual(wt4["status"], "reset_worktree")
+        self.assertTrue((wt_path / "keep.ignored").is_file())
+        self.assertFalse((wt_path / "dirty.txt").exists())
+
+    def test_symlink_escape_and_post_tested_tamper_and_replacement_approval_gate(self):
+        repo = self.make_repo(make_plan(with_ci=True, with_replacement=True))
+        plan_rel = "brain/plans/demo-plan"
+
+        # Promotion task t3-promote cannot be created before prerequisites & approval
+        rc, blocked, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t3-promote")
+        self.assertEqual(rc, 1)
+        self.assertEqual(blocked["status"], "not_ready")
+
+        # Symlink escape in t1-cand
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1-cand")
+        self.assertEqual(rc, 0)
+        wt_path = Path(wt["path"])
+        (wt_path / "src/cand.py").symlink_to("/etc/passwd")
+        git(wt_path, "add", "src/cand.py")
+        git(wt_path, "commit", "-m", "add escaping symlink")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1-cand")[0], 0)
+        rc, mg, _ = self.run_cli(repo, "--plan", plan_rel, "merge", "t1-cand")
+        self.assertEqual(rc, 1)
+        self.assertEqual(mg["status"], "symlink_violation")
+
+        # Fix symlink, handback, then tamper after tested_sha
+        (wt_path / "src/cand.py").unlink()
+        (wt_path / "src/cand.py").write_text("ok = True\n", encoding="utf-8")
+        git(wt_path, "add", "src/cand.py")
+        git(wt_path, "commit", "-m", "real file")
+        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1-cand")[0], 0)
+        (wt_path / "src/cand.py").write_text("tampered = True\n", encoding="utf-8")
+        git(wt_path, "add", "src/cand.py")
+        git(wt_path, "commit", "-m", "tamper after receipt")
+        rc, mg2, _ = self.run_cli(repo, "--plan", plan_rel, "merge", "t1-cand")
+        self.assertEqual(rc, 1)
+        self.assertEqual(mg2["status"], "post_tested_tamper")
+
+    def test_crash_recovery_handback_and_concurrent_lock(self):
+        repo = self.make_repo(make_plan())
+        plan_rel = "brain/plans/demo-plan"
+        rc, wt, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+        wt_path = Path(wt["path"])
+        (wt_path / "src/a.py").write_text("v = 5\n", encoding="utf-8")
+        git(wt_path, "add", "src/a.py")
+        git(wt_path, "commit", "-m", "work")
+        wt_head = git(wt_path, "rev-parse", "HEAD")
+        base_sha = git(wt_path, "merge-base", wt_head, "execplan/integration/demo-plan")
+
+        # Simulate crash after writing passing receipt before commit
+        rec_path = wt_path / plan_rel / "receipts/tasks/t1.json"
+        rec_path.parent.mkdir(parents=True, exist_ok=True)
+        rec_path.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "kind": "task",
+                "task_id": "t1",
+                "base_sha": base_sha,
+                "tested_sha": wt_head,
+                "dirty": False,
+                "outputs": ["src/a.py"],
+                "checks": [
+                    {
+                        "id": "t1-check",
+                        "runner": "local",
+                        "cmd": [sys.executable, "-c", "print('t1 ok')"],
+                        "exit_code": 0,
+                        "timed_out": False,
+                        "outcome": "pass",
+                        "summary": "t1 ok",
+                        "log_path": None,
+                    }
+                ],
+                "outcome": "pass",
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }),
+            encoding="utf-8",
+        )
+        rc, hb, _ = self.run_cli(repo, "--plan", plan_rel, "handback", "t1")
+        self.assertEqual(rc, 0)
+        self.assertEqual(hb["status"], "recovered_handback")
+
+        # Concurrent merge calls serialize cleanly via advisory lock
+        results: list[tuple[int, dict | None]] = []
+
+        def _worker():
+            r, d, _ = self.run_cli(repo, "--plan", plan_rel, "merge", "t1")
+            results.append((r, d))
+
+        th1 = threading.Thread(target=_worker)
+        th2 = threading.Thread(target=_worker)
+        th1.start()
+        th2.start()
+        th1.join()
+        th2.join()
+        statuses = sorted(d["status"] for _, d in results if d)
+        self.assertEqual(statuses, ["already_merged", "merged"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -19,6 +19,7 @@ from typing import BinaryIO
 # Register maintained suites explicitly; never discover fixture or archived tests.
 SUITES = (
     ("python3", "scripts/tests/tooling/test_copy_from_git.py"),
+    ("python3", "scripts/tests/tooling/test_execplan_schema_parity.py"),
     ("python3", "scripts/tests/tooling/test_workspace_config.py"),
     ("bash", "scripts/tests/installers/test-addy-install.sh"),
     ("bash", "scripts/tests/tooling/test-cleanup-skill-workspaces.sh"),
@@ -42,8 +43,10 @@ SUITES = (
     ("python3", "scripts/tests/tooling/test_helpers.py"),
     ("python3", "skills/default/create-skill/evals/test_grade_benchmark.py"),
     ("python3", "skills/default/create-skill/evals/test_wording_trial.py"),
+    ("python3", "skills/default/exec-plans/evals/test_execplan.py"),
     ("python3", "skills/default/exec-plans/evals/test_grade_benchmark.py"),
     ("python3", "skills/default/exec-plans/evals/test_size_checkpoints.py"),
+    ("python3", "skills/default/execplan-implement/evals/test_implement.py"),
     ("python3", "skills/archive/spec-to-tasks/evals/test_grade_benchmark.py"),
     ("python3", "skills/archive/prd-ralph-loop/evals/test_grade_benchmark.py"),
     ("python3", "skills/default/subagent-model-router/scripts/test_route.py"),
