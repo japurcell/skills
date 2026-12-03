@@ -266,7 +266,9 @@ class TestExecPlanCLI(unittest.TestCase):
             plan = make_valid_plan()
             plan["tasks"][0]["brief_file"] = "tasks/alias-two.md"
             pdir = self.make_plan_dir(root, plan=plan)
-            (pdir / "tasks/alias-one.md").symlink_to("t1.md")
+            (pdir / "tasks/subdir").mkdir()
+            (pdir / "tasks/subdir/keep.md").write_text("# keep\n", encoding="utf-8")
+            (pdir / "tasks/alias-one.md").symlink_to("subdir/../t1.md")
             (pdir / "tasks/alias-two.md").symlink_to("alias-one.md")
             disk = self.run_cli("validate", "brain/plans/demo-plan", "--json", cwd=root)
             self.assertEqual(disk.returncode, 0, disk.stdout + disk.stderr)
@@ -373,7 +375,7 @@ class TestExecPlanCLI(unittest.TestCase):
                 "kind": "milestone",
                 "milestone_id": "m1",
                 "tested_sha": sha1,
-                "task_receipts": {},
+                "task_receipts": {"t1": sha1},
                 "checks": [
                     {
                         "id": "m1-unit",
@@ -384,8 +386,14 @@ class TestExecPlanCLI(unittest.TestCase):
                         "timed_out": False,
                         "summary": "passed",
                     },
-                    {"id": "m1-ci", "runner": "ci", "outcome": "pass", "summary": "passed"},
-                    {"id": "m1-approve", "runner": "manual", "outcome": "pass", "summary": "approved"},
+                    {
+                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
+                        "tested_sha": sha1, "ref": "ci-run", "summary": "passed",
+                    },
+                    {
+                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                        "tested_sha": sha1, "ref": "owner-approval", "summary": "approved",
+                    },
                 ],
                 "status": "met",
                 "pending_checks": [],
@@ -422,6 +430,135 @@ class TestExecPlanCLI(unittest.TestCase):
             data = json.loads(res.stdout)
             self.assertIsNone(data["git_head"])
             self.assertEqual(data["tasks"][0]["status"], "pending")
+
+    def test_disk_validation_does_not_require_empty_tasks_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            plan["tasks"][0]["brief_file"] = None
+            pdir = self.make_plan_dir(root, plan=plan)
+            (pdir / "tasks/t1.md").unlink()
+            (pdir / "tasks").rmdir()
+            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertTrue(json.loads(res.stdout)["valid"])
+
+    def test_status_round_trips_pending_and_failed_implement_receipt_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = self.make_plan_dir(root)
+            sha = "a" * 40
+            receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": sha,
+                "task_receipts": {},
+                "checks": [
+                    {
+                        "id": "m1-unit",
+                        "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "outcome": "pending",
+                        "exit_code": None,
+                        "timed_out": False,
+                        "summary": None,
+                        "log_path": None,
+                    },
+                    {
+                        "id": "m1-ci",
+                        "runner": "ci",
+                        "outcome": "fail",
+                        "tested_sha": sha,
+                        "ref": "run-123",
+                        "summary": "failed",
+                    },
+                    {
+                        "id": "m1-approve",
+                        "runner": "manual",
+                        "outcome": "pending",
+                        "tested_sha": None,
+                        "ref": None,
+                        "summary": None,
+                    },
+                ],
+                "status": "open",
+                "pending_checks": ["m1-approve", "m1-unit"],
+                "failed_checks": ["m1-ci"],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["milestones"][0]["status"], "open")
+            self.assertEqual(data["milestones"][0]["pending_checks"], ["m1-unit", "m1-approve"])
+            self.assertEqual(data["milestones"][0]["failed_checks"], ["m1-ci"])
+            self.assertEqual(data["malformed_receipts"], [])
+
+    def test_open_pre_promotion_receipt_with_no_remaining_checks_is_valid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            promotion = copy.deepcopy(plan["tasks"][0])
+            promotion["id"] = "t2-promotion"
+            promotion["title"] = "Unmerged promotion task"
+            promotion["write_scope"] = ["src/promotion.py"]
+            promotion["outputs"] = ["src/promotion.py"]
+            promotion["prerequisites"] = ["t1"]
+            promotion["brief_file"] = None
+            plan["tasks"].append(promotion)
+            pdir = self.make_plan_dir(root, plan=plan)
+            sha = "a" * 40
+            receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": sha,
+                "task_receipts": {"t1": "b" * 40},
+                "checks": [
+                    {
+                        "id": "m1-unit", "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "outcome": "pass", "exit_code": 0,
+                        "timed_out": False, "summary": "passed",
+                    },
+                    {
+                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
+                        "tested_sha": sha, "ref": "ci-run", "summary": "passed",
+                    },
+                    {
+                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                        "tested_sha": sha, "ref": "approved", "summary": "approved",
+                    },
+                ],
+                "status": "open",
+                "pending_checks": [],
+                "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["milestones"][0]["status"], "open")
+            self.assertEqual(data["malformed_receipts"], [])
+
+    def test_revision_status_ignores_nested_receipt_with_declared_basename(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            pdir = self.make_plan_dir(root)
+            nested = pdir / "receipts/milestones/archive/m1.json"
+            nested.parent.mkdir(parents=True)
+            nested.write_text("{}", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "add nested receipt")
+            res = self.run_cli("status", "brain/plans/demo-plan", "--rev", "HEAD", "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["milestones"][0]["status"], "open")
+            self.assertIn("receipts/milestones/archive/m1.json", data["orphaned_receipts"])
 
     def test_status_does_not_report_milestone_met_without_declared_check_receipts(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -17,6 +17,7 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CLI = REPO_ROOT / "skills/default/execplan-implement/scripts/implement.py"
+AUTHOR_CLI = REPO_ROOT / "skills/default/exec-plans/scripts/execplan.py"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -165,16 +166,60 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "commit", "-m", "initial commit")
         return repo
 
-    def run_cli(self, repo: Path, *args: str) -> tuple[int, dict | None, str]:
+    def run_cli(self, repo: Path, *args: str, env: dict[str, str] | None = None) -> tuple[int, dict | None, str]:
         proc = subprocess.run(
             [sys.executable, str(CLI), *args],
             cwd=str(repo),
+            env=env,
             capture_output=True,
             text=True,
             timeout=30,
         )
         payload = json.loads(proc.stdout) if proc.stdout.strip() else None
         return proc.returncode, payload, proc.stderr
+
+    def test_frontier_selects_ready_milestone_before_blocked_or_external(self):
+        plan = make_plan(with_ci=True)
+        plan["milestones"].insert(0, {"id": "m2", "title": "Dependent", "prerequisites": ["m1"], "required_checks": []})
+        plan["milestones"].append({"id": "m3", "title": "Independent", "prerequisites": [], "required_checks": []})
+        plan["tasks"].append(dict(plan["tasks"][0], id="t2", milestone="m2", write_scope=["src/b.py"], outputs=["src/b.py"]))
+        plan["tasks"].append(dict(plan["tasks"][0], id="t3", milestone="m3", write_scope=["src/c.py"], outputs=["src/c.py"]))
+        repo = self.make_repo(plan)
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["active_milestone"], "m1")
+        self.assertEqual(self.run_cli(repo, *args, "worktree", "create", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        rc, verification, err = self.run_cli(repo, *args, "verify-milestone", "m1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(verification["status"], "open")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["active_milestone"], "m3")
+        self.assertIn("t3", [task["task_id"] for task in frontier["dispatch_ready"]])
+
+    def test_feature_branch_fork_point_survives_resume(self):
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan")
+        git(repo, "checkout", "-b", "feature/existing")
+        base = git(repo, "rev-parse", "HEAD")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["integration_fork_point"], base)
+        worker = Path(worktree["path"])
+        (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        git(worker, "commit", "-am", "implement task")
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        self.assertNotEqual(git(repo, "rev-parse", "HEAD"), base)
+        self.assertEqual(self.run_cli(repo, *args, "worktree", "create", "t1")[0], 0)
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["integration_fork_point"], base)
 
     def test_invalid_replacement_candidate_fields_report_plan_errors(self):
         for field, value, expected in (
@@ -225,9 +270,26 @@ class TestImplementCLI(unittest.TestCase):
         self.assertFalse(result["active_worktrees"][0]["dirty"])
         self.assertEqual(index.read_bytes(), before)
 
+    def test_integration_mutations_require_an_integration_branch(self):
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan")
+        for command in (
+            ("--branch", "main", "worktree", "create", "t1"),
+            ("merge", "t1"),
+            ("verify-milestone", "m1"),
+        ):
+            with self.subTest(command=command):
+                rc, result, err = self.run_cli(repo, *args, *command)
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(result["status"], "wrong_integration_branch")
+
     def test_merge_preserves_exact_targets_in_an_in_scope_symlink_chain(self):
         plan = make_plan()
         plan["tasks"][0]["write_scope"] += ["src/link", "src/alias", "src/target[ ]"]
+        plan["tasks"][0]["required_checks"][0].update(
+            cwd="src",
+            cmd=[sys.executable, "-c", "from pathlib import Path; assert Path('link').read_text()"],
+        )
         repo = self.make_repo(plan)
         args = ("--plan", "brain/plans/demo-plan")
         rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
@@ -281,10 +343,15 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(hb2["status"], "already_handed_back")
 
-        # Merge into integration
+        # Merge into integration and publish the completed tree with exact parents.
+        first_parent = git(repo, "rev-parse", "HEAD")
+        second_parent = git(wt_path, "rev-parse", "HEAD")
         rc, mg, err = self.run_cli(repo, "--plan", plan_rel, "merge", "t1")
         self.assertEqual(rc, 0, err)
         self.assertEqual(mg["status"], "merged")
+        self.assertEqual(git(repo, "show", "-s", "--format=%P", mg["merge_sha"]), f"{first_parent} {second_parent}")
+        self.assertEqual(git(repo, "rev-parse", "HEAD^{tree}"), git(wt_path, "rev-parse", "HEAD^{tree}"))
+        self.assertFalse((repo / ".git/MERGE_HEAD").exists())
 
         # Idempotent second merge
         rc, mg2, err = self.run_cli(repo, "--plan", plan_rel, "merge", "t1")
@@ -462,16 +529,23 @@ class TestImplementCLI(unittest.TestCase):
 
     def test_failing_check_writes_no_repo_receipt_and_private_log_and_kills_grandchild(self):
         plan = make_plan()
-        # Add a check that spawns a grandchild and sleeps past timeout
+        directory = tempfile.TemporaryDirectory(prefix="impl-timeout-")
+        self.addCleanup(directory.cleanup)
+        ready = Path(directory.name) / "child-ready"
+        delayed = Path(directory.name) / "child-finished"
+        child = (
+            "import sys, time; from pathlib import Path; "
+            "Path(sys.argv[1]).touch(); time.sleep(3); Path(sys.argv[2]).touch()"
+        )
+        launch = (
+            "import subprocess, sys, time; "
+            "subprocess.Popen([sys.executable, '-c', *sys.argv[1:]]); time.sleep(5)"
+        )
         plan["tasks"][0]["required_checks"] = [
             {
                 "id": "hang",
                 "runner": "local",
-                "cmd": [
-                    sys.executable,
-                    "-c",
-                    "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); time.sleep(30)",
-                ],
+                "cmd": [sys.executable, "-c", launch, child, str(ready), str(delayed)],
                 "cwd": ".",
                 "timeout_seconds": 1,
             }
@@ -490,9 +564,16 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(hb["status"], "checks_failed")
         self.assertTrue(hb["checks"][0]["timed_out"])
         self.assertLess(elapsed, 10)
+        self.assertTrue(ready.is_file(), "the grandchild must start before the timeout")
+        # Even a surviving grandchild exits by itself and can only write to this
+        # disposable directory. Give it enough time to reach its delayed write.
+        time.sleep(max(0, 4 - elapsed))
+        self.assertFalse(delayed.exists(), "the grandchild survived the timed-out check")
         # Must write NOTHING inside repo tree
         self.assertEqual(git(wt_path, "status", "--porcelain"), "")
         log_path = Path(hb["checks"][0]["log_path"])
+        self.addCleanup(log_path.parent.rmdir)
+        self.addCleanup(log_path.unlink)
         self.assertTrue(log_path.is_file())
         self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
 
@@ -516,6 +597,27 @@ class TestImplementCLI(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
                 self.assertIn("Could not start check", log.read_text(encoding="utf-8"))
                 self.assertEqual(git(Path(worktree["path"]), "status", "--porcelain"), "")
+
+    def test_failing_check_uses_external_log_with_in_tree_temp_directory(self):
+        plan = make_plan()
+        plan["tasks"][0]["required_checks"][0]["cmd"] = [sys.executable, "-c", "raise SystemExit(1)"]
+        repo = self.make_repo(plan)
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"]).resolve()
+        in_tree_temp = worker / "tmp.ignored"
+        in_tree_temp.mkdir()
+        env = {**os.environ, "TMPDIR": str(in_tree_temp)}
+        rc, result, err = self.run_cli(repo, *args, "handback", "t1", env=env)
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "checks_failed", result)
+        log = Path(result["checks"][0]["log_path"]).resolve()
+        self.addCleanup(log.parent.rmdir)
+        self.addCleanup(log.unlink)
+        self.assertFalse(log.is_relative_to(worker))
+        self.assertFalse(log.is_relative_to(repo.resolve()))
+        self.assertEqual(git(worker, "status", "--porcelain"), "")
 
     def test_checks_that_modify_committed_files_cannot_issue_passing_receipts(self):
         mutate = [sys.executable, "-c", "from pathlib import Path; Path('src/a.py').write_text('v = 1\\n')"]
@@ -708,14 +810,15 @@ class TestImplementCLI(unittest.TestCase):
         repo = self.make_repo(plan)
         plan_rel = "brain/plans/demo-plan"
 
+        rc, wt1, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
+        self.assertEqual(rc, 0)
+
         # verify-milestone m2 blocked before m1 is met
         rc, vm_blocked, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2")
         self.assertEqual(rc, 1)
         self.assertEqual(vm_blocked["status"], "prerequisite_milestone_open")
 
         # Complete t1 and verify m1
-        rc, wt1, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1")
-        self.assertEqual(rc, 0)
         (Path(wt1["path"]) / "src/a.py").write_text("a = 1\n", encoding="utf-8")
         git(Path(wt1["path"]), "add", "src/a.py")
         git(Path(wt1["path"]), "commit", "-m", "t1")
@@ -823,7 +926,8 @@ class TestImplementCLI(unittest.TestCase):
                 {
                     "id": "m2", "title": "M2", "prerequisites": ["m1"],
                     "required_checks": [
-                        {"id": "prom-approve", "runner": "manual", "description": "Owner approval"}
+                        {"id": "prom-approve", "runner": "manual", "description": "Owner approval"},
+                        {"id": "promotion-unit", "runner": "local", "cmd": [sys.executable, "-c", "pass"]},
                     ],
                 },
                 {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []},
@@ -886,6 +990,14 @@ class TestImplementCLI(unittest.TestCase):
         rc, vm_pre, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec)
         self.assertEqual(rc, 0)
         self.assertEqual(vm_pre["status"], "open")
+        self.assertEqual(vm_pre["pending_checks"], ["promotion-unit"])
+        author_status = json.loads(subprocess.check_output(
+            [sys.executable, str(AUTHOR_CLI), "status", plan_rel, "--rev", "HEAD", "--json"],
+            cwd=repo, text=True, timeout=15,
+        ))
+        self.assertEqual(author_status["malformed_receipts"], [])
+        self.assertEqual(author_status["milestones"][0]["status"], "open")
+        self.assertEqual(author_status["milestones"][0]["pending_checks"], ["promotion-unit"])
 
         # Now t3-prom is unblocked! Also test foreign directory at worktree path is refused, not reset
         wt_conflict_path = repo.parent / f"{repo.name}.worktrees" / "rev-plan" / "t3-prom"

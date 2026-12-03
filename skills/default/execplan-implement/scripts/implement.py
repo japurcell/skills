@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 from typing import Any, Iterator
+import unicodedata
 
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -47,6 +48,7 @@ PROMOTION_KEYS = {"task_id", "approval_check_id"}
 RECORD_JSON_KEYS = {"id", "outcome", "tested_sha", "ref", "summary"}
 _INCLUDE_SUBMODULE_CHANGES = "--ignore-submodules=none"
 _CHANGED_PATH_OPTIONS = ("--name-only", "-z", "--no-renames", _INCLUDE_SUBMODULE_CHANGES)
+_PRIMARY_BRANCHES = {"main", "master"}
 
 
 class UsageError(Exception):
@@ -790,10 +792,10 @@ def _git_head_sha(cwd: Path) -> str:
 
 
 def _git_current_branch(cwd: Path) -> str | None:
-    proc = _git(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd=cwd)
-    if proc.returncode != 0:
+    proc = _git(["symbolic-ref", "--quiet", "HEAD"], cwd=cwd)
+    if proc.returncode != 0 or not proc.stdout.startswith(b"refs/heads/"):
         return None
-    return proc.stdout.decode("utf-8", errors="replace").strip() or None
+    return os.fsdecode(proc.stdout.removeprefix(b"refs/heads/").removesuffix(b"\n"))
 
 
 def _git_show_text(cwd: Path, rev: str, rel_path: str) -> str | None:
@@ -893,8 +895,34 @@ def _atomic_write_json(path: Path, payload: dict[str, Any], *, root: Path) -> No
         raise
 
 
-def _write_private_log(slug: str, stem: str, content: bytes) -> str:
-    log_root = Path(tempfile.mkdtemp(prefix=f"execplan-logs-{slug}-"))
+def _write_private_log(work_root: Path, slug: str, stem: str, content: bytes) -> str:
+    worktrees = _git(["worktree", "list", "--porcelain", "-z"], cwd=work_root, check=True)
+    excluded = [
+        Path(os.fsdecode(field[len(b"worktree "):])).resolve()
+        for field in worktrees.stdout.split(b"\0")
+        if field.startswith(b"worktree ")
+    ]
+    excluded.append(_git_common_dir(work_root))
+    candidates = [os.environ.get(name) for name in ("TMPDIR", "TEMP", "TMP")]
+    if os.name == "nt":
+        system_root = os.environ.get("SystemRoot")
+        if system_root:
+            candidates.append(str(Path(system_root) / "Temp"))
+    else:
+        candidates.extend(("/tmp", "/var/tmp", "/usr/tmp"))
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            parent = Path(candidate).resolve(strict=True)
+            if any(parent.is_relative_to(root) for root in excluded):
+                continue
+            log_root = Path(tempfile.mkdtemp(prefix=f"execplan-logs-{slug}-", dir=parent))
+            break
+        except (OSError, RuntimeError):
+            continue
+    else:
+        raise UsageError("no writable temporary directory outside the repository and its worktrees")
     fd, filename = tempfile.mkstemp(prefix=f"{stem}-", suffix=".log", dir=log_root)
     with os.fdopen(fd, "wb") as log:
         log.write(content)
@@ -910,13 +938,15 @@ def _run_local_check(
     expected_head: str | None = None,
 ) -> dict[str, Any]:
     cwd_rel = chk.get("cwd", ".")
-    run_cwd = work_root if cwd_rel == "." else (work_root / cwd_rel)
     timeout = chk.get("timeout_seconds", 300)
     cmd = chk["cmd"]
 
     timed_out = False
     start_error = None
     try:
+        run_cwd = (work_root / cwd_rel).resolve(strict=True)
+        if not run_cwd.is_relative_to(work_root.resolve(strict=True)):
+            raise ValueError(f"check cwd {cwd_rel!r} resolves outside its worktree")
         proc = subprocess.Popen(
             cmd,
             cwd=str(run_cwd),
@@ -925,7 +955,7 @@ def _run_local_check(
             stderr=subprocess.STDOUT,
             start_new_session=True,
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, RuntimeError, ValueError) as exc:
         start_error = f"Could not start check: {exc}"
         out_bytes = start_error.encode("utf-8", errors="replace")
         exit_code = 127
@@ -973,7 +1003,7 @@ def _run_local_check(
             "log_path": None,
         }
 
-    log_path = _write_private_log(slug, f"{owner_id}-{chk['id']}", out_bytes)
+    log_path = _write_private_log(work_root, slug, f"{owner_id}-{chk['id']}", out_bytes)
     tail = "\n".join(lines[-40:])
     if checkout_changed:
         summary = lines[-1]
@@ -1530,8 +1560,6 @@ def cmd_frontier(args: argparse.Namespace) -> int:
         mid = m["id"]
         if mid in met_milestones:
             continue
-        if active_milestone is None:
-            active_milestone = mid
         if not ancestry[mid] <= met_milestones:
             continue
         mrec = loaded_mrecs[mid]
@@ -1566,6 +1594,17 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             blocked_tasks.append({"task_id": tid, "waiting_on": reasons})
 
     dispatch_ready.sort(key=lambda item: (-item["unblock_count"], item["task_id"]))
+    task_milestones = {t["id"]: t["milestone"] for t in plan["tasks"]}
+    actionable = set(milestone_ready)
+    actionable.update(t["milestone"] for t in dispatch_ready)
+    actionable.update(task_milestones[w["task_id"]] for w in active_worktrees
+                      if w["task_id"] in task_milestones and w["task_id"] not in merged_tasks)
+    actionable.update(task_milestones[w["task_id"]] for w in merge_ready)
+    eligible = [m["id"] for m in plan["milestones"]
+                if m["id"] not in met_milestones and ancestry[m["id"]] <= met_milestones]
+    active_milestone = next((mid for mid in eligible if mid in actionable), None)
+    if active_milestone is None and eligible:
+        active_milestone = eligible[0]
     closeout_blockers = _evaluate_closeout_blockers(main_repo_root, head_sha, plan_rel, plan)
     closeout_ready = len(closeout_blockers) == 0 and _git_is_clean(main_repo_root) and not _git_has_merge_head(main_repo_root)
 
@@ -1612,7 +1651,9 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         head_sha = locked_head
 
         # Select the integration branch before evaluating task readiness.
-        is_primary_branch = branch in ("main", "master")
+        if args.branch in _PRIMARY_BRANCHES:
+            return _emit({"status": "wrong_integration_branch", "actual": args.branch}, 1)
+        is_primary_branch = branch in _PRIMARY_BRANCHES
         target_int_branch = args.branch or (f"execplan/integration/{slug}" if is_primary_branch else branch)
         if is_primary_branch or target_int_branch != branch:
             exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{target_int_branch}"], cwd=main_repo_root)
@@ -1629,6 +1670,9 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
         if plan["slug"] != slug:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
+        fork_key = f"branch.{target_int_branch}.execplanForkPoint"
+        if not _git_config_get(main_repo_root, fork_key):
+            _git_config_set(main_repo_root, fork_key, integration_head)
         readiness_blockers = _check_task_readiness(main_repo_root, integration_head, plan_rel, plan, task_id)
         if readiness_blockers:
             return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
@@ -2015,9 +2059,28 @@ def _git_tree_entries(repo_root: Path, tree: str) -> dict[str, tuple[bytes, str]
     return entries
 
 
+def _checkout_alias_key(path: str) -> str:
+    path = unicodedata.normalize("NFC", path).casefold()
+    if os.name == "nt":
+        path = "/".join(component.rstrip(" .") for component in path.split("/"))
+    return path
+
+
+def _ambiguous_checkout_paths(entries: dict[str, tuple[bytes, str]]) -> set[str]:
+    seen: set[str] = set()
+    ambiguous: set[str] = set()
+    for path in entries:
+        alias = _checkout_alias_key(path)
+        if alias in seen:
+            ambiguous.add(alias)
+        seen.add(alias)
+    return ambiguous
+
+
 def _resolve_tree_symlink(
     repo_root: Path,
     entries: dict[str, tuple[bytes, str]],
+    ambiguous: set[str],
     link: str,
     targets: dict[str, str],
 ) -> tuple[str | None, str | None]:
@@ -2037,7 +2100,12 @@ def _resolve_tree_symlink(
             continue
 
         path = "/".join([*resolved, component])
-        mode, oid = entries.get(path, (b"", ""))
+        if _checkout_alias_key(path) in ambiguous:
+            return None, f"traverses ambiguous checkout path {path!r}"
+        entry = entries.get(path)
+        if entry is None:
+            return None, f"traverses untracked or differently spelled path {path!r}"
+        mode, oid = entry
         if mode == b"120000":
             followed += 1
             if followed > 40:
@@ -2056,7 +2124,7 @@ def _resolve_tree_symlink(
                 return None, f"escapes repository root via {target!r} at {path!r}"
             pending.extendleft(reversed(target.split("/")))
             continue
-        if mode and mode != b"040000" and pending:
+        if mode != b"040000" and pending:
             return None, f"traverses non-directory {path!r}"
         resolved.append(component)
     return "/".join(resolved) or ".", None
@@ -2072,14 +2140,16 @@ def _check_tree_symlinks(
     validate_always: set[str],
 ) -> list[str]:
     violations: list[str] = []
+    aliases_before = _ambiguous_checkout_paths(before)
+    aliases_after = _ambiguous_checkout_paths(after)
     for link, entry in after.items():
         if entry[0] != b"120000":
             continue
-        resolution = _resolve_tree_symlink(repo_root, after, link, targets)
+        resolution = _resolve_tree_symlink(repo_root, after, aliases_after, link, targets)
         if (
             link not in validate_always
             and entry == before.get(link)
-            and resolution == _resolve_tree_symlink(repo_root, before, link, targets)
+            and resolution == _resolve_tree_symlink(repo_root, before, aliases_before, link, targets)
         ):
             continue
         target, error = resolution
@@ -2100,6 +2170,10 @@ def _owns_integration_merge(repo_root: Path, branch: str, head: str, tip: str) -
     return _git_current_branch(repo_root) == branch and _git_head_sha(repo_root) == head
 
 
+def _staged_index_entries(repo_root: Path) -> bytes:
+    return _git(["ls-files", "--stage", "-z"], cwd=repo_root, check=True).stdout
+
+
 def cmd_merge(args: argparse.Namespace) -> int:
     if args.mode == "read-only":
         raise UsageError("merge is blocked in --mode read-only")
@@ -2118,6 +2192,8 @@ def cmd_merge(args: argparse.Namespace) -> int:
         cur_branch = _git_current_branch(main_repo_root)
         if cur_branch is None:
             return _emit({"status": "detached_head", "task_id": task_id}, 1)
+        if cur_branch in _PRIMARY_BRANCHES:
+            return _emit({"status": "wrong_integration_branch", "actual": cur_branch}, 1)
         if args.branch and cur_branch != args.branch:
             return _emit(
                 {"status": "wrong_integration_branch", "expected": args.branch, "actual": cur_branch},
@@ -2223,7 +2299,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
             return _emit({"status": "symlink_violation", "task_id": task_id, "violations": symlink_violations}, 1)
 
         keep_staged = False
-        merge_started = False
+        merge_index: bytes | None = None
         try:
             merge_proc = _git(
                 ["-c", "merge.ff=false", "merge", "--no-ff", "--no-commit", tip_sha],
@@ -2231,7 +2307,8 @@ def cmd_merge(args: argparse.Namespace) -> int:
             )
             # Git returns 1 for merge conflicts. A fatal refusal to start a
             # merge must never trigger cleanup of another merge's state.
-            merge_started = merge_proc.returncode in (0, 1)
+            if merge_proc.returncode in (0, 1):
+                merge_index = _staged_index_entries(main_repo_root)
             if merge_proc.returncode != 0:
                 uproc = _git(["diff", "--name-only", "--diff-filter=U", "-z"], cwd=main_repo_root, check=True)
                 return _emit(
@@ -2285,13 +2362,8 @@ def cmd_merge(args: argparse.Namespace) -> int:
             # merge staged for the caller or committing it.
             if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
                 return _emit({"status": "head_moved", "task_id": task_id}, 1)
-            current_tree = _git(["write-tree"], cwd=main_repo_root, check=True).stdout.decode().strip()
-            if current_tree != tree_oid:
-                return _emit(
-                    {"status": "scope_violation_on_merge", "task_id": task_id,
-                     "unauthorized_paths": _git_diff_names(main_repo_root, tree_oid, current_tree)},
-                    1,
-                )
+            if merge_index != _staged_index_entries(main_repo_root):
+                return _emit({"status": "index_changed_during_merge", "task_id": task_id}, 1)
 
             if args.mode == "no-commit":
                 result = _emit(
@@ -2306,8 +2378,33 @@ def cmd_merge(args: argparse.Namespace) -> int:
                 keep_staged = True
                 return result
 
-            _git(["commit", "-m", f"chore(execplan): merge {task_id} into integration"], cwd=main_repo_root, check=True)
-            merge_sha = _git_head_sha(main_repo_root)
+            message = f"chore(execplan): merge {task_id} into integration"
+            signing = _git(["config", "--bool", "--get", "commit.gpgsign"], cwd=main_repo_root)
+            if signing.returncode not in (0, 1):
+                raise UsageError("could not read Git commit.gpgsign")
+            sign_args = ["-S"] if signing.stdout == b"true\n" else []
+            merge_sha = _git(
+                ["commit-tree", tree_oid, "-p", head_sha, "-p", tip_sha, *sign_args, "-m", message],
+                cwd=main_repo_root, check=True,
+            ).stdout.decode("ascii").strip()
+            if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
+                return _emit({"status": "head_moved", "task_id": task_id}, 1)
+            if merge_index != _staged_index_entries(main_repo_root):
+                return _emit({"status": "index_changed_during_merge", "task_id": task_id}, 1)
+            # Publish exactly the validated tree and parents. Hooks and live
+            # index entries cannot change the immutable commit object.
+            _git(
+                ["update-ref", "-m", message, f"refs/heads/{cur_branch}", merge_sha, head_sha],
+                cwd=main_repo_root, check=True,
+            )
+            if (
+                not _owns_integration_merge(main_repo_root, cur_branch, merge_sha, tip_sha)
+                or merge_index != _staged_index_entries(main_repo_root)
+                or _git(["merge", "--quit"], cwd=main_repo_root).returncode != 0
+            ):
+                return _emit(
+                    {"status": "merge_cleanup_required", "task_id": task_id, "merge_sha": merge_sha}, 1,
+                )
             return _emit(
                 {
                     "status": "merged",
@@ -2318,8 +2415,11 @@ def cmd_merge(args: argparse.Namespace) -> int:
                 0,
             )
         finally:
-            if merge_started and not keep_staged and _owns_integration_merge(
-                main_repo_root, cur_branch, head_sha, tip_sha,
+            if (
+                merge_index is not None
+                and not keep_staged
+                and _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha)
+                and merge_index == _staged_index_entries(main_repo_root)
             ):
                 _git(["merge", "--abort"], cwd=main_repo_root, check=True)
 
@@ -2342,6 +2442,8 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
         cur_branch = _git_current_branch(main_repo_root)
         if cur_branch is None:
             return _emit({"status": "detached_head", "milestone_id": mid}, 1)
+        if cur_branch in _PRIMARY_BRANCHES:
+            return _emit({"status": "wrong_integration_branch", "actual": cur_branch}, 1)
         if args.branch and cur_branch != args.branch:
             return _emit(
                 {"status": "wrong_integration_branch", "expected": args.branch, "actual": cur_branch},

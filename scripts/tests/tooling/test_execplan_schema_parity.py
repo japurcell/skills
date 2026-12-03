@@ -98,7 +98,7 @@ def base_plan() -> dict:
 
 
 class TestExecPlanSchemaParity(unittest.TestCase):
-    def check_case(self, raw_json: str, expected_exit: int) -> None:
+    def check_case(self, raw_json: str, expected_exit: int, *, diagnostic: str | None = None) -> None:
         with tempfile.TemporaryDirectory(prefix="parity-") as tmp:
             repo = create_plan_repo(tmp, raw_json)
             git(repo, "add", "-A")
@@ -120,6 +120,14 @@ class TestExecPlanSchemaParity(unittest.TestCase):
             )
             self.assertEqual(r_exec.returncode, expected_exit, f"execplan: {r_exec.stdout}\n{r_exec.stderr}")
             self.assertEqual(r_impl.returncode, expected_exit, f"implement: {r_impl.stdout}\n{r_impl.stderr}")
+            if diagnostic is not None:
+                self.assertEqual(json.loads(r_exec.stdout)["errors"], [diagnostic])
+                self.assertEqual(json.loads(r_impl.stdout)["errors"], [diagnostic])
+
+    def test_invalid_id_diagnostic_in_both_clis(self):
+        plan = base_plan()
+        plan["tasks"][1]["id"] = "Bad_ID"
+        self.check_case(json.dumps(plan), 1, diagnostic="tasks[1]: invalid id 'Bad_ID'")
 
     def test_parity_matrix(self):
         cases: list[tuple[str, str, int]] = []
@@ -132,22 +140,17 @@ class TestExecPlanSchemaParity(unittest.TestCase):
         deadlock["tasks"][0]["prerequisites"] = ["t2"]
         cases.append(("cross_milestone_deadlock", json.dumps(deadlock), 1))
 
-        # 3. Invalid ID -> 1
-        bad_id = base_plan()
-        bad_id["tasks"][0]["id"] = "Bad_ID"
-        cases.append(("invalid_id", json.dumps(bad_id), 1))
-
-        # 4. Partial-segment ** glob -> 1
+        # 3. Partial-segment ** glob -> 1
         bad_glob = base_plan()
         bad_glob["tasks"][0]["write_scope"] = ["src/a**b.py"]
         cases.append(("partial_starstar", json.dumps(bad_glob), 1))
 
-        # 5. Reserved control path in write_scope -> 1
+        # 4. Reserved control path in write_scope -> 1
         reserved = base_plan()
         reserved["tasks"][0]["write_scope"].append(f"{PLAN_REL}/receipts/**")
         cases.append(("reserved_plan_path", json.dumps(reserved), 1))
 
-        # 6. Replacement original overlap -> 1
+        # 5. Replacement original overlap -> 1
         rep_bad = base_plan()
         rep_bad["replacement"] = {
             "probes": [],
@@ -158,10 +161,10 @@ class TestExecPlanSchemaParity(unittest.TestCase):
         }
         cases.append(("replacement_violation", json.dumps(rep_bad), 1))
 
-        # 7. Duplicate JSON keys -> 2
+        # 6. Duplicate JSON keys -> 2
         cases.append(("duplicate_keys", '{"schema_version": 1, "schema_version": 1}', 2))
 
-        # 8. Unknown schema_version -> 2
+        # 7. Unknown schema_version -> 2
         bad_sv = base_plan()
         bad_sv["schema_version"] = 99
         cases.append(("unknown_schema_version", json.dumps(bad_sv), 2))
@@ -173,9 +176,10 @@ class TestExecPlanSchemaParity(unittest.TestCase):
     def test_receipt_round_trip_between_implement_and_execplan_status(self):
         with tempfile.TemporaryDirectory(prefix="parity-rt-") as tmp:
             plan = base_plan()
-            plan["milestones"] = [
-                {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []}
-            ]
+            plan["milestones"] = [plan["milestones"][0]]
+            plan["milestones"][0]["required_checks"].append(
+                {"id": "ci1", "runner": "ci", "description": "CI run"}
+            )
             plan["tasks"] = [plan["tasks"][0]]
             repo = create_plan_repo(tmp, json.dumps(plan, indent=2) + "\n")
             (repo / "src").mkdir()
@@ -193,16 +197,41 @@ class TestExecPlanSchemaParity(unittest.TestCase):
             git(wt_path, "commit", "-m", "t1")
             subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "handback", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
             subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "merge", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
-            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "verify-milestone", "m1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+            verify_cmd = [sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "verify-milestone", "m1"]
+            tested_sha = git(repo, "rev-parse", "HEAD")
 
-            st = json.loads(subprocess.check_output(
-                [sys.executable, str(EXECPLAN_CLI), "status", PLAN_REL, "--rev", "HEAD", "--json"],
-                cwd=str(repo), text=True,
-            ))
-            self.assertEqual(st["tasks"][0]["status"], "done")
-            self.assertEqual(st["milestones"][0]["status"], "met")
-            self.assertFalse(st["milestones"][0]["stale"])
-            self.assertEqual(st["malformed_receipts"], [])
+            for outcome, expected_status, pending, failed in (
+                (None, "open", ["man1", "ci1"], []),
+                ("fail", "open", [], ["man1", "ci1"]),
+                ("pass", "met", [], []),
+            ):
+                with self.subTest(outcome=outcome):
+                    args = verify_cmd.copy()
+                    if outcome is not None:
+                        # Submit in reverse declaration order.
+                        for check_id in ("ci1", "man1"):
+                            args.extend(("--record-json", json.dumps({
+                                "id": check_id, "outcome": outcome, "tested_sha": tested_sha,
+                                "ref": f"{check_id}-{outcome}", "summary": "external result",
+                            })))
+                    verify = subprocess.run(args, cwd=repo, capture_output=True, text=True, timeout=15)
+                    self.assertEqual(verify.returncode, 1 if failed else 0, verify.stderr)
+                    written = json.loads(verify.stdout)
+                    self.assertTrue(written["committed"])
+                    self.assertEqual(written["status"], expected_status)
+                    self.assertEqual(written["pending_checks"], pending)
+                    self.assertEqual(written["failed_checks"], failed)
+
+                    st = json.loads(subprocess.check_output(
+                        [sys.executable, str(EXECPLAN_CLI), "status", PLAN_REL, "--rev", "HEAD", "--json"],
+                        cwd=repo, text=True, timeout=15,
+                    ))
+                    self.assertEqual(st["tasks"][0]["status"], "done")
+                    self.assertEqual(st["malformed_receipts"], [])
+                    self.assertEqual(st["milestones"][0]["status"], expected_status)
+                    self.assertEqual(st["milestones"][0]["pending_checks"], pending)
+                    self.assertEqual(st["milestones"][0]["failed_checks"], failed)
+                    self.assertFalse(st["milestones"][0]["stale"])
 
 
 if __name__ == "__main__":
