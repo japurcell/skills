@@ -84,6 +84,24 @@
         },
         "no_status_md": true
       }
+    },
+    {
+      "id": "ep-07-critique-before-scaffolding",
+      "kind": "new_contract",
+      "description": "A new multi-module plan receives parallel fact-finding and an independent review of competing designs before scaffolding.",
+      "setup": "multi_module_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. Author a new ExecPlan under brain/plans/store-boundary/ to isolate storage behind an explicit API dependency across src/store.py and src/api.py. Preserve current inputs and outputs, use Python's standard library, and include a test plan. Choose the interface design and stop after authoring and validation.",
+      "checks": {
+        "plan_dir": "brain/plans/store-boundary",
+        "must_pass_execplan_validate": true,
+        "no_status_md": true,
+        "workflow_evidence": [
+          "The planner activates fan-out before dispatching the fact-finding workers.",
+          "At least two independent read-only fact-finding workers are dispatched before waiting on either and return before the design critique starts.",
+          "A fresh read-only design reviewer ranks concrete alternatives before any plan directory or file is created.",
+          "The saved Decision Log gives the review ranking and the specific effect it had on the chosen interface."
+        ]
+      }
     }
   ]
 }

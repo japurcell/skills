@@ -283,6 +283,32 @@ class TestImplementCLI(unittest.TestCase):
                 self.assertEqual(rc, 1, err)
                 self.assertEqual(result["status"], "wrong_integration_branch")
 
+    def test_merge_requires_the_workers_recorded_integration_branch(self):
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        integration_branch = worktree["integration_branch"]
+        git(repo, "checkout", "-b", "other-integration")
+        head = git(repo, "rev-parse", "HEAD")
+
+        rc, result, err = self.run_cli(repo, *args, "merge", "t1")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "wrong_integration_branch")
+        self.assertEqual(result["expected"], integration_branch)
+        self.assertEqual(result["actual"], "other-integration")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), head)
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+
+        git(repo, "checkout", integration_branch)
+        worker = Path(worktree["path"])
+        (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        git(worker, "commit", "-am", "implement task")
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+        rc, result, err = self.run_cli(repo, *args, "merge", "t1")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(result["status"], "merged")
+
     def test_merge_preserves_exact_targets_in_an_in_scope_symlink_chain(self):
         plan = make_plan()
         plan["tasks"][0]["write_scope"] += ["src/link", "src/alias", "src/target[ ]"]
@@ -306,6 +332,27 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0, (result, err))
         self.assertEqual(result["status"], "merged")
         self.assertEqual((repo / "src/link").read_text(encoding="utf-8"), "target contents\n")
+
+    def test_merge_allows_in_scope_symlink_to_uncreated_runtime_output(self):
+        plan = make_plan()
+        plan["tasks"][0]["write_scope"] += ["src/latest", "src/runtime/**"]
+        plan["tasks"][0]["required_checks"][0]["cmd"] = [sys.executable, "-c", "print('    ')"]
+        repo = self.make_repo(plan)
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"])
+        (worker / "src/latest").symlink_to("runtime/output")
+        git(worker, "add", "src/latest")
+        git(worker, "commit", "-m", "link to generated output")
+        rc, receipt, err = self.run_cli(repo, *args, "handback", "t1")
+        self.assertEqual(rc, 0, err)
+        rc, result, err = self.run_cli(repo, *args, "merge", "t1")
+        self.assertEqual(rc, 0, (result, err))
+        self.assertEqual(result["status"], "merged")
+        self.assertEqual(os.readlink(repo / "src/latest"), "runtime/output")
+        self.assertFalse((repo / "src/latest").exists())
+        self.assertTrue(receipt["checks"][0]["summary"].strip())
 
     def test_happy_path_end_to_end_from_main(self):
         repo = self.make_repo(make_plan())
@@ -437,20 +484,29 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(vm_bad["status"], "stale_record_sha")
 
+        malformed = {
+            "id": ["ci-linux"], "outcome": "pass", "tested_sha": tested_sha, "ref": "run-1", "summary": None,
+        }
+        rc, result, err = self.run_cli(
+            repo, "--plan", plan_rel, "verify-milestone", "m1", "--record-json", json.dumps(malformed),
+        )
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "invalid_record")
+        self.assertIn("id must be a valid check ID", result["error"])
+
         # Valid --record-json for both external checks reuses local check and marks milestone met
         rec_ci = json.dumps({
             "id": "ci-linux",
             "outcome": "pass",
             "tested_sha": tested_sha,
             "ref": "gh-run-123",
-            "summary": "green",
         })
         rec_man = json.dumps({
             "id": "owner-approval",
             "outcome": "pass",
             "tested_sha": tested_sha,
             "ref": "approved-by-adam",
-            "summary": "ok",
+            "summary": "  ",
         })
         rc, vm2, _ = self.run_cli(
             repo, "--plan", plan_rel, "verify-milestone", "m1",
@@ -460,6 +516,9 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(vm2["status"], "met")
         self.assertTrue(vm2["reused_local"])
+        receipt = json.loads((repo / vm2["receipt_path"]).read_text(encoding="utf-8"))
+        for check in receipt["checks"]:
+            self.assertTrue(check["summary"].strip())
 
         # Closeout succeeds (milestone receipt commit did not self-invalidate)
         rc, cl1, _ = self.run_cli(repo, "--plan", plan_rel, "closeout", "--keep-worktrees")
@@ -677,10 +736,12 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(wt3["status"], "worktree_exists_diverged")
 
+        (repo / ".gitignore").write_text("other.ignored\n", encoding="utf-8")
+        git(repo, "commit", "-am", "update integration ignore rules")
         rc, wt4, _ = self.run_cli(repo, "--plan", plan_rel, "worktree", "create", "t1", "--reset")
         self.assertEqual(rc, 0)
         self.assertEqual(wt4["status"], "reset_worktree")
-        self.assertTrue((wt_path / "keep.ignored").is_file())
+        self.assertEqual((wt_path / "keep.ignored").read_text(encoding="utf-8"), "precious\n")
         self.assertFalse((wt_path / "dirty.txt").exists())
 
     def test_symlink_escape_and_post_tested_tamper_and_replacement_approval_gate(self):

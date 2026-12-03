@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -14,6 +15,9 @@ import unittest
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CLI = REPO_ROOT / "skills/default/exec-plans/scripts/execplan.py"
+CLI_SPEC = importlib.util.spec_from_file_location("execplan_cli", CLI)
+CLI_MODULE = importlib.util.module_from_spec(CLI_SPEC)
+CLI_SPEC.loader.exec_module(CLI_MODULE)
 
 
 def make_valid_plan(slug: str = "demo-plan") -> dict:
@@ -75,6 +79,34 @@ def make_valid_plan(slug: str = "demo-plan") -> dict:
 
 def make_plan_md() -> str:
     return "# Demo Plan\n\n## Decision Log\n\n- DEC-01: Use modular layout.\n\n### DEC-02: Secondary decision\n"
+
+
+def make_task_receipt(plan: dict, task_id: str, tested_sha: str) -> dict:
+    task = next(task for task in plan["tasks"] if task["id"] == task_id)
+    return {
+        "schema_version": 1,
+        "kind": "task",
+        "task_id": task_id,
+        "base_sha": tested_sha,
+        "tested_sha": tested_sha,
+        "dirty": False,
+        "outputs": task["outputs"],
+        "checks": [
+            {
+                "id": check["id"],
+                "runner": "local",
+                "cmd": check["cmd"],
+                "exit_code": 0,
+                "timed_out": False,
+                "outcome": "pass",
+                "summary": "passed",
+                "log_path": None,
+            }
+            for check in task["required_checks"]
+        ],
+        "outcome": "pass",
+        "recorded_at": "2026-12-02T00:00:00Z",
+    }
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -163,6 +195,15 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertEqual((pdir / "tasks/keep.md").read_text(encoding="utf-8"), "keep me\n")
             self.assertEqual((pdir / "receipts/tasks/t1.json").read_text(encoding="utf-8"), "{}")
             self.assertIn("Updated Title", (pdir / "plan.md").read_text(encoding="utf-8"))
+
+    def test_windows_scaffold_fallback_replaces_regular_file_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pdir = self.make_plan_dir(root)
+            target = pdir / "plan.md"
+            CLI_MODULE._atomic_write_scaffold_windows(pdir, "plan.md", "# Replaced\n")
+            self.assertEqual(target.read_text(encoding="utf-8"), "# Replaced\n")
+            self.assertFalse(any(p.name.startswith(".plan.md.") for p in pdir.iterdir()))
 
     def test_valid_plan_and_sibling_accomplishment_report_tolerance(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -362,6 +403,8 @@ class TestExecPlanCLI(unittest.TestCase):
             git(root, "add", "-A")
             git(root, "commit", "-m", "init plan")
             sha1 = git(root, "rev-parse", "HEAD")
+            task_receipt = make_task_receipt(make_valid_plan(), "t1", sha1)
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
 
             # Dirty the working tree with broken JSON; --rev HEAD must still pass
             (pdir / "plan.json").write_text("{broken", encoding="utf-8")
@@ -496,6 +539,99 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertEqual(data["milestones"][0]["failed_checks"], ["m1-ci"])
             self.assertEqual(data["malformed_receipts"], [])
 
+    def test_status_accepts_v1_local_whitespace_and_optional_external_summaries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            pdir = self.make_plan_dir(root, plan=plan)
+            sha = "a" * 40
+            task_receipt = make_task_receipt(plan, "t1", sha)
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
+            receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": sha,
+                "task_receipts": {"t1": sha},
+                "checks": [
+                    {
+                        "id": "m1-unit", "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "outcome": "pass", "exit_code": 0,
+                        "timed_out": False, "summary": "   ",
+                    },
+                    {
+                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
+                        "tested_sha": sha, "ref": "ci-run", "summary": None,
+                    },
+                    {
+                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                        "tested_sha": sha, "ref": "approved",
+                    },
+                ],
+                "status": "met",
+                "pending_checks": [],
+                "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertEqual(data["milestones"][0]["status"], "met")
+            self.assertEqual(data["malformed_receipts"], [])
+
+    def test_status_rejects_external_check_from_non_equivalent_code_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_git_repo(root)
+            plan = make_valid_plan()
+            pdir = self.make_plan_dir(root, plan=plan)
+            (root / "src").mkdir()
+            (root / "src/a.py").write_text("x = 1\n", encoding="utf-8")
+            git(root, "add", "-A")
+            git(root, "commit", "-m", "initial plan")
+            sha1 = git(root, "rev-parse", "HEAD")
+            (root / "src/a.py").write_text("x = 2\n", encoding="utf-8")
+            git(root, "add", "src/a.py")
+            git(root, "commit", "-m", "change checked code")
+            sha2 = git(root, "rev-parse", "HEAD")
+            task_receipt = make_task_receipt(plan, "t1", sha1)
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
+            receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": sha2,
+                "task_receipts": {"t1": sha1},
+                "checks": [
+                    {
+                        "id": "m1-unit", "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "outcome": "pass", "exit_code": 0,
+                        "timed_out": False, "summary": "passed",
+                    },
+                    {
+                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
+                        "tested_sha": sha1, "ref": "old-run", "summary": "passed",
+                    },
+                    {
+                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                        "tested_sha": sha2, "ref": "approved", "summary": "approved",
+                    },
+                ],
+                "status": "met",
+                "pending_checks": [],
+                "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            self.assertNotEqual(data["milestones"][0]["status"], "met")
+            self.assertIn("receipts/milestones/m1.json", data["malformed_receipts"])
+
     def test_open_pre_promotion_receipt_with_no_remaining_checks_is_valid(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -538,6 +674,8 @@ class TestExecPlanCLI(unittest.TestCase):
                 "recorded_at": "2026-12-02T00:00:00Z",
             }
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            task_receipt = make_task_receipt(plan, "t1", "b" * 40)
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
             res = self.run_cli("status", str(pdir), "--json", cwd=root)
             self.assertEqual(res.returncode, 0, res.stderr)
             data = json.loads(res.stdout)

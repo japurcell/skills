@@ -45,7 +45,7 @@ REPLACEMENT_KEYS = {"probes", "original", "candidate", "comparison", "promotion"
 CANDIDATE_KEYS = {"task_id", "paths"}
 COMPARISON_KEYS = {"task_id"}
 PROMOTION_KEYS = {"task_id", "approval_check_id"}
-RECORD_JSON_KEYS = {"id", "outcome", "tested_sha", "ref", "summary"}
+RECORD_JSON_REQUIRED_KEYS = {"id", "outcome", "tested_sha", "ref"}
 _INCLUDE_SUBMODULE_CHANGES = "--ignore-submodules=none"
 _CHANGED_PATH_OPTIONS = ("--name-only", "-z", "--no-renames", _INCLUDE_SUBMODULE_CHANGES)
 _PRIMARY_BRANCHES = {"main", "master"}
@@ -991,7 +991,7 @@ def _run_local_check(
     text = out_bytes.decode("utf-8", errors="replace")
     lines = text.splitlines()
     if passed and not checkout_changed:
-        summary = lines[-1][:200] if lines else "ok"
+        summary = next((line.strip()[:200] for line in reversed(lines) if line.strip()), "check passed")
         return {
             "id": chk["id"],
             "runner": "local",
@@ -1658,7 +1658,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         if is_primary_branch or target_int_branch != branch:
             exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{target_int_branch}"], cwd=main_repo_root)
             if exists.returncode == 0:
-                _git(["checkout", target_int_branch], cwd=main_repo_root, check=True)
+                _git(["checkout", "--no-overwrite-ignore", target_int_branch], cwd=main_repo_root, check=True)
             else:
                 _git(["checkout", "-b", target_int_branch], cwd=main_repo_root, check=True)
                 if is_primary_branch:
@@ -1697,7 +1697,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             ahead = _git_ahead_count(wt_path, integration_head, "HEAD")
             base_sha = _git_head_sha(wt_path)
             if not dirty and ahead == 0:
-                _git(["merge", "--ff-only", integration_head], cwd=wt_path, check=True)
+                _git(["merge", "--ff-only", "--no-overwrite-ignore", integration_head], cwd=wt_path, check=True)
                 _git_config_set(main_repo_root, f"branch.{wbranch}.execplanBaseBranch", target_int_branch)
                 return _emit(
                     {
@@ -1711,8 +1711,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                     0,
                 )
             if args.reset:
-                _git(["reset", "--hard", integration_head], cwd=wt_path, check=True)
-                _git(["clean", "-fd"], cwd=wt_path, check=True)
+                _reset_worker_worktree(wt_path, integration_head)
                 _git_config_set(main_repo_root, f"branch.{wbranch}.execplanBaseBranch", target_int_branch)
                 return _emit(
                     {
@@ -1761,10 +1760,9 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                 )
             _git(["worktree", "add", str(wt_path), wbranch], cwd=main_repo_root, check=True)
             if ahead == 0:
-                _git(["merge", "--ff-only", integration_head], cwd=wt_path, check=True)
+                _git(["merge", "--ff-only", "--no-overwrite-ignore", integration_head], cwd=wt_path, check=True)
             else:
-                _git(["reset", "--hard", integration_head], cwd=wt_path, check=True)
-                _git(["clean", "-fd"], cwd=wt_path, check=True)
+                _reset_worker_worktree(wt_path, integration_head)
         else:
             _git(["worktree", "add", "-b", wbranch, str(wt_path), integration_head], cwd=main_repo_root, check=True)
 
@@ -2066,68 +2064,95 @@ def _checkout_alias_key(path: str) -> str:
     return path
 
 
-def _ambiguous_checkout_paths(entries: dict[str, tuple[bytes, str]]) -> set[str]:
-    seen: set[str] = set()
-    ambiguous: set[str] = set()
+def _checkout_paths_by_alias(entries: dict[str, tuple[bytes, str]]) -> dict[str, str | None]:
+    aliases: dict[str, str | None] = {}
     for path in entries:
         alias = _checkout_alias_key(path)
-        if alias in seen:
-            ambiguous.add(alias)
-        seen.add(alias)
-    return ambiguous
+        aliases[alias] = None if alias in aliases else path
+    return aliases
+
+
+def _reset_worker_worktree(worktree: Path, target: str) -> None:
+    ignored = _git(["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], cwd=worktree, check=True)
+    if ignored.stdout:
+        entries = _git_tree_entries(worktree, target)
+        target_aliases = {_checkout_alias_key(path) for path in entries}
+        target_files = {
+            _checkout_alias_key(path) for path, (mode, _) in entries.items() if mode != b"040000"
+        }
+        for path in _decode_git_paths(ignored.stdout):
+            candidate = _checkout_alias_key(path.rstrip("/"))
+            parts = candidate.split("/")
+            if candidate in target_aliases or any(
+                "/".join(parts[:depth]) in target_files
+                for depth in range(1, len(parts))
+            ):
+                raise UsageError(f"worktree reset would overwrite ignored path {path!r}")
+    # Clean while the pre-reset ignore rules still protect the user's files.
+    _git(["clean", "-fd"], cwd=worktree, check=True)
+    _git(["reset", "--hard", target], cwd=worktree, check=True)
 
 
 def _resolve_tree_symlink(
     repo_root: Path,
     entries: dict[str, tuple[bytes, str]],
-    ambiguous: set[str],
+    aliases: dict[str, str | None],
     link: str,
     targets: dict[str, str],
-) -> tuple[str | None, str | None]:
+) -> tuple[str | None, str | None, str | None]:
     # Resolve one component at a time. A symlink must be expanded before a
     # subsequent ".." can remove a directory from the resolved path.
     resolved: list[str] = []
     pending = deque(link.split("/"))
     followed = 0
+    first_missing = None
     while pending:
         component = pending.popleft()
         if component in ("", "."):
             continue
         if component == "..":
             if not resolved:
-                return None, "escapes repository root"
+                return None, "escapes repository root", None
+            if first_missing is not None:
+                return None, f"uses '..' after unbound path {first_missing!r}", None
             resolved.pop()
             continue
 
         path = "/".join([*resolved, component])
-        if _checkout_alias_key(path) in ambiguous:
-            return None, f"traverses ambiguous checkout path {path!r}"
+        alias = _checkout_alias_key(path)
+        if alias in aliases and aliases[alias] != path:
+            return None, f"traverses ambiguous or differently spelled checkout path {path!r}", None
         entry = entries.get(path)
         if entry is None:
-            return None, f"traverses untracked or differently spelled path {path!r}"
+            if os.name == "nt" and (":" in component or component != component.rstrip(" .")):
+                return None, f"traverses noncanonical unbound path {path!r}", None
+            if first_missing is None:
+                first_missing = path
+            resolved.append(component)
+            continue
         mode, oid = entry
         if mode == b"120000":
             followed += 1
             if followed > 40:
-                return None, "exceeds the symlink traversal limit"
+                return None, "exceeds the symlink traversal limit", None
             if oid not in targets:
                 blob = _git(["cat-file", "blob", oid], cwd=repo_root, check=True).stdout
                 targets[oid] = os.fsdecode(blob)
             target = targets[oid]
             if not target or "\0" in target:
-                return None, f"has an invalid target {target!r} at {path!r}"
+                return None, f"has an invalid target {target!r} at {path!r}", None
             if os.name == "nt":
                 if ntpath.splitdrive(target)[0]:
-                    return None, f"escapes repository root via {target!r} at {path!r}"
+                    return None, f"escapes repository root via {target!r} at {path!r}", None
                 target = target.replace("\\", "/")
             if target.startswith("/"):
-                return None, f"escapes repository root via {target!r} at {path!r}"
+                return None, f"escapes repository root via {target!r} at {path!r}", None
             pending.extendleft(reversed(target.split("/")))
             continue
         if mode != b"040000" and pending:
-            return None, f"traverses non-directory {path!r}"
+            return None, f"traverses non-directory {path!r}", None
         resolved.append(component)
-    return "/".join(resolved) or ".", None
+    return "/".join(resolved) or ".", None, first_missing
 
 
 def _check_tree_symlinks(
@@ -2138,10 +2163,11 @@ def _check_tree_symlinks(
     targets: dict[str, str],
     *,
     validate_always: set[str],
+    verify_checkout: bool = False,
 ) -> list[str]:
     violations: list[str] = []
-    aliases_before = _ambiguous_checkout_paths(before)
-    aliases_after = _ambiguous_checkout_paths(after)
+    aliases_before = _checkout_paths_by_alias(before)
+    aliases_after = _checkout_paths_by_alias(after)
     for link, entry in after.items():
         if entry[0] != b"120000":
             continue
@@ -2152,11 +2178,21 @@ def _check_tree_symlinks(
             and resolution == _resolve_tree_symlink(repo_root, before, aliases_before, link, targets)
         ):
             continue
-        target, error = resolution
+        target, error, first_missing = resolution
         if error is not None:
             violations.append(f"symlink {link!r} {error}")
         elif not any(glob_match(pat, target) for pat in write_scope):
             violations.append(f"symlink {link!r} resolves to {target!r} outside task write_scope")
+        elif verify_checkout and first_missing is not None:
+            try:
+                (repo_root / first_missing).lstat()
+            except FileNotFoundError:
+                # Descendants of the first absent component are unreachable.
+                pass
+            except OSError as exc:
+                violations.append(f"symlink {link!r} cannot verify checkout path {first_missing!r}: {exc}")
+            else:
+                violations.append(f"symlink {link!r} traverses untracked checkout path {first_missing!r}")
     return violations
 
 
@@ -2207,6 +2243,12 @@ def cmd_merge(args: argparse.Namespace) -> int:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         head_sha = locked_head
         wbranch = _worker_branch_name(slug, task_id)
+        worker_base_branch = _git_config_get(main_repo_root, f"branch.{wbranch}.execplanBaseBranch")
+        if worker_base_branch is not None and worker_base_branch != cur_branch:
+            return _emit(
+                {"status": "wrong_integration_branch", "expected": worker_base_branch, "actual": cur_branch},
+                1,
+            )
         tip_proc = _git(["rev-parse", "--verify", f"refs/heads/{wbranch}^{{commit}}"], cwd=main_repo_root)
         if tip_proc.returncode != 0:
             return _emit({"status": "missing_worker_branch", "task_id": task_id, "branch": wbranch}, 1)
@@ -2302,14 +2344,21 @@ def cmd_merge(args: argparse.Namespace) -> int:
         merge_index: bytes | None = None
         try:
             merge_proc = _git(
-                ["-c", "merge.ff=false", "merge", "--no-ff", "--no-commit", tip_sha],
+                ["-c", "merge.ff=false", "merge", "--no-ff", "--no-commit", "--no-overwrite-ignore", tip_sha],
                 cwd=main_repo_root,
             )
             # Git returns 1 for merge conflicts. A fatal refusal to start a
             # merge must never trigger cleanup of another merge's state.
-            if merge_proc.returncode in (0, 1):
+            if merge_proc.returncode in (0, 1) and _owns_integration_merge(
+                main_repo_root, cur_branch, head_sha, tip_sha,
+            ):
                 merge_index = _staged_index_entries(main_repo_root)
             if merge_proc.returncode != 0:
+                if merge_index is None:
+                    return _emit({
+                        "status": "merge_not_started", "task_id": task_id,
+                        "error": merge_proc.stderr.decode("utf-8", errors="replace").strip(),
+                    }, 1)
                 uproc = _git(["diff", "--name-only", "--diff-filter=U", "-z"], cwd=main_repo_root, check=True)
                 return _emit(
                     {
@@ -2353,7 +2402,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
             staged_entries = _git_tree_entries(main_repo_root, tree_oid)
             symlink_violations = _check_tree_symlinks(
                 main_repo_root, integration_entries, staged_entries, task["write_scope"], symlink_targets,
-                validate_always=worker_links,
+                validate_always=worker_links, verify_checkout=True,
             )
             if symlink_violations:
                 return _emit({"status": "symlink_violation", "task_id": task_id, "violations": symlink_violations}, 1)
@@ -2478,15 +2527,17 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
             obj = _loads_strict_json(raw_rec, "--record-json")
             if not isinstance(obj, dict):
                 return _emit({"status": "invalid_record", "error": "--record-json must be a JSON object"}, 1)
-            if set(obj.keys()) != RECORD_JSON_KEYS:
+            if not (RECORD_JSON_REQUIRED_KEYS <= obj.keys() <= RECORD_JSON_REQUIRED_KEYS | {"summary"}):
                 return _emit(
                     {
                         "status": "invalid_record",
-                        "error": f"--record-json keys must be exactly {sorted(RECORD_JSON_KEYS)}",
+                        "error": f"--record-json requires {sorted(RECORD_JSON_REQUIRED_KEYS)} and allows summary",
                     },
                     1,
                 )
             cid = obj["id"]
+            if not isinstance(cid, str) or not ID_RE.fullmatch(cid):
+                return _emit({"status": "invalid_record", "error": "id must be a valid check ID"}, 1)
             if cid in recorded_external:
                 return _emit({"status": "invalid_record", "error": f"duplicate --record-json id {cid!r}"}, 1)
             decl = decl_checks_by_id.get(cid)
@@ -2502,6 +2553,9 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
                 return _emit({"status": "invalid_record", "error": f"invalid outcome {obj['outcome']!r}"}, 1)
             if not _is_nonempty_str(obj["ref"]):
                 return _emit({"status": "invalid_record", "error": "ref must be a non-empty string"}, 1)
+            summary = obj.get("summary")
+            if summary is not None and not isinstance(summary, str):
+                return _emit({"status": "invalid_record", "error": "summary must be a string or null"}, 1)
             if not isinstance(obj["tested_sha"], str) or not SHA_RE.match(obj["tested_sha"]):
                 return _emit({"status": "invalid_record", "error": "tested_sha must be a 40-char SHA"}, 1)
             if not _is_code_tree_equivalent(main_repo_root, plan_rel, plan, obj["tested_sha"], head_sha):
@@ -2515,7 +2569,10 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
                     },
                     1,
                 )
-            recorded_external[cid] = obj
+            recorded_external[cid] = {
+                **obj,
+                "summary": summary.strip() if summary and summary.strip() else f"external check: {obj['outcome']}",
+            }
 
         # Verify member tasks (allow recording pre-promotion manual approval on promotion's own milestone)
         member_tasks = [t for t in plan["tasks"] if t["milestone"] == mid]

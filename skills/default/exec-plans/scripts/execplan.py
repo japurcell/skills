@@ -15,6 +15,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 from typing import Any, Iterator
 
 
@@ -73,6 +74,12 @@ def _loads_strict_json(raw: str, source: str) -> Any:
 
 def _is_int(value: Any) -> bool:
     return type(value) is int
+
+
+def _is_link_or_reparse(info: os.stat_result) -> bool:
+    reparse_flag = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    attributes = getattr(info, "st_file_attributes", 0)
+    return stat.S_ISLNK(info.st_mode) or bool(reparse_flag and attributes & reparse_flag)
 
 
 def _is_nonempty_str(value: Any) -> bool:
@@ -873,7 +880,7 @@ def _validate_authoring_disk(
         tasks_dir = plan_dir / "tasks"
         try:
             tasks_dir_info = tasks_dir.lstat()
-            if not stat.S_ISDIR(tasks_dir_info.st_mode):
+            if not stat.S_ISDIR(tasks_dir_info.st_mode) or _is_link_or_reparse(tasks_dir_info):
                 errors.append(f"tasks path is not a directory: {tasks_dir}")
             else:
                 tasks_dir_resolved = tasks_dir.resolve(strict=True)
@@ -1030,8 +1037,64 @@ def _is_code_tree_equivalent(
     return all(path in allowed for path in changed)
 
 
+def _validated_task_receipt_sha(receipt: dict[str, Any], task: dict[str, Any]) -> str:
+    if not (_is_int(receipt.get("schema_version")) and receipt["schema_version"] == 1):
+        raise ValueError("unsupported task receipt schema_version")
+    if receipt.get("kind") != "task" or receipt.get("task_id") != task["id"]:
+        raise ValueError("task receipt header mismatch")
+    if receipt.get("outcome") != "pass":
+        raise ValueError("task receipt outcome is not pass")
+    if not isinstance(receipt.get("base_sha"), str) or not SHA_RE.fullmatch(receipt["base_sha"]):
+        raise ValueError("invalid task receipt base_sha")
+    tested_sha = receipt.get("tested_sha")
+    if not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha):
+        raise ValueError("invalid task receipt tested_sha")
+    if receipt.get("dirty") is not False:
+        raise ValueError("task receipt is dirty")
+    if receipt.get("outputs") != task["outputs"]:
+        raise ValueError("task receipt outputs mismatch")
+    if not _is_nonempty_str(receipt.get("recorded_at")):
+        raise ValueError("missing task receipt recorded_at")
+
+    raw_checks = receipt.get("checks")
+    if not isinstance(raw_checks, list):
+        raise ValueError("task receipt checks must be a list")
+    declared = {check["id"]: check for check in task["required_checks"]}
+    actual: dict[str, dict[str, Any]] = {}
+    for check in raw_checks:
+        if not isinstance(check, dict):
+            raise ValueError("task check evidence must be an object")
+        check_id = check.get("id")
+        if not isinstance(check_id, str) or check_id not in declared or check_id in actual:
+            raise ValueError("task check evidence does not match declared checks")
+        expected = declared[check_id]
+        if (
+            check.get("runner") != "local"
+            or check.get("cmd") != expected["cmd"]
+            or check.get("outcome") != "pass"
+            or not _is_int(check.get("exit_code"))
+            or check["exit_code"] != 0
+            or check.get("timed_out") is not False
+            or not isinstance(check.get("summary"), str)
+            or "log_path" not in check
+            or check["log_path"] is not None
+        ):
+            raise ValueError("task check evidence is not a valid pass")
+        actual[check_id] = check
+    if set(actual) != set(declared):
+        raise ValueError("task receipt does not contain every declared check")
+    return tested_sha
+
+
 def _validated_milestone_receipt_status(
-    receipt: dict[str, Any], milestone: dict[str, Any], member_task_ids: set[str]
+    receipt: dict[str, Any],
+    milestone: dict[str, Any],
+    member_task_ids: set[str],
+    task_receipt_shas: dict[str, str],
+    *,
+    repo_root: Path | None,
+    plan_rel: str,
+    plan_data: dict[str, Any],
 ) -> tuple[str, list[str], list[str]]:
     """Validate receipt check evidence and derive status from declared checks."""
     if not (_is_int(receipt.get("schema_version")) and receipt.get("schema_version") == 1):
@@ -1044,6 +1107,7 @@ def _validated_milestone_receipt_status(
         and task_id in member_task_ids
         and isinstance(sha, str)
         and SHA_RE.fullmatch(sha)
+        and task_receipt_shas.get(task_id) == sha
         for task_id, sha in task_receipts.items()
     ):
         raise ValueError("invalid task_receipts")
@@ -1075,7 +1139,7 @@ def _validated_milestone_receipt_status(
                     raise ValueError("pending local check has completed evidence")
             elif (
                 not _is_int(check.get("exit_code"))
-                or not _is_nonempty_str(check.get("summary"))
+                or not isinstance(check.get("summary"), str)
             ):
                 raise ValueError("incomplete completed local check evidence")
             elif outcome == "pass" and (check["exit_code"] != 0 or check["timed_out"]):
@@ -1089,9 +1153,17 @@ def _validated_milestone_receipt_status(
             not isinstance(check.get("tested_sha"), str)
             or not SHA_RE.fullmatch(check["tested_sha"])
             or not _is_nonempty_str(check.get("ref"))
-            or not _is_nonempty_str(check.get("summary"))
+            or ("summary" in check and check["summary"] is not None and not isinstance(check["summary"], str))
         ):
             raise ValueError("incomplete completed external check evidence")
+        elif repo_root is not None and not _is_code_tree_equivalent(
+            repo_root,
+            plan_rel,
+            plan_data,
+            check["tested_sha"],
+            receipt["tested_sha"],
+        ):
+            raise ValueError("external check tested_sha is not code-tree-equivalent to milestone tested_sha")
         actual[check_id] = check
     if set(actual) != set(declared):
         raise ValueError("receipt does not contain every declared check")
@@ -1144,7 +1216,7 @@ def _resolve_init_plan_dir(raw_path: str) -> Path:
             continue
         except OSError as exc:
             raise ValueError(f"cannot inspect plan path component {candidate}: {exc}") from exc
-        if stat.S_ISLNK(info.st_mode):
+        if _is_link_or_reparse(info):
             if index == len(components) - 1:
                 raise ValueError(f"plan directory must not be a symlink: {candidate}")
             try:
@@ -1200,7 +1272,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         except OSError as exc:
             print(f"error: cannot inspect scaffold directory {directory}: {exc}", file=sys.stderr)
             return 1
-        if not stat.S_ISDIR(info.st_mode):
+        if not stat.S_ISDIR(info.st_mode) or _is_link_or_reparse(info):
             print(f"error: scaffold path component must be a directory: {directory}", file=sys.stderr)
             return 1
 
@@ -1214,7 +1286,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             except OSError as exc:
                 print(f"error: cannot inspect scaffold destination {target}: {exc}", file=sys.stderr)
                 return 1
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info) or info.st_nlink != 1:
                 print(f"error: scaffold destination must be an unlinked regular file: {target}", file=sys.stderr)
                 return 1
 
@@ -1229,7 +1301,8 @@ def cmd_init(args: argparse.Namespace) -> int:
         except ValueError:
             print(f"error: scaffold directory escapes plan directory: {directory}", file=sys.stderr)
             return 1
-        if not stat.S_ISDIR(directory.lstat().st_mode):
+        directory_info = directory.lstat()
+        if not stat.S_ISDIR(directory_info.st_mode) or _is_link_or_reparse(directory_info):
             print(f"error: scaffold path component must be a directory: {directory}", file=sys.stderr)
             return 1
 
@@ -1305,7 +1378,70 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _assert_no_reparse_components(path: Path) -> None:
+    current = Path(path.anchor)
+    for component in path.parts[1:]:
+        current = current / component
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        if _is_link_or_reparse(info):
+            raise OSError(f"path contains a symlink or reparse point: {current}")
+
+
+def _verify_scaffold_destination(dir_fd: int, plan_dir: Path, name: str) -> None:
+    try:
+        info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info) or info.st_nlink != 1:
+        raise OSError(f"scaffold destination is no longer an unlinked regular file: {plan_dir / name}")
+
+
+def _atomic_write_scaffold_windows(plan_dir: Path, name: str, content: str) -> None:
+    physical_dir = plan_dir.resolve(strict=True)
+    _assert_no_reparse_components(physical_dir)
+    opened_dir = physical_dir.stat()
+    if not stat.S_ISDIR(opened_dir.st_mode):
+        raise OSError(f"plan directory is not a directory: {physical_dir}")
+
+    def verify_destination() -> None:
+        try:
+            info = (physical_dir / name).lstat()
+        except FileNotFoundError:
+            return
+        if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info) or info.st_nlink != 1:
+            raise OSError(f"scaffold destination is no longer an unlinked regular file: {physical_dir / name}")
+
+    verify_destination()
+    fd, temp_path = tempfile.mkstemp(prefix=f".{name}.", dir=physical_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        _assert_no_reparse_components(physical_dir)
+        current = plan_dir.resolve(strict=True)
+        current_info = current.stat()
+        if (
+            not os.path.samefile(current, physical_dir)
+            or (current_info.st_dev, current_info.st_ino) != (opened_dir.st_dev, opened_dir.st_ino)
+        ):
+            raise OSError(f"plan directory changed during scaffold: {plan_dir}")
+        verify_destination()
+        os.replace(temp_path, physical_dir / name)
+    finally:
+        try:
+            os.unlink(temp_path)
+        except FileNotFoundError:
+            pass
+
+
 def _atomic_write_scaffold(plan_dir: Path, name: str, content: str) -> None:
+    if os.name == "nt":
+        _atomic_write_scaffold_windows(plan_dir, name, content)
+        return
     dir_fd = os.open(
         plan_dir,
         os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0),
@@ -1321,15 +1457,7 @@ def _atomic_write_scaffold(plan_dir: Path, name: str, content: str) -> None:
         ):
             raise OSError(f"plan directory changed during scaffold: {plan_dir}")
 
-        def verify_destination() -> None:
-            try:
-                info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
-            except FileNotFoundError:
-                return
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-                raise OSError(f"scaffold destination is no longer an unlinked regular file: {plan_dir / name}")
-
-        verify_destination()
+        _verify_scaffold_destination(dir_fd, plan_dir, name)
         for _ in range(10):
             temp_name = f".{name}.{secrets.token_hex(8)}.tmp"
             try:
@@ -1349,7 +1477,7 @@ def _atomic_write_scaffold(plan_dir: Path, name: str, content: str) -> None:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        verify_destination()
+        _verify_scaffold_destination(dir_fd, plan_dir, name)
         os.replace(temp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
         os.fsync(dir_fd)
     finally:
@@ -1417,6 +1545,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     task_receipt_raw: dict[str, str] = {}
     milestone_receipt_raw: dict[str, str] = {}
+    valid_task_receipt_shas: dict[str, str] = {}
     orphaned_receipts: list[str] = []
     malformed_receipts: list[str] = []
     receipt_groups = (
@@ -1447,7 +1576,24 @@ def cmd_status(args: argparse.Namespace) -> int:
                     malformed_receipts.append(rel_inside)
                 break
     else:
+        receipts_root = abs_plan_dir / "receipts"
+        try:
+            receipts_root_info = receipts_root.lstat()
+        except FileNotFoundError:
+            receipts_root_info = None
+        except OSError:
+            receipts_root_info = None
+            malformed_receipts.append("receipts")
+        receipts_root_ok = (
+            receipts_root_info is not None
+            and stat.S_ISDIR(receipts_root_info.st_mode)
+            and not _is_link_or_reparse(receipts_root_info)
+        )
+        if receipts_root_info is not None and not receipts_root_ok:
+            malformed_receipts.append("receipts")
         for directory, declared_ids, receipts in receipt_groups:
+            if not receipts_root_ok:
+                continue
             receipt_dir = abs_plan_dir / directory
             try:
                 directory_info = receipt_dir.lstat()
@@ -1456,7 +1602,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             except OSError:
                 malformed_receipts.append(directory.rstrip("/"))
                 continue
-            if not stat.S_ISDIR(directory_info.st_mode):
+            if not stat.S_ISDIR(directory_info.st_mode) or _is_link_or_reparse(directory_info):
                 malformed_receipts.append(directory.rstrip("/"))
                 continue
             try:
@@ -1473,7 +1619,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                 except OSError:
                     malformed_receipts.append(rel_receipt)
                     continue
-                if not stat.S_ISREG(info.st_mode):
+                if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info):
                     malformed_receipts.append(rel_receipt)
                     continue
                 if path.stem not in declared_ids:
@@ -1485,6 +1631,7 @@ def cmd_status(args: argparse.Namespace) -> int:
                         malformed_receipts.append(rel_receipt)
 
     task_statuses: list[dict[str, Any]] = []
+    tasks_by_id = {task["id"]: task for task in data["tasks"]}
     for t in data["tasks"]:
         tid = t["id"]
         if tid not in task_receipt_raw:
@@ -1492,10 +1639,20 @@ def cmd_status(args: argparse.Namespace) -> int:
             continue
         try:
             rec = _loads_strict_json(task_receipt_raw[tid], f"receipts/tasks/{tid}.json")
-            if not isinstance(rec, dict) or rec.get("kind") != "task" or rec.get("task_id") != tid:
+            if (
+                not isinstance(rec, dict)
+                or rec.get("kind") != "task"
+                or rec.get("task_id") != tid
+                or not _is_int(rec.get("schema_version"))
+                or rec.get("schema_version") != 1
+            ):
                 raise ValueError("receipt header mismatch")
             outcome = rec.get("outcome")
-            status = "done" if outcome == "pass" else "failed"
+            if outcome == "pass":
+                valid_task_receipt_shas[tid] = _validated_task_receipt_sha(rec, t)
+                status = "done"
+            else:
+                status = "failed"
             task_statuses.append({
                 "id": tid,
                 "milestone": t["milestone"],
@@ -1531,7 +1688,13 @@ def cmd_status(args: argparse.Namespace) -> int:
                 raise ValueError("receipt header mismatch")
             member_task_ids = {t["id"] for t in data["tasks"] if t["milestone"] == mid}
             status, pending_checks, failed_checks = _validated_milestone_receipt_status(
-                rec, m, member_task_ids
+                rec,
+                m,
+                member_task_ids,
+                valid_task_receipt_shas,
+                repo_root=repo_root,
+                plan_rel=plan_rel,
+                plan_data=data,
             )
             tested_sha = rec.get("tested_sha")
             stale = False
