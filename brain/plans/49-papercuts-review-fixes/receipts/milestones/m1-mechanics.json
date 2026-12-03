@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "m1-mechanics",
-  "tested_sha": "3fb2260f1cbede6dc9b8f90c3bbfc7776a82829b",
+  "tested_sha": "98ba63bd59b255835b1d88842aac463748b2fc47",
   "task_receipts": {
     "t1-evidence": "e1a92b3e934c036c98f247a2b39b101289edb354",
     "t2-settings": "5ca8ccc8ceb20794ac60f4607eff14cbb2abb304",
@@ -41,5 +41,5 @@
   "status": "met",
   "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-03T22:33:29Z"
+  "recorded_at": "2026-12-03T22:40:14Z"
 }
