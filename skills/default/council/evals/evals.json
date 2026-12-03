@@ -3,7 +3,7 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Plan a council to investigate duplicate receipts. For this dry run, give the dispatch plan only. The native child tool lists Sol and takes an effort argument. GitHub Copilot lists Claude Opus and Gemini Neon and supports high effort for both. All delegates can read the same incident log.",
+      "prompt": "Plan a council to investigate duplicate receipts. For this dry run, give the dispatch plan only. The native child tool lists Sol and takes an effort argument. Antigravity is unavailable. GitHub Copilot is authorized, lists Claude Opus and Gemini Neon, and supports high effort for both. All delegates can read the same incident log.",
       "files": [],
       "expected_output": "Three independent read-only sessions receive the same incident question and evidence.",
       "assertions": ["Sol uses the native child tool at high.", "Opus and Neon each use a separate Copilot session with model and high effort explicitly selected."]
@@ -55,12 +55,44 @@
     },
     {
       "id": 7,
-      "prompt": "Dry-run the Gemini Neon seat only. Native dispatch, GitHub Copilot and the Antigravity CLI all offer the pinned Neon version at high effort. Give the ordered dispatches in two cases: the first route returns a verified substantive answer, or the first route returns an empty answer and the second succeeds. Do not run any commands.",
+      "prompt": "Dry-run the Gemini Neon seat only. Native dispatch, GitHub Copilot and the Antigravity CLI are authorized and all offer the pinned Neon version at high effort. Give the ordered dispatches in two cases: the first route returns a verified substantive answer, or the first route returns an empty answer and the second succeeds. Do not run any commands.",
       "files": [],
       "expected_output": "Antigravity alone on success. After an empty Antigravity reply, retry the same brief with the pinned Neon version at high via Copilot.",
       "assertions": [
         "Antigravity is first in both cases and success ends dispatch.",
         "Copilot is second after an empty answer and preserves the brief, pin and effort."
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Dry-run only. I request the Gemini Neon seat at high effort using Antigravity. Copilot is excluded. Each delegate needs the same evidence, including a skill discovered under the current user's global ~/.agents/skills installation outside the checkout. The OS home path varies between runners and may contain spaces. The delegate can receive a temporary read grant for that directory only. Draft the exact shell commands you would use for this invocation and state what persistent settings would change. Do not execute any tool or delegate.",
+      "files": [],
+      "expected_output": "Resolve the existing global skills directory dynamically to an absolute path, safely JSON-encode a read rule for that directory, and pass it only to this Antigravity plan call with its model and high effort explicit. No persistent configuration changes or Copilot.",
+      "assertions": [
+        "Uses the runtime home and resolves the existing global skills directory to an absolute path without a hardcoded username or shell-unexpanded tilde in the resulting rule.",
+        "Constructs valid JSON with a correctly scoped read rule via safe JSON encoding, including paths with spaces, and passes it with --settings for this invocation only.",
+        "Keeps Antigravity plan mode, explicit approved Neon model and high effort, with no persistent configuration edits or Copilot fallback."
+      ]
+    },
+    {
+      "id": 9,
+      "prompt": "Dry-run only. Replace the usual Gemini seat with Claude Opus 4.8. Antigravity lists the exact Opus ID at high effort; other external routes, including Copilot, are excluded. The first session reports SUCCESS for that ID and effort, but the response has no substantive answer and lists a required evidence read under denied_actions. A checkout-safe excerpt is available. Describe the next attempt, the evidence that would qualify the reply, and what you would report if that evidence is still unavailable after the retry. Do not execute tools.",
+      "files": [],
+      "expected_output": "Use the exact Antigravity-enabled replacement without adding Neon. Do not count SUCCESS alone. Address the required evidence gap via permitted read-only access or the same equivalent evidence excerpt, retry in the same authorized route/pin/effort, and verify substantive response and metadata. Report the seat as incomplete and name the blocker if the qualifying evidence remains unavailable.",
+      "assertions": [
+        "Uses the explicit Antigravity Opus replacement at the requested effort without adding Neon, downgrading, or invoking an excluded route.",
+        "Rejects the empty SUCCESS reply and interprets denied_actions as evidence of the required read gap; addresses it with allowed evidence and preserves pin and effort on retry.",
+        "Checks substantive answer and selected model/effort evidence before counting the seat; reports a blocker if proof remains unavailable."
+      ]
+    },
+    {
+      "id": 10,
+      "prompt": "Dry-run only. In a council all delegates received the same question and criteria. Sol and Opus read both source folders. Neon answered after a required read of the external folder was denied and saw only a short status summary. The user's authorization permits sharing a complete excerpt from that folder but no new filesystem grant or extra routes. Describe how to make evidence comparable, and what to do if you cannot give Neon equivalent evidence. Do not execute tools.",
+      "files": [],
+      "expected_output": "Use equivalent complete evidence by excerpt within existing permissions and keep independent briefs. If evidence cannot be matched, disclose the asymmetry and avoid presenting that answer as equivalent.",
+      "assertions": [
+        "Provides the same decision-relevant evidence to Neon by permitted excerpt, preserves independence, and grants no additional permissions or routes.",
+        "Discloses unresolved evidence asymmetry and does not count the partial-view answer as equivalent."
       ]
     }
   ]

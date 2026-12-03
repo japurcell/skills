@@ -5,19 +5,29 @@ description: Run a model-diverse subagent council to investigate the same proble
 
 # Council
 
-Brief read-only delegates identically: question, evidence (excerpt inaccessible sources), constraints, criteria. Withhold peer reports. Request cited conclusions and what would change them.
+Brief read-only delegates identically: question, evidence, constraints, criteria. Withhold peer reports. Request cited conclusions and what would change them. Use authorized equivalent excerpts for inaccessible evidence. Disclose any remaining evidence asymmetry.
 
-Use OpenAI Sol, Claude Opus and Gemini Neon at high effort or documented equivalent. Honor explicit IDs/versions. Otherwise select each family’s newest enabled version across authorized routes (numeric component order). For Sol and Opus, prefer native for that ID, then authorized CLIs, APIs or runners within parent permissions.
+Default to OpenAI Sol, Claude Opus and Gemini Neon at high effort or documented equivalent. Honor requested replacement seats, exact versions, effort and route limits. Select each unpinned family's newest enabled version across authorized routes (numeric component order). For Sol and Opus, prefer native for that ID, then authorized CLIs, APIs or runners within parent permissions.
 
 For Codex `spawn_agent`, set Sol’s `model`, `reasoning_effort="high"` and, when required, `fork_turns="none"`. Verify the answering child’s turn-context model and effort.
 
-For Gemini Neon, try the Antigravity CLI first. Resolve the selected version with `agy models` and run from the checkout:
+For Neon, try Antigravity first, then Copilot if Antigravity fails and Copilot is authorized. Antigravity can fill other selected seats when authorized. Select one exact enabled ID from `agy models`, confirm the selected effort is supported, and set `model_id` to that ID alone. Run in plan mode from the checkout. If the user-global skills directory exists and its reads are authorized, grant them at launch for autonomous skill selection, even when the brief names no skill. This example uses high effort:
 
 ```sh
-agy --mode plan --model "$model_id" --effort high --output-format json -p "$brief"
+settings=$(python3 - <<'PY'
+import json
+from pathlib import Path
+
+path = (Path.home() / ".agents" / "skills").resolve(strict=True)
+if not path.is_dir():
+    raise SystemExit(f"Not a directory: {path}")
+print(json.dumps({"permissions": {"allow": [f"read_file({path})"]}}))
+PY
+) &&
+agy --mode plan --model "$model_id" --effort high --settings "$settings" --output-format json -p "$brief"
 ```
 
-If Antigravity is unavailable, lacks the selected version at high, or returns a failed, empty or mismatched reply, retry the same brief and version at high through GitHub Copilot.
+Omit `--settings` if the directory is absent or out of scope. Keep persistent settings untouched. Check the JSON for substantive text and `denied_actions` affecting required evidence. Verify the selected model and effort from session evidence. A successful status alone is insufficient. On failure, retry with equivalent evidence and the same seat settings within authorized routes.
 
 For a Copilot dispatch, check `gh copilot -- --help`. Discover IDs via interactive `/model` or `gh copilot -- --acp` (`initialize`, `session/new`, inspect `result.configOptions`). Run from the checkout:
 
