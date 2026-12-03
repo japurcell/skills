@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "t2-settings",
+  "base_sha": "eb9d395ecd8466a476e128501f926502364b324e",
+  "tested_sha": "5ca8ccc8ceb20794ac60f4607eff14cbb2abb304",
+  "dirty": false,
+  "outputs": [
+    "skills/default/papercuts/scripts/backlog.py",
+    "skills/default/papercuts/evals/test_backlog.py"
+  ],
+  "checks": [
+    {
+      "id": "settings-cli",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_backlog.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-03T22:25:02Z"
+}

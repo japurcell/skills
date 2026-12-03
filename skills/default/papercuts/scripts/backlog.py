@@ -4,13 +4,17 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+import errno
 import json
+import math
 import os
 from pathlib import Path
 import signal
 import stat
 import sys
-import tempfile
+import time
+from typing import Iterator
 
 
 HELP = """\
@@ -37,6 +41,10 @@ and writable regular file. Its canonical path is saved; --set requires
 Read-only mode never creates or modifies settings. Write mode saves a unique
 discovery or a valid --set path; an existing saved path is not rewritten
 unless --set explicitly replaces it. Invalid settings are never overwritten.
+Write mode uses permanent settings.lock and recoverable settings.pending files
+in the settings directory. Historical .settings-* files are left untouched and
+reported in the optional warnings JSON field. Writes require POSIX ownership,
+permission and no-follow checks; unsupported platforms fail closed.
 
 On exit 0 or 1 stdout contains one JSON object and stderr is empty:
   resolved: {"status":"resolved","path":"...","source":"saved|discovered|provided"}
@@ -84,7 +92,7 @@ def settings_path() -> Path:
     if not root.is_absolute():
         raise UsageError("XDG_CONFIG_HOME must be an absolute path")
     try:
-        return root.resolve() / "papercuts" / "settings.json"
+        return root.absolute() / "papercuts" / "settings.json"
     except RuntimeError as exc:
         raise UsageError(f"cannot resolve settings directory: {exc}") from exc
 
@@ -100,6 +108,9 @@ def check_directory(path: Path) -> None:
 
 
 def check_settings_location(path: Path) -> None:
+    for component in reversed(path.parent.parents):
+        if component.is_symlink():
+            raise UsageError(f"settings directory is a symlink: {component}")
     for directory in (path.parent.parent, path.parent):
         try:
             info = directory.lstat()
@@ -137,6 +148,8 @@ def read_settings(path: Path) -> str | None:
             info = os.fstat(stream.fileno())
             if not stat.S_ISREG(info.st_mode):
                 raise UsageError("settings file must be a regular file")
+            if info.st_nlink != 1:
+                raise UsageError("settings file must not have multiple links")
             if hasattr(os, "getuid") and info.st_uid != os.getuid():
                 raise UsageError("settings file is not owned by the current user")
             if os.name == "posix" and info.st_mode & 0o022:
@@ -207,37 +220,200 @@ def discover() -> list[str]:
     return sorted(found)
 
 
+def sidecar(path: Path, kind: str) -> Path:
+    if path == settings_path():
+        return path.with_name("settings." + kind)
+    return path.with_name(f".{path.name}.papercuts.{kind}")
+
+
+def safe_file(info: os.stat_result, path: Path, *, private: bool = True) -> None:
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise OSError(errno.EINVAL, "file must be regular and have one link", str(path))
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        raise OSError(errno.EPERM, "file is not owned by the current user", str(path))
+    if os.name == "posix" and info.st_mode & (0o077 if private else 0o022):
+        raise OSError(errno.EPERM, "unsafe file permissions", str(path))
+
+
+def safe_parent(path: Path) -> None:
+    if not path.is_absolute() or path.name in ("", ".", "..") or ".." in path.parts:
+        raise UsageError("target path must be absolute and normalized")
+    if os.name != "posix" or not all(hasattr(os, name) for name in
+                                     ("getuid", "O_NOFOLLOW", "O_DIRECTORY")):
+        raise OSError(errno.ENOTSUP, "safe filesystem ownership checks are unsupported", str(path))
+    for parent in (path.parent, *path.parent.parents):
+        info = parent.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            raise OSError(errno.ELOOP, "symlink in target path", str(parent))
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, os.getuid()):
+            raise OSError(errno.EPERM, "unsafe target ancestor", str(parent))
+        if info.st_mode & 0o022 and not (info.st_uid == 0 and info.st_mode & stat.S_ISVTX):
+            raise OSError(errno.EPERM, "target ancestor is writable by other users", str(parent))
+    info = path.parent.stat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise OSError(errno.ENOTDIR, "target parent is not a directory", str(path.parent))
+    if hasattr(os, "getuid") and info.st_uid != os.getuid():
+        raise OSError(errno.EPERM, "target parent is not owned by the current user", str(path.parent))
+    if os.name == "posix" and info.st_mode & 0o022:
+        raise OSError(errno.EPERM, "target parent is writable by other users", str(path.parent))
+
+
+def discard_pending(path: Path) -> None:
+    pending = sidecar(path, "pending")
+    try:
+        info = pending.lstat()
+    except FileNotFoundError:
+        return
+    safe_file(info, pending, private=False)
+    if os.name == "posix" and info.st_mode & 0o077:
+        try:
+            target = path.lstat()
+            safe_file(target, path, private=False)
+        except FileNotFoundError as exc:
+            raise OSError(errno.EPERM, "unsafe pending permissions", str(pending)) from exc
+        if stat.S_IMODE(info.st_mode) != stat.S_IMODE(target.st_mode):
+            raise OSError(errno.EPERM, "unsafe pending permissions", str(pending))
+    pending.unlink()
+
+
+@contextmanager
+def locked_target(path: Path, timeout_seconds: float = 5.0) -> Iterator[None]:
+    if not isinstance(path, Path) or not isinstance(timeout_seconds, (int, float)):
+        raise UsageError("invalid lock target or timeout")
+    if not math.isfinite(timeout_seconds) or timeout_seconds < 0:
+        raise UsageError("lock timeout must be a finite nonnegative number")
+    safe_parent(path)
+    lock = sidecar(path, "lock")
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if os.name == "posix" and not hasattr(os, "O_NOFOLLOW"):
+        raise OSError(errno.ENOTSUP, "safe lock opens are unsupported", str(lock))
+    fd = os.open(lock, flags, 0o600)
+    acquired = False
+    try:
+        safe_file(os.fstat(fd), lock)
+        name_info = lock.lstat()
+        safe_file(name_info, lock)
+        if (name_info.st_dev, name_info.st_ino) != (os.fstat(fd).st_dev, os.fstat(fd).st_ino):
+            raise OSError(errno.EINVAL, "lock changed during open", str(lock))
+        deadline = time.monotonic() + timeout_seconds
+        if os.name == "posix":
+            try:
+                import fcntl
+            except ImportError as exc:
+                raise OSError(errno.ENOTSUP, "kernel locking is unsupported", str(lock)) from exc
+            def acquire():
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def release():
+                fcntl.flock(fd, fcntl.LOCK_UN)
+        elif os.name == "nt":
+            try:
+                import msvcrt
+            except ImportError as exc:
+                raise OSError(errno.ENOTSUP, "kernel locking is unsupported", str(lock)) from exc
+            def acquire():
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            def release():
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            raise OSError(errno.ENOTSUP, "kernel locking is unsupported", str(lock))
+        while True:
+            try:
+                acquire()
+                acquired = True
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise OSError(errno.ETIMEDOUT, "timed out waiting for lock", str(lock)) from exc
+                time.sleep(min(0.05, remaining))
+        safe_parent(path)
+        current = lock.lstat()
+        safe_file(current, lock)
+        opened = os.fstat(fd)
+        if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+            raise OSError(errno.EINVAL, "lock changed while waiting", str(lock))
+        discard_pending(path)
+        yield
+    finally:
+        if acquired:
+            release()
+        os.close(fd)
+
+
+def publish_bytes(path: Path, content: bytes, mode: int) -> None:
+    safe_parent(path)
+    pending = sidecar(path, "pending")
+    directory = None
+    try:
+        if os.name == "posix":
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            parent_info = os.fstat(directory)
+            named_info = path.parent.lstat()
+            if (parent_info.st_dev, parent_info.st_ino) != (named_info.st_dev, named_info.st_ino):
+                raise OSError(errno.EINVAL, "target parent changed", str(path.parent))
+        discard_pending(path)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            safe_file(info, path, private=False)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        if directory is not None:
+            fd = os.open(pending.name, flags, 0o600, dir_fd=directory)
+        else:
+            fd = os.open(pending, flags, 0o600)
+        published = False
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                safe_file(os.fstat(stream.fileno()), pending)
+                stream.write(content)
+                stream.flush()
+                os.fchmod(stream.fileno(), mode) if hasattr(os, "fchmod") else os.chmod(pending, mode)
+                os.fsync(stream.fileno())
+            safe_file(pending.lstat(), pending, private=False)
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                safe_file(info, path, private=False)
+            if directory is not None:
+                os.replace(pending.name, path.name, src_dir_fd=directory, dst_dir_fd=directory)
+                published = True
+                os.fsync(directory)
+            else:
+                os.replace(pending, path)
+                published = True
+        except OSError as exc:
+            if published:
+                raise OSError(exc.errno, f"publication may have succeeded; reread target: {exc}", str(path)) from exc
+            raise
+    finally:
+        if directory is not None:
+            os.close(directory)
+
+
 def write_settings(path: Path, backlog: str, *, only_if_absent: bool = False) -> None:
+    if os.name != "posix" or not all(hasattr(os, name) for name in
+                                     ("getuid", "O_NOFOLLOW", "O_DIRECTORY")):
+        raise OSError(errno.ENOTSUP, "safe filesystem ownership checks are unsupported", str(path))
     path.parent.parent.mkdir(parents=True, exist_ok=True)
     check_settings_location(path)
     path.parent.mkdir(mode=0o700, exist_ok=True)
     check_settings_location(path)
-    name = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=path.parent, prefix=".settings-",
-            delete=False,
-        ) as stream:
-            name = stream.name
-            json.dump({"backlog": backlog}, stream, ensure_ascii=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        check_settings_location(path)
-        if only_if_absent:
-            os.link(name, path)
-        else:
-            os.replace(name, path)
-            name = None
-        if os.name == "posix":
-            directory = os.open(path.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-            try:
-                os.fsync(directory)
-            finally:
-                os.close(directory)
-    finally:
-        if name is not None:
-            os.unlink(name)
+    with locked_target(path):
+        current = read_settings(path)
+        if only_if_absent and current is not None:
+            raise FileExistsError(errno.EEXIST, "settings already exist", str(path))
+        if current != backlog:
+            data = (json.dumps({"backlog": backlog}, ensure_ascii=True) + "\n").encode("utf-8")
+            mode = stat.S_IMODE(path.stat().st_mode) if current is not None else 0o600
+            publish_bytes(path, data, mode)
 
 
 def run(args: argparse.Namespace) -> tuple[int, dict[str, object]]:
@@ -250,10 +426,17 @@ def run(args: argparse.Namespace) -> tuple[int, dict[str, object]]:
             backlog = str(canonical_backlog(args.set))
         except (OSError, RuntimeError) as exc:
             return 1, {"status": "unavailable", "path": args.set, "message": str(exc)}
-        if saved != backlog:
-            write_settings(path, backlog)
+        write_settings(path, backlog)
         return 0, {"status": "resolved", "path": backlog, "source": "provided"}
     if saved is not None:
+        if args.mode == "write":
+            try:
+                write_settings(path, saved, only_if_absent=True)
+            except FileExistsError:
+                saved = read_settings(path)
+                if saved is None:
+                    return 1, {"status": "unavailable", "path": str(path),
+                               "message": "settings changed while resolving; retry"}
         try:
             backlog = str(canonical_backlog(saved, saved=True))
         except (OSError, RuntimeError) as exc:
@@ -289,6 +472,13 @@ def main() -> int:
         print(json.dumps({"status": "unavailable", "path": str(exc.filename or "settings"),
                           "message": str(exc)}))
         return 1
+    legacy = settings_path().parent
+    try:
+        names = sorted(item.name for item in legacy.iterdir() if item.name.startswith(".settings-"))
+    except OSError:
+        names = []
+    if names:
+        result["warnings"] = ["Unrecognized historical settings files left untouched: " + ", ".join(names)]
     print(json.dumps(result, ensure_ascii=True))
     return code
 
