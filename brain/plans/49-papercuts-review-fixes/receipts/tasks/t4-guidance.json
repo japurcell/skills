@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "t4-guidance",
+  "base_sha": "e7468b82c26f82e1a2274370d364fa0ff622c7c1",
+  "tested_sha": "7c59b4632f343405fbb7c0cf5072cc1f33639c02",
+  "dirty": false,
+  "outputs": [
+    "skills/default/papercuts/SKILL.md",
+    "skills/default/papercuts/evals/evals.json",
+    "skills/default/papercuts/evals/README.md"
+  ],
+  "checks": [
+    {
+      "id": "guidance-valid",
+      "runner": "local",
+      "cmd": [
+        "env",
+        "PYTHONPATH=scripts/vendor",
+        "python3",
+        "skills/default/skill-creator/scripts/quick_validate.py",
+        "skills/default/papercuts"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Skill is valid!",
+      "log_path": null
+    },
+    {
+      "id": "guidance-scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_scenarios.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-03T22:46:43Z"
+}
