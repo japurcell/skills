@@ -1,0 +1,66 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpCZWZvcmUgZHJhZnRpbmcsIGFzayB3aGF0IG91dGNvbWUgdGhlIGludGVuZGVkIGF1ZGllbmNlIHdhbnRzLgo=",
+    "sha256": "4e8fda2de40f4dd8ba32b8e9831a482d572b274fdc02a70969612d057614adac"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "ewogICJiYWNrbG9nIjogIi9ob21lL2FkYW0vZGV2L3BlcnNvbmFsL3NraWxscy53b3JrdHJlZXMvNDktcGFwZXJjdXRzLXJldmlldy1maXhlcy90NS12YWxpZGF0aW9uL3NraWxscy9kZWZhdWx0L3BhcGVyY3V0cy13b3Jrc3BhY2UvcmV2aWV3LWZpeGVzL3RyZWF0bWVudC1maXJzdC11c2UtcmVwZWF0LTIvdGFyZ2V0L2hvbWUvZGV2L3BlcnNvbmFsL215LXNraWxscy9icmFpbi90b2Rvcy5tZCIKfQo=",
+    "sha256": "94bfa59767c55ecf3eb7131a151f88f37f4ac88902d98ceee93c2b929156f116"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/.todos.md.papercuts.lock": {
+    "base64": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIGRyYWZ0aW5nIHNraWxsOiBJZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nIHNvIHRoZSBhdWRpZW5jZSBpcyBub3Qgb21pdHRlZCBmcm9tIHRoZSByZXN1bHRpbmcgY29udGVudC4KLSBHbG9iYWwgZHJhZnRpbmcgc2tpbGw6IEFzayB3aGF0IG91dGNvbWUgdGhlIGF1ZGllbmNlIHdhbnRzIGJlZm9yZSBkcmFmdGluZyBzbyB0aGUgZHJhZnQgaXMgYWxpZ25lZCB3aXRoIHRoZSBhdWRpZW5jZSdzIGRlc2lyZWQgcmVzdWx0Lgo=",
+    "sha256": "1bc1ccc60f97fdaeccb27d9605baa7ebed6690d20bf5fd5ab7bc51232bb02086"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

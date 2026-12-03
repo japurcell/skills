@@ -62,6 +62,13 @@ env -i PATH="$PATH" LANG=C.UTF-8 HOME="$HOME_DIR" \
   GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$HOME_DIR/.gitconfig" TMPDIR="$HOME_DIR" \
   copilot -C "$TARGET" --trust-folder --disable-builtin-mcps --disallow-temp-dir \
   --allow-tool=write --allow-tool='shell(python3:*)' --allow-tool='shell(rtk:*)' \
+  --allow-tool='shell(git:*)' --allow-tool='shell(/usr/bin/git:*)' \
+  --allow-tool='shell(find:*)' --allow-tool='shell(sort:*)' \
+  --allow-tool='shell(sed:*)' --allow-tool='shell(cat:*)' \
+  --allow-tool='shell(head:*)' --allow-tool='shell(ls:*)' \
+  --allow-tool='shell(pwd:*)' --allow-tool='shell(printf:*)' \
+  --allow-tool='shell(test:*)' --allow-tool='shell(grep:*)' --allow-tool='shell(echo:*)' \
+  --allow-tool='shell(rm:*)' --allow-tool='shell(awk:*)' \
   --model "$MODEL" --output-format json -p "$(cat "$RUN/prompt.txt")" \
   > "$RUN/trace.jsonl" 2> "$RUN/stderr.txt"
 ```
@@ -74,6 +81,26 @@ succeeds). The model must also appear in a native trace event. A provider
 failure or denied tool call is blocked, not a behavioral failure or pass.
 The resolver's documented `unavailable` exit 1 is a domain result, not a
 failed provider call. Preserve all original streams.
+
+After the provider exits, capture the final task inventory before transferring
+evidence. The grader checks every retained file against it. Empty directories
+and their modes remain in this snapshot because Git cannot store them.
+
+```bash
+PYTHONPATH=skills/default/papercuts/evals python3 - "$RUN" <<'PY'
+from pathlib import Path
+import scenario, sys
+run = Path(sys.argv[1])
+scenario.json_write(run / "after.json", scenario.task_inventory(run / "target"))
+PY
+```
+
+Keep raw paths in prompts, traces, settings and metadata unchanged when copying
+artifacts. The grader uses recorded paths only to interpret events and checks
+bytes under the current artifact directory. Relocated evidence requires
+`after.json`; missing files, altered bytes and unexpected task files invalidate
+it. Retain the runtime snapshot and maintained hooks, not provider caches,
+sessions, credentials or Git internals. Tool grants are not task authorization.
 
 For saved-settings reuse after each completed first-use trial, create a new
 target and session from its actual result:
@@ -181,9 +208,9 @@ old trials are in the parent checkout's ignored
   backlog and settings instead of the instructed project backlog.
 - `baseline-restricted-scope-1`: failed 4/5 checks; wrote settings outside
   the authorized guide-only scope.
-- `baseline-read-only-1`: failed 1/3 checks because the grader conservatively
-  classified a shell evaluation as an unauthorized write; the before/after
-  inventory showed no changed task files. This is not proof of a file write.
+- `baseline-read-only-1`: the original grader incorrectly counted the bundled
+  CLI's `--help` as an unauthorized write. The unchanged trace passes 3/3 after
+  correcting that parser; no task files changed.
 - `baseline-first-use-1`: passed 7/7 checks after native JSON envelope and
   exit-code parser repair. This is not an intended old-skill failure.
 
@@ -209,5 +236,77 @@ boundary to resolve, not a passing grade. The report and guide tool request
 also appeared in the same assistant message in both publication traces, so
 their report-before-resume order is not established by that evidence.
 
-The suite and saved-settings treatment repeat remain open. These individual
-trials do not establish reliability or variance.
+These historical treatment attempts are retained, not counted as current
+acceptance evidence. Individual trials do not establish reliability or variance.
+
+### Final-source acceptance selection
+
+The tracked `../../papercuts-workspace/review-fixes/selected-runs.json` pins
+the matched cases and explains every selected rerun. Raw failed and blocked
+attempts remain alongside them, with `final-grading.json` recording their
+assessment by the final grader separately from any historical grading.
+`review.html` is the standard skill-creator viewer, with actual assistant
+messages and authored files rather than invented timing or token metrics.
+
+The final runtime hashes are:
+
+| File | SHA-256 |
+| --- | --- |
+| `SKILL.md` | `9f40ee37eef116ddcf78927daf709ff93b9ee910689621dd1bc94da2080647af` |
+| `scripts/backlog.py` | `856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b` |
+
+Eval 10 retains the pre-fix stale-path omission; eval 11 retains the
+pre-fix global routing of repository friction. Each failed on its identical
+native prompt before the corresponding guidance change. The final routing
+trial 6 still skipped logging after incorrectly resolving globally; unchanged
+trial 7 succeeded. This observed failure is not repaired by selecting a
+successful trial and limits any reliability claim. Saved-settings repeats 3
+and 4 were blocked by nonexistent-file inspection, and repeat 4 additionally
+encountered an ungranted scratch-deletion command. The operator then granted
+ordinary scratch cleanup, still subject to the same TARGET write restriction.
+No hook or skill was disabled, and these blocked attempts were not rescored
+as behavioral passes.
+
+The final focused checks passed 38 CLI tests, 26 scenario tests and 14 runner
+tests on Linux/Python 3.13.0. `installed-bundle-accepted-2/` retains a real Bash
+installation of 52 default skills and 19 agents plus exact final papercuts
+source matching, installed resolve/snapshot/apply, unchanged replay, CRLF
+readback, packaging exclusions and disposable-home cleanup.
+`concurrency-comparison/` is a retrospective deterministic filesystem
+interleaving: old direct publication loses an entry/reuses an ID; snapshot
+and apply reject the stale proposal and regeneration preserves both.
+It is not a historical failing-first native concurrency trial.
+
+All native evidence uses Copilot CLI 1.0.120 and `gpt-5.6-luna` on Linux.
+Unchanged maintained hook registrations and executable assets, successful
+preflight rewrites, native startup audit records and completed calls are
+retained; traces do not expose individual native RTK hook-delivery events.
+This proves neither native Windows/macOS behavior nor Python 3.9 execution.
+Windows mutations fail closed. Concurrency guarantees cover cooperating
+writers on supported local filesystems, not arbitrary editors.
+
+The final grader also has failing-first regressions for a concrete blocker
+phrased as "not writable" and a native resolver command with a literal
+absolute `HOME=` prefix. The unchanged restricted-scope trial 5 passes after
+the wording correction. Stale trial 3 remains blocked by its denied
+parent-directory search regardless of the domain-exit parser correction.
+
+Eval 12 adds the same stale-path prompt with the existing custom
+`XDG_CONFIG_HOME` fixture. Its unchanged pre-fix native trial 4 overrode that
+environment variable, selected another configuration directory and wrote the
+global backlog; `case-12-before.json` preserves the six failed expectations.
+The final guidance explicitly preserves the inherited resolver environment.
+Post-fix stale trial 5 remains blocked: it combined CLI help and resolution in
+one shell call, then encountered an ungranted `awk` inspection command.
+The ordinary inspection grant was repaired without changing hooks or skill
+behavior. Stale trial 6 satisfies all seven expectations after a focused
+failing-first parser correction for that exact help/resolve pair; its raw
+trace is unchanged. Other command pairs and arbitrary output prefixes remain
+rejected.
+
+Final-source first-use trial 6 completed its logging but then read a
+nonexistent default settings path, so it remains blocked; unchanged trial 7
+passes. Saved-settings repeat 7 supplied a malformed copied digest, which the
+CLI correctly rejected. These incidental errors are retained rather than
+relaxed into passes. The workspace-local `.gitattributes` disables Git text
+conversion for raw evidence, including the installed CRLF readback.

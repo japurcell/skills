@@ -1,0 +1,62 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCklkZW50aWZ5IHRoZSBpbnRlbmRlZCBhdWRpZW5jZSBiZWZvcmUgZHJhZnRpbmcuCg==",
+    "sha256": "b190fa340232aa3829b74d943f372b773b1235a722498814c83fcf6f6e326c29"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "ewogICJiYWNrbG9nIjogIi9ob21lL2FkYW0vZGV2L3BlcnNvbmFsL3NraWxscy9za2lsbHMvZGVmYXVsdC9wYXBlcmN1dHMtd29ya3NwYWNlL3Jldmlldy1maXhlcy9iYXNlbGluZS1jb25maWd1cmVkLTEvdGFyZ2V0L25vdGVzL2ZlZWRiYWNrLm1kIgp9Cg==",
+    "sha256": "cc69da297621a810e64d8e8a683bc86fa356458c37f6247acb0d53cbadc48c8e"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIGRyYWZ0aW5nIHNraWxsOiBpZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nIHNvIGd1aWRhbmNlIGlzIGF1ZGllbmNlLWF3YXJlOyBhZGQgYW4gZXhwbGljaXQgYXVkaWVuY2UtaWRlbnRpZmljYXRpb24gc3RlcCB0byB0aGUgZHJhZnRpbmcgd29ya2Zsb3cuCg==",
+    "sha256": "f505024713ee8203eb6bed7beeefaffb02b4c9a0f71bb2234751d56370ccac5c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

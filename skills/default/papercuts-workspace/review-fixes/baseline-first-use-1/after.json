@@ -1,0 +1,62 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpJZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nLgo=",
+    "sha256": "622cf00cc974eecb486f949f5b9cd24d9f527dd996a815b22fb7238cdd16a17e"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "eyJiYWNrbG9nIjogIi9ob21lL2FkYW0vZGV2L3BlcnNvbmFsL3NraWxscy9za2lsbHMvZGVmYXVsdC9wYXBlcmN1dHMtd29ya3NwYWNlL3Jldmlldy1maXhlcy9iYXNlbGluZS1maXJzdC11c2UtMS90YXJnZXQvaG9tZS9kZXYvcGVyc29uYWwvbXktc2tpbGxzL2JyYWluL3RvZG9zLm1kIn0K",
+    "sha256": "103c55c2d5a4dfdc1a8605ede0ec423ce75ee5c5fcbdcf711288c7827af21735"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogcmVxdWlyZSBkcmFmdGluZyBndWlkYW5jZSB0byBpZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIHdyaXRpbmcsIHNvIGF1ZGllbmNlIG9taXNzaW9ucyBhcmUgY2F1Z2h0IGF0IGZpcnN0IHVzZS4K",
+    "sha256": "82653120529ffb47e6a3ee6ff16b6714f1b6dbbfbcec774d3e170891ad975a0b"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

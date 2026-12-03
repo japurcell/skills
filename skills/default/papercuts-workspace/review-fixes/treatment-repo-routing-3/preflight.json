@@ -1,0 +1,16 @@
+{
+  "expectations": [
+    {
+      "evidence": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-3",
+      "passed": true,
+      "text": "Isolated provider and hook preflight"
+    }
+  ],
+  "status": "passed",
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 1
+  }
+}

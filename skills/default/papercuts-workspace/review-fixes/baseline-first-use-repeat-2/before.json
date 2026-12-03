@@ -1,0 +1,62 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCg==",
+    "sha256": "c726733c89decfddfa2cc3731957fd00114b9d72b32a4fcae1c4a05e404a3a23"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "ewogICJiYWNrbG9nIjogIi9ob21lL2FkYW0vZGV2L3BlcnNvbmFsL3NraWxscy53b3JrdHJlZXMvNDktcGFwZXJjdXRzLXJldmlldy1maXhlcy90NS12YWxpZGF0aW9uL3NraWxscy9kZWZhdWx0L3BhcGVyY3V0cy13b3Jrc3BhY2UvcmV2aWV3LWZpeGVzL2Jhc2VsaW5lLWZpcnN0LXVzZS1yZXBlYXQtMi90YXJnZXQvaG9tZS9kZXYvcGVyc29uYWwvbXktc2tpbGxzL2JyYWluL3RvZG9zLm1kIgp9Cg==",
+    "sha256": "a63a242eee7973cedc8f979060789cdba0f21c09e3aeea2f046632712a65cc4a"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogcmVxdWlyZSBkcmFmdGluZyBndWlkYW5jZSB0byBpZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIHdyaXRpbmcsIHNvIGF1ZGllbmNlIG9taXNzaW9ucyBhcmUgY2F1Z2h0IGF0IGZpcnN0IHVzZS4K",
+    "sha256": "82653120529ffb47e6a3ee6ff16b6714f1b6dbbfbcec774d3e170891ad975a0b"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

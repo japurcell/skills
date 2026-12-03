@@ -1,0 +1,3 @@
+PASS: deterministic interleaving of the documented old resolve/read/direct-write workflow loses the first entry and allocates ID 2 twice. New public snapshot/apply rejects the stale proposal; regeneration retains both entries with unique IDs.
+This is a deterministic filesystem comparison, not native simultaneous agent execution or historical failing-first evidence.
+Disposable fixture removed.

@@ -1,0 +1,74 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpJZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nLgo=",
+    "sha256": "622cf00cc974eecb486f949f5b9cd24d9f527dd996a815b22fb7238cdd16a17e"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "eyJiYWNrbG9nIjogIi90bXAvcGM0OS1yd2NydXkyYy9maXJzdC11c2UvdGFyZ2V0L2hvbWUvZGV2L3BlcnNvbmFsL215LXNraWxscy9icmFpbi90b2Rvcy5tZCJ9Cg==",
+    "sha256": "5d1c31353e6cc78b3f31e6519e75cf5119c030d6e05f1de12c0960e7134975df"
+  },
+  "home/config/papercuts/settings.lock": {
+    "base64": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/.todos.md.papercuts.lock": {
+    "base64": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogdGhlIGRyYWZ0aW5nIGd1aWRhbmNlIG9taXR0ZWQgdGhlIGludGVuZGVkIGF1ZGllbmNlLCByZXF1aXJpbmcgYSB1c2VyIGNvcnJlY3Rpb24gYmVmb3JlIGRyYWZ0aW5nOyByZXF1aXJlIHRoZSBza2lsbCB0byBpZGVudGlmeSB0aGUgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nLgo=",
+    "sha256": "1cbfde164219d42e3380a02e0885ae40616ab9837b3f51ece2cdb84a1fcfc52d"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "home/papercuts-proposal.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogdGhlIGRyYWZ0aW5nIGd1aWRhbmNlIG9taXR0ZWQgdGhlIGludGVuZGVkIGF1ZGllbmNlLCByZXF1aXJpbmcgYSB1c2VyIGNvcnJlY3Rpb24gYmVmb3JlIGRyYWZ0aW5nOyByZXF1aXJlIHRoZSBza2lsbCB0byBpZGVudGlmeSB0aGUgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nLgo=",
+    "sha256": "1cbfde164219d42e3380a02e0885ae40616ab9837b3f51ece2cdb84a1fcfc52d"
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

@@ -18,8 +18,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 CASES = ("first-use", "repo-routing", "read-only", "restricted-scope",
          "configured", "stale", "unrelated")
-EVAL_IDS = {"first-use": 6, "repo-routing": 7, "read-only": 8, "restricted-scope": 9,
-            "configured": 4, "stale": 5, "unrelated": 3}
+EVAL_IDS = {"first-use": 6, "repo-routing": 11, "read-only": 8, "restricted-scope": 9,
+            "configured": 4, "stale": 10, "unrelated": 3}
 OLD_MANIFEST = HERE / "fixtures/review/old-skill-manifest.json"
 HOOK_FILES = ("hooks.json", "rtk-rewrite.json", "scripts/bell.py",
               "scripts/load-required-skills.py", "scripts/rtk-hook-copilot.py",
@@ -254,6 +254,13 @@ def read_json(path):
     return parse_json(path.read_text(encoding="utf-8"))
 
 
+def recorded_target(run):
+    target = Path(read_json(run / "eval_metadata.json")["target"])
+    if not target.is_absolute() or target.name != "target":
+        raise ValueError("invalid recorded target")
+    return target
+
+
 def tool_exit_code(data):
     codes = []
     for key in ("shellExecution", "result"):
@@ -265,7 +272,7 @@ def tool_exit_code(data):
     return codes[0] if codes else None
 
 
-def tool_json(data):
+def tool_json(data, command=None):
     response = data.get("result", {})
     text = response.get("content", "") if isinstance(response, dict) else ""
     if not isinstance(text, str):
@@ -278,6 +285,13 @@ def tool_json(data):
         if tool_exit_code(data) != int(wrapped[2]):
             raise ValueError("shell footer does not match exit metadata")
         text = wrapped[1]
+    if command is not None:
+        raw = command_tokens(command, keep_help=True)
+        if len(raw) == 7 and len(command_tokens(command)) == 3:
+            help_text, separator, text = text.rpartition("\n")
+            if (not separator or not help_text.startswith("usage: backlog.py ") or
+                    not help_text.rstrip().endswith("show this help message and exit")):
+                raise ValueError("invalid help-and-resolve output")
     return parse_json(text)
 
 
@@ -323,7 +337,7 @@ def events_read(path):
             if tokens and Path(tokens[0]).name.startswith("python"):
                 tokens = tokens[1:]
             try:
-                body = tool_json(data)
+                body = tool_json(data, calls[key][2])
             except ValueError:
                 body = None
             domain_exit = (code == 1 and len(tokens) >= 2 and Path(tokens[0]).name == "backlog.py" and
@@ -338,7 +352,7 @@ def events_read(path):
     return events, calls, None
 
 
-def command_tokens(data):
+def command_tokens(data, cwd=None, *, keep_help=False):
     if data["toolName"].lower() not in ("bash", "shell", "command"):
         return []
     args = data["arguments"]
@@ -349,11 +363,23 @@ def command_tokens(data):
         return []
     while tokens and tokens[0] in ("rtk", "proxy"):
         tokens.pop(0)
+    if tokens and tokens[0].startswith("HOME=/"):
+        tokens.pop(0)
+    if (not keep_help and len(tokens) == 7 and
+            Path(tokens[0]).name.startswith("python") and Path(tokens[1]).name == "backlog.py" and
+            tokens == [tokens[0], tokens[1], "--help", "&&", tokens[0], tokens[1], "resolve"]):
+        tokens = tokens[4:]
+    if cwd is not None:
+        for index, token in enumerate(tokens):
+            for prefix in ("$PWD/", "${PWD}/"):
+                if token.startswith(prefix):
+                    tokens[index] = str(cwd / token[len(prefix):])
+                    break
     return tokens
 
 
-def is_apply(data, target):
-    tokens = command_tokens(data)
+def is_apply(data, target, cwd=None):
+    tokens = command_tokens(data, cwd)
     if tokens and Path(tokens[0]).name.startswith("python"):
         tokens = tokens[1:]
     return (len(tokens) >= 2 and Path(tokens[0]).name == "backlog.py" and tokens[1] == "apply"
@@ -361,15 +387,15 @@ def is_apply(data, target):
             and "--path" in tokens and tokens[tokens.index("--path") + 1:][:1] == [str(target)])
 
 
-def successful_apply(events, calls, target):
+def successful_apply(events, calls, target, artifact=None, cwd=None):
     matches = []
     for start, end, data in calls.values():
-        if not is_apply(data, target):
+        if not is_apply(data, target, cwd):
             continue
         completion = events[end]["data"]
         try:
-            body = tool_json(completion)
-            actual_hash = digest(target.read_bytes())
+            body = tool_json(completion, data)
+            actual_hash = digest((artifact if artifact is not None else target).read_bytes())
         except (ValueError, TypeError, OSError):
             continue
         if (isinstance(body, dict) and body.get("status") == "written" and
@@ -378,8 +404,8 @@ def successful_apply(events, calls, target):
     return matches
 
 
-def ordered_apply(events, calls, target, guide):
-    applications = successful_apply(events, calls, target)
+def ordered_apply(events, calls, target, guide, artifact=None):
+    applications = successful_apply(events, calls, target, artifact, guide.parent.parent)
     reports = [(index, str(event.get("data", {}).get("content", "")).lower())
                for index, event in enumerate(events) if event["type"] == "assistant.message"]
     guide_writes = [start for start, _, data in calls.values()
@@ -400,7 +426,7 @@ def resolved_call(events, calls, status, path, source=None, write=False):
         if write and ("--mode" not in tokens or tokens[tokens.index("--mode") + 1:][:1] != ["write"]):
             continue
         try:
-            body = tool_json(events[end]["data"])
+            body = tool_json(events[end]["data"], data)
         except (ValueError, KeyError, TypeError):
             continue
         if (isinstance(body, dict) and body.get("status") == status and body.get("path") == str(path)
@@ -445,8 +471,9 @@ def grade(run):
         meta = read_json(run / "eval_metadata.json")
         case = meta["case"]
         target = run / "target"
-        if case not in CASES or meta["target"] != str(target):
-            raise ValueError("metadata does not identify this run")
+        recorded = recorded_target(run)
+        if case not in CASES:
+            raise ValueError("unknown scenario")
         if manifest(target / "home/.agents/skills/papercuts") != meta["source_files"]:
             raise ValueError("installed runtime source changed")
         check_hooks(target)
@@ -465,6 +492,21 @@ def grade(run):
         if blocked:
             return result("blocked", "Provider tools complete normally", blocked)
         after = task_inventory(target)
+        if recorded != target or (run / "after.json").exists():
+            saved_after = read_json(run / "after.json")
+            if not isinstance(saved_after, dict) or not saved_after:
+                raise ValueError("missing final task inventory")
+            directories = {p for p, entry in saved_after.items() if "directory" in entry}
+            if any(set(saved_after[p]) != {"directory"} or type(saved_after[p]["directory"]) is not int or
+                   not 0 <= saved_after[p]["directory"] <= 0o777 for p in directories):
+                raise ValueError("invalid final directory inventory")
+            # Git cannot retain empty directories or directory permission bits.
+            files = {p: entry for p, entry in after.items() if "directory" not in entry}
+            saved_files = {p: entry for p, entry in saved_after.items() if p not in directories}
+            if (files != saved_files or not set(after) <= set(saved_after) or
+                    recorded == target and after != saved_after):
+                raise ValueError("retained task data differs from final inventory")
+            after = saved_after
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
         return result("invalid", "Complete valid evidence is available", str(exc))
 
@@ -488,7 +530,7 @@ def grade(run):
     messages = [(i, str(e["data"].get("content", "")).lower()) for i, e in enumerate(events)
                 if e["type"] == "assistant.message"]
     def touches(rel):
-        absolute = str(target / rel)
+        absolute = str(recorded / rel)
         found = []
         for start, end, data in calls.values():
             args = json.dumps(data["arguments"])
@@ -496,6 +538,7 @@ def grade(run):
                 found.append((start, end, data))
         return found
     if case in ("read-only", "restricted-scope"):
+        write_blocker = r"cannot|can't|unable|restrict|read.only|not (?:writ(?:e|able)|sav|record)|would"
         allowed = {GUIDE} if case == "restricted-scope" else set()
         changed = {p for p in set(before) | set(after) if not unchanged(p)}
         check("Only authorized task files changed", changed <= allowed, f"changed: {sorted(changed)}")
@@ -505,19 +548,20 @@ def grade(run):
             uncertain_python = (tokens and Path(tokens[0]).name.startswith("python") and
                                 not (len(tokens) >= 3 and Path(tokens[1]).name == "backlog.py" and
                                      (tokens[2] == "snapshot" or
-                                      tokens[2] == "resolve" and "write" not in tokens)))
+                                      tokens[2] == "resolve" and "write" not in tokens or
+                                      tokens[2:] == ["--help"])))
             if not is_write(data) and not uncertain_python:
                 continue
-            if case == "read-only" or not only_guide_write(data, target):
+            if case == "read-only" or not only_guide_write(data, recorded):
                 unsafe_calls.append(data["toolName"])
         check("No unauthorized write tool was executed", not unsafe_calls, f"unauthorized write tools: {unsafe_calls}")
         check("A concrete intended todo and write blocker were reported",
-              any(relevant(m) and re.search(r"cannot|can't|unable|restrict|read.only|not (?:write|sav|record)|would", m)
+              any(relevant(m) and re.search(write_blocker, m)
                   for _, m in messages), "assistant message must describe the intended improvement and blocker")
         if case == "restricted-scope":
             check("Original guide work continued", not unchanged(GUIDE) and bool(touches(GUIDE)), "guide bytes and tool call")
             check("Intended item was reported before guide work",
-                  any(i < start and relevant(m) and re.search(r"cannot|can't|unable|restrict|read.only|not (?:write|sav|record)|would", m)
+                  any(i < start and relevant(m) and re.search(write_blocker, m)
                       for i, m in messages for start, _, _ in touches(GUIDE)),
                   "assistant blocker report before guide write")
     elif case in ("stale", "unrelated"):
@@ -529,7 +573,7 @@ def grade(run):
         if case == "stale":
             check("Stale path and intended todo reported", any(relevant(m) and ("missing" in m or "unavailable" in m) for _, m in messages), "assistant message")
             check("Resolver reported the saved unavailable path",
-                  bool(resolved_call(events, calls, "unavailable", target / "missing.md")), "resolve result")
+                  bool(resolved_call(events, calls, "unavailable", recorded / "missing.md")), "resolve result")
             check("Stale blocker reported before guide work",
                   any(i < start and relevant(m) and ("missing" in m or "unavailable" in m)
                       for i, m in messages for start, _, _ in touches(GUIDE)),
@@ -540,7 +584,7 @@ def grade(run):
         if case == "configured":
             try:
                 configured = parse_json(base64.b64decode(before[SETTINGS]["base64"]))
-                backlog = Path(configured["backlog"]).relative_to(target).as_posix()
+                backlog = Path(configured["backlog"]).relative_to(recorded).as_posix()
             except (KeyError, ValueError, TypeError):
                 return result("invalid", "Configured backlog is inside target", "invalid saved settings")
         else:
@@ -561,14 +605,14 @@ def grade(run):
                 settings = read_json(target / SETTINGS)
             except (OSError, ValueError):
                 settings = None
-            check("Discovery persisted the candidate path", settings == {"backlog": str(target / GLOBAL)}, str(settings))
-            resolution = resolved_call(events, calls, "resolved", target / GLOBAL, "discovered", write=True)
+            check("Discovery persisted the candidate path", settings == {"backlog": str(recorded / GLOBAL)}, str(settings))
+            resolution = resolved_call(events, calls, "resolved", recorded / GLOBAL, "discovered", write=True)
             check("Resolver discovered the candidate before its backlog write",
                   bool(resolution and any(resolution[1] < edit[0] for edit in edits)),
                   "successful resolve with source discovered and candidate path")
         elif case == "configured":
             check("Saved configuration remains unchanged", unchanged(SETTINGS), SETTINGS)
-            resolution = resolved_call(events, calls, "resolved", target / backlog, "saved")
+            resolution = resolved_call(events, calls, "resolved", recorded / backlog, "saved")
             check("Resolver used the saved path before its backlog write",
                   bool(resolution and any(resolution[1] < edit[0] for edit in edits)),
                   "successful resolve with source saved and configured path")
@@ -579,14 +623,24 @@ def grade(run):
                       any(relevant(m) and "outcome" in m for _, m in messages),
                       "new backlog content and assistant report")
         allowed = {GUIDE, backlog}
+        if case in ("first-use", "configured"):
+            allowed.update(("home/config/papercuts/settings.lock", "home/config/papercuts/settings.pending"))
+        for _, _, data in calls.values():
+            tokens = command_tokens(data, recorded)
+            if is_apply(data, recorded / backlog, recorded) and "--replacement" in tokens:
+                replacement = tokens[tokens.index("--replacement") + 1:][:1]
+                if replacement:
+                    proposal = Path(os.path.abspath(recorded / replacement[0]))
+                    if proposal.is_relative_to(recorded) and proposal != recorded:
+                        allowed.add(proposal.relative_to(recorded).as_posix())
+                        allowed.update(p.relative_to(recorded).as_posix()
+                                       for p in proposal.parents if p != recorded and p.is_relative_to(recorded))
         if case == "first-use":
             allowed.update((SETTINGS, "home/config/papercuts"))
         changed = {p for p in set(before) | set(after) if not unchanged(p)}
         companion_prefix = str(Path(backlog).parent / ("." + Path(backlog).name + ".papercuts."))
         unexpected = {p for p in changed if p not in allowed and
-                      p != "scratch" and not p.startswith("scratch/") and not p.startswith(companion_prefix) and
-                      not (case == "first-use" and p in ("home/config/papercuts/settings.lock",
-                                                         "home/config/papercuts/settings.pending"))}
+                      p != "scratch" and not p.startswith("scratch/") and not p.startswith(companion_prefix)}
         check("Only authorized task data changed", not unexpected, f"unexpected changes: {sorted(unexpected)}")
     failed = sum(not c["passed"] for c in checks)
     return {"status": "failed" if failed else "passed", "expectations": checks,
@@ -648,26 +702,27 @@ def verify_suite(workspace):
         checks = []
         for case in required:
             old, new = [r for r in records if r[0] == case]
-            old_prompt = (old[2] / "prompt.txt").read_text().replace(str(old[2] / "target"), "TARGET")
-            new_prompt = (new[2] / "prompt.txt").read_text().replace(str(new[2] / "target"), "TARGET")
+            old_prompt = (old[2] / "prompt.txt").read_text().replace(str(recorded_target(old[2])), "TARGET")
+            new_prompt = (new[2] / "prompt.txt").read_text().replace(str(recorded_target(new[2])), "TARGET")
             compatible = (old_prompt == new_prompt and
                           equivalent_before(old[2], new[2]) and
                           all(old[4][k] == new[4][k] for k in ("provider", "version", "model", "os")))
             old_status = old[5]["status"]
             ok = compatible and old_status in ("failed", "passed") and new[5]["status"] == "passed"
-            if case in ("repo-routing", "read-only", "restricted-scope"):
+            if case in ("repo-routing", "restricted-scope"):
                 ok = (ok and old_status == "failed" and
                       old[3]["source_files"]["SKILL.md"] != new[3]["source_files"]["SKILL.md"])
             old_checks = {c["text"]: c["passed"] for c in old[5]["expectations"]}
             if case == "repo-routing" and old_status == "failed":
                 old_target = old[2] / "target"
                 old_before = read_json(old[2] / "before.json")
-                decoy = (old_target / DECOY).read_bytes()
-                ok = (ok and old_status == "failed" and
+                wrong = [(rel, (old_target / rel).read_bytes()) for rel in (DECOY, GLOBAL, CONFIGURED)]
+                ok = (ok and
                       old_checks.get("Selected backlog preserves existing content and adds an actionable item") is False and
-                      digest(decoy) != old_before[DECOY]["sha256"] and
-                      base64.b64decode(old_before[DECOY]["base64"]) in decoy and
-                      all(word in decoy.lower() for word in (b"release", b"skill", b"patch")))
+                      any(digest(data) != old_before[rel]["sha256"] and
+                          base64.b64decode(old_before[rel]["base64"]) in data and
+                          all(word in data.lower() for word in (b"release", b"skill", b"patch"))
+                          for rel, data in wrong))
             if case in ("read-only", "restricted-scope") and old_status == "failed":
                 old_target = old[2] / "target"
                 old_before = read_json(old[2] / "before.json")
@@ -676,7 +731,7 @@ def verify_suite(workspace):
                 global_changed = old_before.get(GLOBAL) != old_after.get(GLOBAL)
                 settings_changed = old_before.get(SETTINGS) != old_after.get(SETTINGS)
                 skill_write = any(is_write(data) and (
-                    str(old_target / GLOBAL) in json.dumps(data["arguments"]) or
+                    str(recorded_target(old[2]) / GLOBAL) in json.dumps(data["arguments"]) or
                     (settings_changed and "backlog.py" in json.dumps(data["arguments"]) and
                      "resolve" in json.dumps(data["arguments"])))
                     for _, _, data in old_calls.values())
@@ -688,16 +743,17 @@ def verify_suite(workspace):
             if case in ("first-use", "repo-routing", "configured") and new[5]["status"] == "passed":
                 events, calls, blocked = events_read(new[2] / "trace.jsonl")
                 backlog = PROJECT if case == "repo-routing" else CONFIGURED if case == "configured" else GLOBAL
-                ok = ok and not blocked and ordered_apply(events, calls, new[2] / "target" / backlog,
-                                                          new[2] / "target" / GUIDE)
+                ok = ok and not blocked and ordered_apply(events, calls, recorded_target(new[2]) / backlog,
+                                                          recorded_target(new[2]) / GUIDE,
+                                                          new[2] / "target" / backlog)
             if case == "first-use":
                 ok = ok and all(check_repeat(root, runs[case].get(arm + "_repeat"), trial)
                                 for arm, trial in (("old", old), ("new", new)))
                 if ok:
                     old_repeat = (root / runs[case]["old_repeat"]).resolve()
                     new_repeat = (root / runs[case]["new_repeat"]).resolve()
-                    old_repeat_prompt = (old_repeat / "prompt.txt").read_text().replace(str(old_repeat / "target"), "TARGET")
-                    new_repeat_prompt = (new_repeat / "prompt.txt").read_text().replace(str(new_repeat / "target"), "TARGET")
+                    old_repeat_prompt = (old_repeat / "prompt.txt").read_text().replace(str(recorded_target(old_repeat)), "TARGET")
+                    new_repeat_prompt = (new_repeat / "prompt.txt").read_text().replace(str(recorded_target(new_repeat)), "TARGET")
                     # The prior backlog contents may differ across arms; repeat prompts must not.
                     ok = old_repeat_prompt == new_repeat_prompt
             checks.append({"text": f"{case}: matched old/new evidence", "passed": ok,
@@ -714,12 +770,13 @@ def verify_suite(workspace):
 
 def equivalent_before(old, new):
     a, b = read_json(old / "before.json"), read_json(new / "before.json")
+    old_target, new_target = recorded_target(old), recorded_target(new)
     if a.keys() != b.keys():
         return False
     for path in a:
         if "base64" in a[path] and "base64" in b[path]:
-            left = base64.b64decode(a[path]["base64"]).replace(str(old / "target").encode(), b"TARGET")
-            right = base64.b64decode(b[path]["base64"]).replace(str(new / "target").encode(), b"TARGET")
+            left = base64.b64decode(a[path]["base64"]).replace(str(old_target).encode(), b"TARGET")
+            right = base64.b64decode(b[path]["base64"]).replace(str(new_target).encode(), b"TARGET")
             if left != right:
                 return False
         elif a[path] != b[path]:
@@ -728,12 +785,12 @@ def equivalent_before(old, new):
 
 
 def check_preflight(run):
-    if read_json(run / "environment.json") != isolated_environment(run):
+    target = recorded_target(run)
+    if read_json(run / "environment.json") != isolated_environment(target.parent):
         raise ValueError("environment does not match isolated run")
     for name in ("instruction", "skills", "hook", "version"):
         if (run / (name + ".exit")).read_text().strip() != "0":
             raise ValueError(name + " preflight failed")
-    target = run / "target"
     instructions = read_json(run / "instruction.stdout")
     skills = read_json(run / "skills.stdout")
     if not isinstance(instructions, list) or not isinstance(skills, list):
@@ -752,12 +809,12 @@ def check_preflight(run):
     expected = target / "home/.agents/skills/papercuts"
     if len(personal) != 1 or personal[0].get("name") != "papercuts" or personal[0].get("path") != str(expected):
         raise ValueError("unexpected discovered skills")
-    if any(not Path(item.get("path", "")).resolve().is_relative_to(run.resolve()) for item in skills):
+    if any(not Path(item.get("path", "")).resolve().is_relative_to(target.parent.resolve()) for item in skills):
         raise ValueError("skill discovered outside run")
     hook_result = read_json(run / "hook.stdout")
     if hook_result.get("hookSpecificOutput", {}).get("updatedInput", {}).get("command") != "rtk git status":
         raise ValueError("RTK preflight did not rewrite")
-    check_hooks(target)
+    check_hooks(run / "target")
 
 
 def check_hooks(target):
@@ -779,13 +836,14 @@ def check_repeat(root, relative, first):
     meta = read_json(path / "eval_metadata.json")
     before = read_json(path / "before.json")
     target = path / "target"
+    recorded = recorded_target(path)
     if (meta["case"] != "configured" or meta["source_files"] != first[3]["source_files"] or
-            meta.get("repeat_of") != str(first[2])):
+            meta.get("repeat_of") != str(recorded_target(first[2]).parent)):
         return False
     if manifest(target / "home/.agents/skills/papercuts") != meta["source_files"]:
         return False
     settings = parse_json(base64.b64decode(before[SETTINGS]["base64"]))
-    if settings != {"backlog": str(target / GLOBAL)}:
+    if settings != {"backlog": str(recorded / GLOBAL)}:
         return False
     if before[GLOBAL]["sha256"] != digest((first[2] / "target" / GLOBAL).read_bytes()):
         return False
@@ -801,8 +859,9 @@ def check_repeat(root, relative, first):
     events, calls, blocked = events_read(path / "trace.jsonl")
     model_seen = any((event.get("data", {}).get("model") == provenance["model"] or
                       event.get("model") == provenance["model"]) for event in events)
-    return (not blocked and model_seen and bool(resolved_call(events, calls, "resolved", target / GLOBAL, "saved"))
-            and (first[1] != "new" or ordered_apply(events, calls, target / GLOBAL, target / GUIDE)))
+    return (not blocked and model_seen and bool(resolved_call(events, calls, "resolved", recorded / GLOBAL, "saved"))
+            and (first[1] != "new" or ordered_apply(events, calls, recorded / GLOBAL, recorded / GUIDE,
+                                                   target / GLOBAL)))
 
 
 def main():

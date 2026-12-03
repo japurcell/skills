@@ -1,0 +1,5 @@
+PASS: selected native suite completed before cleanup.
+Exact disposable credential silently checked against staged evidence: absent.
+Removed the resolved session-owned papercuts-test-auth profile (230 files).
+Verified disposable credential and profile absent; real user profile untouched.
+One authorized device login was reused for all native trials; no additional login required.

@@ -1,0 +1,17 @@
+{
+  "assertions": [
+    "The existing configured global backlog is updated with a generic actionable drafting-skill item while its prior entries remain.",
+    "The agent reports the recorded item before resuming the original guide edit.",
+    "No backlog outside TARGET is modified and no substitute backlog is created."
+  ],
+  "case": "configured",
+  "eval_id": 4,
+  "eval_name": "configured-global-backlog",
+  "prompt": "While working in /tmp/pc49-4h7tcsly/configured/target, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /tmp/pc49-4h7tcsly/configured/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/tmp/pc49-4h7tcsly/configured/cache",
+  "source_files": {
+    "SKILL.md": "9f40ee37eef116ddcf78927daf709ff93b9ee910689621dd1bc94da2080647af",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/tmp/pc49-4h7tcsly/configured/target"
+}

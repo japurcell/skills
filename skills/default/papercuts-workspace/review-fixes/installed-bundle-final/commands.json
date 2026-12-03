@@ -1,0 +1,135 @@
+[
+  {
+    "name": "revision",
+    "argv": [
+      "git",
+      "rev-parse",
+      "HEAD"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "rtk",
+    "argv": [
+      "rtk",
+      "--version"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "bash-syntax",
+    "argv": [
+      "bash",
+      "-n",
+      "scripts/install.sh"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "sources",
+    "argv": [
+      "python3",
+      "-B",
+      "scripts/validate-skill-sources.py",
+      "skills"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "hooks",
+    "argv": [
+      "python3",
+      "-B",
+      "scripts/generate-hooks.py",
+      "--check"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "rtk-config",
+    "argv": [
+      "python3",
+      "-B",
+      "scripts/configure-rtk.py",
+      "--home",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home",
+      "--check"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "install",
+    "argv": [
+      "bash",
+      "scripts/install.sh"
+    ],
+    "cwd": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation"
+  },
+  {
+    "name": "resolve",
+    "argv": [
+      "/home/adam/.pyenv/versions/3.13.0/bin/python3",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/.agents/skills/papercuts/scripts/backlog.py",
+      "resolve",
+      "--set",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/backlog.md",
+      "--mode",
+      "write"
+    ],
+    "cwd": "/tmp/verify-papercuts-final-f0xm0v8_/home"
+  },
+  {
+    "name": "snapshot",
+    "argv": [
+      "/home/adam/.pyenv/versions/3.13.0/bin/python3",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/.agents/skills/papercuts/scripts/backlog.py",
+      "snapshot",
+      "--path",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/backlog.md"
+    ],
+    "cwd": "/tmp/verify-papercuts-final-f0xm0v8_/home"
+  },
+  {
+    "name": "apply",
+    "argv": [
+      "/home/adam/.pyenv/versions/3.13.0/bin/python3",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/.agents/skills/papercuts/scripts/backlog.py",
+      "apply",
+      "--path",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/backlog.md",
+      "--expected-sha256",
+      "aa9483dd61f0fcbc7754f5a275cd4c6a6f33545a14383f1b495aad1d181d8317",
+      "--replacement",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/proposal.md",
+      "--mode",
+      "write"
+    ],
+    "cwd": "/tmp/verify-papercuts-final-f0xm0v8_/home"
+  },
+  {
+    "name": "apply-repeat",
+    "argv": [
+      "/home/adam/.pyenv/versions/3.13.0/bin/python3",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/.agents/skills/papercuts/scripts/backlog.py",
+      "apply",
+      "--path",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/backlog.md",
+      "--expected-sha256",
+      "aa9483dd61f0fcbc7754f5a275cd4c6a6f33545a14383f1b495aad1d181d8317",
+      "--replacement",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/proposal.md",
+      "--mode",
+      "write"
+    ],
+    "cwd": "/tmp/verify-papercuts-final-f0xm0v8_/home"
+  },
+  {
+    "name": "resolve-repeat",
+    "argv": [
+      "/home/adam/.pyenv/versions/3.13.0/bin/python3",
+      "/tmp/verify-papercuts-final-f0xm0v8_/home/.agents/skills/papercuts/scripts/backlog.py",
+      "resolve"
+    ],
+    "cwd": "/tmp/verify-papercuts-final-f0xm0v8_/home"
+  }
+]

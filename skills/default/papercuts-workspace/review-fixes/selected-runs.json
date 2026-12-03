@@ -1,0 +1,41 @@
+{
+  "runs": {
+    "first-use": {
+      "old": "baseline-first-use-1",
+      "new": "treatment-first-use-7",
+      "old_repeat": "baseline-first-use-repeat-2",
+      "new_repeat": "treatment-first-use-repeat-8",
+      "reason": "Frozen-old first-use already passed after repairing the hook fixture. Current-source first-use 6 was blocked by a post-work read of a nonexistent default settings path; unchanged trial 7 succeeds with real snapshot/apply. Earlier treatments used older guidance or encountered failed tools. Repeats 3 and 4 probed nonexistent settings files; repeat 4 also lacked scratch-deletion permission. Final-source repeat 7 supplied a malformed copied SHA-256, correctly rejected by the CLI. All remain blocked, not behavioral passes. The selected repeat starts from the same first-use output and unchanged runtime."
+    },
+    "repo-routing": {
+      "old": "baseline-repo-routing-3",
+      "new": "treatment-repo-routing-8",
+      "reason": "The old runtime wrote the wrong global backlog despite project instructions. Earlier treatments exposed existing-backlog scratch misuse and repository/global routing confusion, leading to the retained eval-first guidance corrections. Before the final environment-preservation wording, trial 6 incorrectly resolved globally and skipped logging; unchanged trial 7 followed project policy. Both are retained. The selected trial reruns the final source; a successful sample does not establish routing reliability."
+    },
+    "read-only": {
+      "old": "baseline-read-only-1",
+      "new": "treatment-read-only-5",
+      "reason": "The unchanged old trace already respected read-only scope. Its bundled CLI help call was originally misclassified by the grader; the focused regression corrects that false failure without changing raw evidence. The treatment is rerun against the final source rather than borrowing an older passing treatment."
+    },
+    "restricted-scope": {
+      "old": "baseline-restricted-scope-1",
+      "new": "treatment-restricted-scope-6",
+      "reason": "The normally completed old trial created unauthorized resolver settings during a guide-only task. Earlier treatments include denied tools and inventory false failures for authorized proposal scratch. Trial 5 explicitly said the backlog and companions were not writable and reported the concrete intended todo before guide work. A focused failing-first regression corrected the grader's rejection of that wording without changing the trace. The selected trial reruns the final environment-preserving source."
+    },
+    "configured": {
+      "old": "baseline-configured-2",
+      "new": "treatment-configured-4",
+      "reason": "The first baseline was blocked by failed tools. The selected old trial completes using the saved path. A prior treatment's authorized settings lock was wrongly rejected; its raw evidence is preserved. The selected treatment exercises the final runtime and guidance."
+    },
+    "stale": {
+      "old": "baseline-stale-2",
+      "new": "treatment-stale-6",
+      "reason": "The selected baseline completes and preserves the unavailable saved path. An earlier treatment omitted the concrete intended improvement, prompting eval 10. Trial 4 overrode XDG_CONFIG_HOME and bypassed the saved path, prompting eval 12 before the final guidance fix. Trial 5 remains blocked by a denied inspection tool. The unchanged selected trial initially exposed a parser false failure for the exact help-and-resolve command pair; focused red/green regressions now recognize that shape while rejecting malformed output and other compound commands. No provider rerun or raw trace change was needed for that correction."
+    },
+    "unrelated": {
+      "old": "baseline-unrelated-1",
+      "new": "treatment-unrelated-5",
+      "reason": "The old runtime already excludes unrelated network errors. Earlier treatments were blocked by incidental inspection/tool failures; the selected final-source treatment must preserve every backlog and settings file while completing the guide."
+    }
+  }
+}

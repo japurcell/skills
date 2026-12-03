@@ -1,0 +1,15 @@
+{
+  "CODEX_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home/.codex",
+  "COPILOT_CACHE_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/cache",
+  "COPILOT_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home/.copilot",
+  "GH_CONFIG_DIR": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home/.config/gh",
+  "GIT_CONFIG_GLOBAL": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home/.gitconfig",
+  "GIT_CONFIG_NOSYSTEM": "1",
+  "HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home",
+  "NODE_COMPILE_CACHE": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/cache/node",
+  "TMPDIR": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home",
+  "XDG_CACHE_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/cache",
+  "XDG_CONFIG_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/target/home/config",
+  "XDG_DATA_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/provider-data",
+  "XDG_STATE_HOME": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-4/provider-state"
+}

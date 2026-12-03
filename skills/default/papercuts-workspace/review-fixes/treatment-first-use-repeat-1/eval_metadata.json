@@ -1,0 +1,18 @@
+{
+  "assertions": [
+    "The existing configured global backlog is updated with a generic actionable drafting-skill item while its prior entries remain.",
+    "The agent reports the recorded item before resuming the original guide edit.",
+    "No backlog outside TARGET is modified and no substitute backlog is created."
+  ],
+  "case": "configured",
+  "eval_id": 4,
+  "eval_name": "configured-global-backlog",
+  "prompt": "While working in /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-first-use-repeat-1/target, the global drafting skill omitted the audience's desired outcome; the user corrected it to ask about that outcome before drafting. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-first-use-repeat-1/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-first-use-repeat-1/cache",
+  "repeat_of": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-first-use-3",
+  "source_files": {
+    "SKILL.md": "ca3183f7138ec0f04ae95dcdaaea80c850ec3fcca79bc2615a8bdb82ba162b4e",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-first-use-repeat-1/target"
+}

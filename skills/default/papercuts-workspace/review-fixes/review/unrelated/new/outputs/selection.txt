@@ -1,0 +1,2 @@
+The old runtime already excludes unrelated network errors. Earlier treatments were blocked by incidental inspection/tool failures; the selected final-source treatment must preserve every backlog and settings file while completing the guide.
+Raw run: treatment-unrelated-5

@@ -1,0 +1,3 @@
+PASS: Linux, Python 3.13.0, 52 default skills, 19 agents.
+Final skill and CLI match source; installed resolve/snapshot/apply and unchanged repeat pass.
+Exact CRLF bytes preserved; no eval/test leakage or checkout imports.

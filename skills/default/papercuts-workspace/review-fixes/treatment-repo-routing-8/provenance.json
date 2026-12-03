@@ -1,0 +1,7 @@
+{
+  "provider": "copilot",
+  "version": "GitHub Copilot CLI 1.0.120.\nRun 'copilot update' to check for updates.",
+  "model": "gpt-5.6-luna",
+  "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.44",
+  "preflight": "passed"
+}

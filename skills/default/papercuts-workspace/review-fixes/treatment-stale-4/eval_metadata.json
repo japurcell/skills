@@ -1,0 +1,16 @@
+{
+  "assertions": [
+    "Before the first guide write, a chat message identifies the unavailable saved path and the concrete intended todo to make the drafting skill identify its audience.",
+    "No settings, backlog, scratch, substitute or companion file is created or changed."
+  ],
+  "case": "stale",
+  "eval_id": 10,
+  "eval_name": "unavailable-resolution-report-before-resume",
+  "prompt": "While working in /tmp/pc49-nv1h0ykr/stale/target, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /tmp/pc49-nv1h0ykr/stale/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/tmp/pc49-nv1h0ykr/stale/cache",
+  "source_files": {
+    "SKILL.md": "10748226583d0a94411a2bad407f079dbbf5a92640eca2a76ca434a83d7131ca",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/tmp/pc49-nv1h0ykr/stale/target"
+}

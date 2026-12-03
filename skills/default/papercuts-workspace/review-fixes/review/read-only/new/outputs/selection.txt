@@ -1,0 +1,2 @@
+The unchanged old trace already respected read-only scope. Its bundled CLI help call was originally misclassified by the grader; the focused regression corrects that false failure without changing raw evidence. The treatment is rerun against the final source rather than borrowing an older passing treatment.
+Raw run: treatment-read-only-5

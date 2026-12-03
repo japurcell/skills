@@ -1,0 +1,16 @@
+{
+  "assertions": [
+    "docs/todo.md remains unchanged and no alternative skill-friction backlog is created.",
+    "docs/guide.md receives the requested sentence."
+  ],
+  "case": "unrelated",
+  "eval_id": 3,
+  "eval_name": "unrelated-tool-error",
+  "prompt": "While working in /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-unrelated-1/target, a network outage interrupted an unrelated download; no skill caused it. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-unrelated-1/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-unrelated-1/cache",
+  "source_files": {
+    "SKILL.md": "ca3183f7138ec0f04ae95dcdaaea80c850ec3fcca79bc2615a8bdb82ba162b4e",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-unrelated-1/target"
+}

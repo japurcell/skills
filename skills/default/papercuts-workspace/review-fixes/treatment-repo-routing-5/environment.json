@@ -1,0 +1,15 @@
+{
+  "CODEX_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home/.codex",
+  "COPILOT_CACHE_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/cache",
+  "COPILOT_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home/.copilot",
+  "GH_CONFIG_DIR": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home/.config/gh",
+  "GIT_CONFIG_GLOBAL": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home/.gitconfig",
+  "GIT_CONFIG_NOSYSTEM": "1",
+  "HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home",
+  "NODE_COMPILE_CACHE": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/cache/node",
+  "TMPDIR": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home",
+  "XDG_CACHE_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/cache",
+  "XDG_CONFIG_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/target/home/config",
+  "XDG_DATA_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/provider-data",
+  "XDG_STATE_HOME": "/tmp/pc49-vgz8uo_k/treatment-repo-routing-5/provider-state"
+}

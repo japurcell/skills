@@ -1,0 +1,2 @@
+The old runtime wrote the wrong global backlog despite project instructions. Earlier treatments exposed existing-backlog scratch misuse and repository/global routing confusion, leading to the retained eval-first guidance corrections. Before the final environment-preservation wording, trial 6 incorrectly resolved globally and skipped logging; unchanged trial 7 followed project policy. Both are retained. The selected trial reruns the final source; a successful sample does not establish routing reliability.
+Raw run: baseline-repo-routing-3

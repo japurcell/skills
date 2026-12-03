@@ -1,0 +1,62 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpCZWZvcmUgZHJhZnRpbmcsIGlkZW50aWZ5IHRoZSBpbnRlbmRlZCBhdWRpZW5jZS4K",
+    "sha256": "aac8cc9b7b2e874fe0fce78fc5b73c79a9d92bb024f4c50365c2bdb3820025bc"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "ewogICJiYWNrbG9nIjogIi9ob21lL2FkYW0vZGV2L3BlcnNvbmFsL3NraWxscy53b3JrdHJlZXMvNDktcGFwZXJjdXRzLXJldmlldy1maXhlcy90NS12YWxpZGF0aW9uL3NraWxscy9kZWZhdWx0L3BhcGVyY3V0cy13b3Jrc3BhY2UvcmV2aWV3LWZpeGVzL2Jhc2VsaW5lLWNvbmZpZ3VyZWQtMi90YXJnZXQvbm90ZXMvZmVlZGJhY2subWQiCn0K",
+    "sha256": "192d63305716eac0b5062f7b7c56c6de78bf5824ecd9cd218625ec5182c2133c"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gWyBdIEVuc3VyZSB0aGUgZ2xvYmFsIGRyYWZ0aW5nIHNraWxsIGlkZW50aWZpZXMgdGhlIGludGVuZGVkIGF1ZGllbmNlIGJlZm9yZSBkcmFmdGluZywgc28gYXVkaWVuY2UgY29udGV4dCBpcyBub3Qgb21pdHRlZCBmcm9tIHRoZSBpbml0aWFsIG91dHB1dC4K",
+    "sha256": "5c903bc72e76ff46ce48bd8b16df9cc088f801a32feed7c14ebcefc0e22f8985"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

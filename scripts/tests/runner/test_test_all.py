@@ -117,6 +117,7 @@ class TestTestAll(unittest.TestCase):
         expected.add("skills/default/create-skill/evals/test_grade_benchmark.py")
         expected.add("skills/default/create-skill/evals/test_wording_trial.py")
         expected.add("skills/default/papercuts/evals/test_backlog.py")
+        expected.add("skills/default/papercuts/evals/test_scenarios.py")
         expected.add("skills/default/exec-plans/evals/test_execplan.py")
         expected.add("skills/default/execplan-implement/evals/test_implement.py")
         expected.add("skills/archive/spec-to-tasks/evals/test_grade_benchmark.py")

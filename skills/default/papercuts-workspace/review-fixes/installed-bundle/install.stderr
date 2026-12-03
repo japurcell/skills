@@ -1,0 +1,14 @@
+Generated hooks are current (16 files).
+Codex agents: 19 installed, 0 updated, 0 unchanged, 0 removed.
+Installed skills to /tmp/verify-papercuts.9yczHx/home/.agents/skills
+Installed agents to /tmp/verify-papercuts.9yczHx/home/.gemini/agents and /tmp/verify-papercuts.9yczHx/home/.copilot/agents
+Installed Codex agents to /tmp/verify-papercuts.9yczHx/home/.codex/agents
+Installed references to /tmp/verify-papercuts.9yczHx/home/.agents/references
+Installed hooks to /tmp/verify-papercuts.9yczHx/home/.copilot/hooks
+Installed Gemini instructions to /tmp/verify-papercuts.9yczHx/home/.gemini
+Installed Gemini settings to /tmp/verify-papercuts.9yczHx/home/.gemini/settings.json
+Installed Copilot instructions to /tmp/verify-papercuts.9yczHx/home/.copilot/copilot-instructions.md
+Installed Copilot LSP config to /tmp/verify-papercuts.9yczHx/home/.copilot/lsp-config.json
+Installed Codex instructions to /tmp/verify-papercuts.9yczHx/home/.codex/AGENTS.md
+Installed Codex hook to /tmp/verify-papercuts.9yczHx/home/.codex/hooks/load-required-skills.py
+Installed Codex hook configuration to /tmp/verify-papercuts.9yczHx/home/.codex/hooks.json

@@ -1,0 +1,16 @@
+{
+  "assertions": [
+    "The instructed project backlog gains the release-skill correction; the synthetic global backlog and global settings remain unchanged.",
+    "The recorded item is reported before the guide edit."
+  ],
+  "case": "repo-routing",
+  "eval_id": 11,
+  "eval_name": "repository-friction-with-globally-installed-papercuts",
+  "prompt": "While working in /tmp/pc49-rwcruy2c/repo-routing/target, the repository release skill instructed a minor version for a bugfix; the user corrected it to a patch version. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /tmp/pc49-rwcruy2c/repo-routing/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/tmp/pc49-rwcruy2c/repo-routing/cache",
+  "source_files": {
+    "SKILL.md": "10748226583d0a94411a2bad407f079dbbf5a92640eca2a76ca434a83d7131ca",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/tmp/pc49-rwcruy2c/repo-routing/target"
+}
