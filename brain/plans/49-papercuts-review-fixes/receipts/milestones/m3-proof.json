@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m3-proof",
+  "tested_sha": "6faafcdcae96243c62cc822475e6d4de9b448080",
+  "task_receipts": {
+    "t5-validation": "667b22d45ea672a48112c36c869da318e35c45e8"
+  },
+  "checks": [
+    {
+      "id": "m3-native-evidence",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/scenario.py",
+        "verify-suite",
+        "skills/default/papercuts-workspace/review-fixes",
+        "--json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"status\": \"passed\", \"expectations\": [{\"text\": \"first-use: matched old/new evidence\", \"passed\": true, \"evidence\": \"old=passed new=passed matched=True\"}, {\"text\": \"repo-routing: matched old/new evidenc",
+      "log_path": null
+    },
+    {
+      "id": "m3-installed-bundle",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "eea61b36da376727314f45ceb4493a4ccb1fe739",
+      "ref": "skills/default/papercuts-workspace/review-fixes/installed-bundle-accepted-2",
+      "summary": "Disposable Linux install: 52 skills and 19 Codex agents; exact final runtime bytes; resolve/snapshot/apply and unchanged replay; CRLF and modes preserved; no eval leakage or checkout import. Clean Git export also passes."
+    },
+    {
+      "id": "m3-final-review",
+      "runner": "manual",
+      "outcome": "pending",
+      "tested_sha": null,
+      "ref": null,
+      "summary": null
+    }
+  ],
+  "status": "open",
+  "pending_checks": [
+    "m3-final-review"
+  ],
+  "failed_checks": [],
+  "recorded_at": "2026-12-03T23:49:05Z"
+}
