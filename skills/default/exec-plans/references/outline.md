@@ -4,8 +4,18 @@ Write for a novice developer who has just opened the repository. Explain the wor
 
 ## `plan.md` Template
 
+Name the visible result in the title. For example, "Retry a contact import
+without creating duplicate contacts" tells the reader what happens on retry.
+When introducing a design choice, name the data it acts on, describe what it
+does, and explain what would go wrong without it. Give necessary code names
+alongside that explanation where they first appear. For example, "With the
+`threading.Lock` held, one worker checks whether a report exists, builds it if
+needed, and saves it before another worker can check."
+If the design relies on a special property, such as one call taking the same
+lock twice, explain where that happens and why.
+
 ```markdown
-# <Action-oriented title>
+# <What the user will be able to do or observe>
 
 Plan directory: `brain/plans/<slug>/`
 
