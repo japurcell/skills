@@ -13,7 +13,7 @@ import re
 import signal
 import subprocess
 import sys
-from typing import Any
+from typing import Any, Iterator
 
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
@@ -143,8 +143,12 @@ def _pattern_overlaps_path(pattern: str, target_path: str) -> bool:
     )
 
 
+def _plan_path_prefix(plan_rel: str) -> str:
+    return "" if plan_rel in ("", ".") else plan_rel + "/"
+
+
 def _reserved_plan_paths(plan_rel: str) -> tuple[list[str], list[str]]:
-    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    prefix = _plan_path_prefix(plan_rel)
     return (
         [prefix + name for name in ("plan.json", "plan.md", "accomplishment-report.md")],
         [prefix + name for name in ("tasks", "receipts")],
@@ -815,6 +819,24 @@ def _find_dec_anchors(plan_md: str) -> set[str]:
     return anchors
 
 
+def _task_authoring_references(
+    data: dict[str, Any], anchors: set[str]
+) -> Iterator[tuple[Any, list[str], str | None]]:
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        return
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        refs = task.get("decision_refs")
+        if not isinstance(refs, list):
+            refs = []
+        unanchored = [ref for ref in refs if isinstance(ref, str) and DEC_RE.match(ref) and ref not in anchors]
+        brief = task.get("brief_file")
+        valid_brief = brief if _is_normalized_posix_path(brief, allow_dot=False) else None
+        yield task.get("id", "<unknown>"), unanchored, valid_brief
+
+
 def _validate_authoring_disk(
     plan_dir: Path,
     data: dict[str, Any],
@@ -827,23 +849,16 @@ def _validate_authoring_disk(
     else:
         anchors = _find_dec_anchors(plan_md_path.read_text(encoding="utf-8", errors="replace"))
 
-    tasks = data.get("tasks")
-    if not isinstance(tasks, list):
+    if not isinstance(data.get("tasks"), list):
         return
     tasks_dir_resolved = (plan_dir / "tasks").resolve()
-    for task in tasks:
-        if not isinstance(task, dict):
-            continue
-        tid = task.get("id", "<unknown>")
-        refs = task.get("decision_refs")
-        for dec in refs if isinstance(refs, list) else []:
-            if isinstance(dec, str) and DEC_RE.match(dec) and dec not in anchors:
-                errors.append(
-                    f"task {tid}: decision_ref {dec} not anchored in plan.md "
-                    f"(expected ATX heading or '- {dec}:' list label)"
-                )
-        brief = task.get("brief_file")
-        if isinstance(brief, str) and _is_normalized_posix_path(brief, allow_dot=False):
+    for tid, unanchored, brief in _task_authoring_references(data, anchors):
+        for dec in unanchored:
+            errors.append(
+                f"task {tid}: decision_ref {dec} not anchored in plan.md "
+                f"(expected ATX heading or '- {dec}:' list label)"
+            )
+        if brief is not None:
             brief_path = plan_dir / brief
             if not brief_path.exists():
                 errors.append(f"task {tid}: brief_file {brief!r} does not exist")
@@ -864,7 +879,7 @@ def _validate_authoring_git(
     data: dict[str, Any],
     errors: list[str],
 ) -> None:
-    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    prefix = _plan_path_prefix(plan_rel)
     plan_md = _git_show_text(repo_root, rev, f"{prefix}plan.md")
     if plan_md is None:
         errors.append(f"missing {prefix}plan.md at {rev}")
@@ -872,21 +887,12 @@ def _validate_authoring_git(
     else:
         anchors = _find_dec_anchors(plan_md)
 
-    tasks = data.get("tasks")
-    if not isinstance(tasks, list):
-        return
-    for task in tasks:
-        if not isinstance(task, dict):
-            continue
-        tid = task.get("id", "<unknown>")
-        refs = task.get("decision_refs")
-        for dec in refs if isinstance(refs, list) else []:
-            if isinstance(dec, str) and DEC_RE.match(dec) and dec not in anchors:
-                errors.append(
-                    f"task {tid}: decision_ref {dec} not anchored in {prefix}plan.md at {rev}"
-                )
-        brief = task.get("brief_file")
-        if isinstance(brief, str) and _is_normalized_posix_path(brief, allow_dot=False):
+    for tid, unanchored, brief in _task_authoring_references(data, anchors):
+        for dec in unanchored:
+            errors.append(
+                f"task {tid}: decision_ref {dec} not anchored in {prefix}plan.md at {rev}"
+            )
+        if brief is not None:
             full_rel = f"{prefix}{brief}"
             mode = _git_tree_mode(repo_root, rev, full_rel)
             if mode is None:
@@ -924,7 +930,7 @@ def _load_plan_source(
         if verify.returncode != 0:
             raise UsageError(f"invalid Git revision: {rev!r}")
         resolved_rev = verify.stdout.decode("utf-8", errors="replace").strip()
-        prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+        prefix = _plan_path_prefix(plan_rel)
         raw_json = _git_show_text(repo_root, resolved_rev, f"{prefix}plan.json")
         if raw_json is None:
             raise UsageError(f"{prefix}plan.json not found at revision {rev}")
@@ -954,7 +960,7 @@ def _is_code_tree_equivalent(
     proc = _git_run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", sha_a, sha_b], cwd=repo_root)
     if proc.returncode != 0:
         return False
-    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    prefix = _plan_path_prefix(plan_rel)
     allowed: set[str] = {f"{prefix}accomplishment-report.md"}
     for t in plan_data.get("tasks", []):
         if isinstance(t, dict) and isinstance(t.get("id"), str):
@@ -1115,50 +1121,38 @@ def cmd_status(args: argparse.Namespace) -> int:
         if head_proc.returncode == 0:
             compare_sha = head_proc.stdout.decode("utf-8", errors="replace").strip()
 
-    declared_tasks = {t["id"]: t for t in data["tasks"]}
-    declared_milestones = {m["id"]: m for m in data["milestones"]}
-
     task_receipt_raw: dict[str, str] = {}
     milestone_receipt_raw: dict[str, str] = {}
     orphaned_receipts: list[str] = []
     malformed_receipts: list[str] = []
+    receipt_groups = (
+        ("receipts/tasks/", {task["id"] for task in data["tasks"]}, task_receipt_raw),
+        ("receipts/milestones/", {milestone["id"] for milestone in data["milestones"]}, milestone_receipt_raw),
+    )
 
-    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    prefix = _plan_path_prefix(plan_rel)
     if resolved_rev is not None and repo_root is not None:
         files = _git_list_tree_files(repo_root, resolved_rev, f"{prefix}receipts")
         for fpath in files:
             rel_inside = fpath[len(prefix):] if prefix and fpath.startswith(prefix) else fpath
-            if rel_inside.startswith("receipts/tasks/") and rel_inside.endswith(".json"):
-                tid = Path(rel_inside).stem
-                content = _git_show_text(repo_root, resolved_rev, fpath)
-                if tid not in declared_tasks:
-                    orphaned_receipts.append(rel_inside)
-                elif content is not None:
-                    task_receipt_raw[tid] = content
-            elif rel_inside.startswith("receipts/milestones/") and rel_inside.endswith(".json"):
-                mid = Path(rel_inside).stem
-                content = _git_show_text(repo_root, resolved_rev, fpath)
-                if mid not in declared_milestones:
-                    orphaned_receipts.append(rel_inside)
-                elif content is not None:
-                    milestone_receipt_raw[mid] = content
+            for directory, declared_ids, receipts in receipt_groups:
+                if rel_inside.startswith(directory) and rel_inside.endswith(".json"):
+                    receipt_id = Path(rel_inside).stem
+                    content = _git_show_text(repo_root, resolved_rev, fpath)
+                    if receipt_id not in declared_ids:
+                        orphaned_receipts.append(rel_inside)
+                    elif content is not None:
+                        receipts[receipt_id] = content
+                    break
     else:
-        t_dir = abs_plan_dir / "receipts" / "tasks"
-        if t_dir.is_dir():
-            for p in sorted(t_dir.glob("*.json")):
-                tid = p.stem
-                if tid not in declared_tasks:
-                    orphaned_receipts.append(f"receipts/tasks/{p.name}")
-                else:
-                    task_receipt_raw[tid] = p.read_text(encoding="utf-8", errors="replace")
-        m_dir = abs_plan_dir / "receipts" / "milestones"
-        if m_dir.is_dir():
-            for p in sorted(m_dir.glob("*.json")):
-                mid = p.stem
-                if mid not in declared_milestones:
-                    orphaned_receipts.append(f"receipts/milestones/{p.name}")
-                else:
-                    milestone_receipt_raw[mid] = p.read_text(encoding="utf-8", errors="replace")
+        for directory, declared_ids, receipts in receipt_groups:
+            receipt_dir = abs_plan_dir / directory
+            if receipt_dir.is_dir():
+                for path in sorted(receipt_dir.glob("*.json")):
+                    if path.stem not in declared_ids:
+                        orphaned_receipts.append(f"{directory}{path.name}")
+                    else:
+                        receipts[path.stem] = path.read_text(encoding="utf-8", errors="replace")
 
     task_statuses: list[dict[str, Any]] = []
     for t in data["tasks"]:
