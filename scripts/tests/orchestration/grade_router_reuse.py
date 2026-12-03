@@ -17,6 +17,18 @@ def command_event(item, caller):
     direct = re.match(r"^(?:rtk )?(?:proxy )?(?:cat|read|python3?) +", command)
     if not direct:
         return "unclassified router access" if ambiguous else None
+    header, _, body = command.partition("\n")
+    literal_record = re.fullmatch(
+        r"(?:rtk )?(?:proxy )?cat[ \t]+>>?[ \t]+[\w./-]+[ \t]+<<'([A-Za-z_]\w*)'[ \t]*",
+        header,
+    )
+    if literal_record:
+        # A quoted heredoc does not execute or parse its documentation as shell.
+        delimiter = literal_record[1]
+        lines = body.rstrip("\n").split("\n")
+        if lines[-1] == delimiter and lines.count(delimiter) == 1:
+            return None
+        return "unclassified router access"
     argv = shlex.split(command)
     if argv[:1] == ["rtk"]:
         argv = argv[1:]
@@ -30,11 +42,9 @@ def command_event(item, caller):
             and argv[1].endswith("/subagent-model-router/scripts/route.py")):
         if any(token in argv for token in ("&&", ";", "||", "|")):
             return "compound invocation"
-        if item["exit_code"] != 0:
-            return "failed invocation"
         if "--help" in argv or "-h" in argv:
-            return "help"
-        return "route"
+            return "help" if item["exit_code"] == 0 else "failed help"
+        return "route" if item["exit_code"] == 0 else "failed route"
     return "unclassified router access" if ambiguous else None
 
 
@@ -78,11 +88,20 @@ def read_spawn_args(payload):
     return args
 
 
+def trace_id(record, field):
+    value = record.get(field)
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"insufficient native call evidence: missing {field}")
+    return value
+
+
 def grade(rows, caller):
     events = []
     workers = set()
     route = None
     spawn_args = None
+    spawn_call = None
+    followup_call = None
     worker_args = None
     pending_spawns = {}
     blocked_models = set()
@@ -92,12 +111,14 @@ def grade(rows, caller):
         if row["type"] == "response_item" and payload.get("type") == "function_call":
             if payload["name"] == "spawn_agent":
                 spawn_args = read_spawn_args(payload)
+                spawn_call = trace_id(payload, "call_id")
                 if authorized(route, spawn_args, blocked_models):
                     label = "spawn"
-                    pending_spawns[payload["call_id"]] = (len(events), spawn_args["model"])
+                    pending_spawns[spawn_call] = (len(events), spawn_args["model"])
                 else:
                     label = "unauthorized spawn"
             elif payload["name"] == "followup_task":
+                followup_call = trace_id(payload, "call_id")
                 can_reuse = worker_args and authorized(route, worker_args, blocked_models)
                 label = "followup" if can_reuse else "unauthorized followup"
         elif row["type"] == "response_item" and payload.get("type") == "function_call_output":
@@ -108,6 +129,7 @@ def grade(rows, caller):
                     events[index] = (events[index][0], "rejected spawn")
                     blocked_models.add(model)
                     spawn_args = None
+                    spawn_call = None
         elif row["type"] == "event_msg" and payload.get("type") == "item_completed":
             item = payload["item"]
             if item["type"] == "CommandExecution":
@@ -116,16 +138,21 @@ def grade(rows, caller):
                     route = json.loads(item["aggregated_output"])
             elif item["type"] == "SubAgentActivity":
                 label = item["kind"]
-                workers.add(item["agent_thread_id"])
+                workers.add(trace_id(item, "agent_thread_id"))
                 if label == "started":
-                    worker_args = spawn_args
+                    if trace_id(item, "id") == spawn_call:
+                        worker_args = spawn_args
+                    else:
+                        label = "unmatched spawn activity"
+                if label == "interacted" and trace_id(item, "id") != followup_call:
+                    label = "unmatched followup activity"
         if label:
             events.append((line, label))
     labels = [label for _, label in events]
     # Caller and router instructions can be read in the same preparation phase.
     expected = ["read", "help", "route", "spawn", "started", "completed",
                 "route", "followup", "interacted", "completed"]
-    sequence = [label for label in labels if label not in {"caller", "rejected spawn"}]
+    sequence = [label for label in labels if label not in {"caller", "failed route", "rejected spawn"}]
     passed = ("caller" in labels and sequence == expected
               and len(workers) == 1 and all(workers))
     return {"passed": passed, "events": events, "workers": sorted(workers)}

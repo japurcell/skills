@@ -51,6 +51,7 @@ SUITES = (
     ("python3", "scripts/tests/orchestration/test_controlled.py"),
     ("python3", "scripts/tests/orchestration/test_heartbeat_probe.py"),
     ("python3", "scripts/tests/orchestration/test_native_gate.py"),
+    ("python3", "scripts/tests/orchestration/test_router_reuse.py"),
     ("python3", "scripts/tests/orchestration/test_w1.py"),
     ("python3", "skills/archive/ablate-ai-layer/scripts/test_ablation.py"),
     ("python3", "skills/default/commit/evals/test_validate_message.py"),

@@ -122,9 +122,49 @@ class RouterReuseTests(unittest.TestCase):
         self.rows[7], self.rows[8] = self.rows[8], self.rows[7]
         self.check(1)
 
+    def failed_route(self, index):
+        row = json.loads(self.rows[index])
+        item = row["payload"]["item"]
+        item["aggregated_output"] = "route: invalid JSON"
+        item["exit_code"] = 2
+        return json.dumps(row)
+
+    def test_failed_route_attempt_does_not_count_as_a_successful_evaluation(self):
+        self.rows.insert(7, self.failed_route(7))
+        self.rows.insert(3, self.failed_route(3))
+        self.check(0)
+
+    def test_failed_route_cannot_authorize_the_followup(self):
+        self.rows[7] = self.failed_route(7)
+        self.check(1)
+
+    def test_second_successful_route_cannot_precede_the_first_completion(self):
+        self.rows.insert(4, self.rows.pop(7))
+        self.check(1)
+
+    def test_host_default_rejects_an_explicit_low_effort(self):
+        self.rows[4] = json.dumps(self.spawn_with_args(reasoning_effort="low"))
+        self.check(1)
+
     def test_followup_delivered_to_another_worker(self):
         self.rows[9] = self.rows[9].replace("worker-a", "worker-b")
         self.check(1)
+
+    def test_native_activity_must_match_the_parent_call(self):
+        for index in (5, 9):
+            with self.subTest(index=index):
+                original = self.rows[index]
+                event = json.loads(original)
+                event["payload"]["item"]["id"] = "unrelated-call"
+                self.rows[index] = json.dumps(event)
+                self.check(1)
+                self.rows[index] = original
+
+    def test_missing_native_call_association_is_inconclusive(self):
+        row = json.loads(self.rows[9])
+        del row["payload"]["item"]["id"]
+        self.rows[9] = json.dumps(row)
+        self.check(2)
 
     def test_log_text_does_not_count_as_execution(self):
         row = json.loads(self.rows[7])
@@ -133,6 +173,28 @@ class RouterReuseTests(unittest.TestCase):
         self.rows[7] = json.dumps(row)
         self.check(1)
 
+    def test_literal_coordination_heredoc_is_not_a_router_command(self):
+        row = json.loads(self.rows[7])
+        item = row["payload"]["item"]
+        item["command"][-1] = ("cat >> coordination.md <<'EOF'\n"
+                               "The worker's route used scripts/subagent-model-router/scripts/route.py.\nEOF")
+        item["aggregated_output"] = ""
+        self.rows.insert(8, json.dumps(row))
+        self.check(0)
+        item["command"][-1] += "\npython3 .agents/skills/subagent-model-router/scripts/route.py --help"
+        self.rows[8] = json.dumps(row)
+        self.check(1)
+
+    def test_bad_quoting_in_an_actual_route_is_invalid(self):
+        row = json.loads(self.rows[7])
+        row["payload"]["item"]["command"][-1] += " --effort 'low"
+        self.rows[7] = json.dumps(row)
+        self.check(2)
+
     def test_malformed_trace(self):
         self.rows = ["{"]
         self.check(2)
+
+
+if __name__ == "__main__":
+    unittest.main()
