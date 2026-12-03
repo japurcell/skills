@@ -164,6 +164,15 @@ arms. Recheck advertised availability before running. Authentication must use
 supported isolated provider login, never copied credentials. An unavailable
 login keeps the live gate open while independent work continues.
 
+2026-12-03 implementation update: device authorization succeeded but the
+isolated CLI could not save its token without a keychain. The user explicitly
+authorized one disposable authentication profile outside the repository,
+plaintext fallback there only, and environment injection of that newly issued
+test token into otherwise separate trial profiles. Keep it out of tool
+environments, traces, prompts and commits, and delete the temporary credential
+file after evaluation. This exception does not authorize copying credentials
+or settings from a real profile.
+
 ### DEC-05: Reproduce first and preserve evidence
 
 2026-12-03: freeze current skill bytes in t1 before runtime or guidance changes.

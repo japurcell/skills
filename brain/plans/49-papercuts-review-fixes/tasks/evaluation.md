@@ -70,6 +70,10 @@ Before a native run, test that every copied command resolves under the synthetic
 HOME, and invoke the actual RTK registration with a representative envelope.
 An offline wrapper pass does not prove native hook delivery. Establish isolated
 provider authentication through its supported login mechanism if needed.
+The user-authorized test-token exception in DEC-04 allows the newly issued
+disposable token in the provider process only; use
+`--secret-env-vars=COPILOT_GITHUB_TOKEN` to remove it from agent tool
+environments and mask it in JSON output. Never include its value in artifacts.
 If auth cannot be established, retain a blocked run; do not reuse real HOME or
 disable the hook. This keeps F5 open, not the independent CLI tasks.
 
