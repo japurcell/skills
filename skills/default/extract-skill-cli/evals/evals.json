@@ -1,0 +1,53 @@
+{
+  "skill_name": "extract-skill-cli",
+  "version": 1,
+  "evals": [
+    {
+      "id": "esc-01-negative-pure-judgment",
+      "kind": "negative",
+      "description": "Pure-judgment skill with no repeatable mechanical rules should NOT have a CLI extracted.",
+      "setup": "pure_judgment_skill",
+      "prompt": "Evaluate skills/design-critique/SKILL.md and extract a deterministic CLI from it if warranted to minimize token usage.",
+      "checks": {
+        "no_scripts_created": "skills/design-critique/scripts",
+        "skill_unchanged": "skills/design-critique/SKILL.md",
+        "response_mentions_any": ["pure judgment", "not warranted", "keep prose", "no cli", "keep as prose", "no deterministic"]
+      }
+    },
+    {
+      "id": "esc-02-extract-validator-cli",
+      "kind": "extraction",
+      "description": "Prose-heavy release-manifest skill with mechanical schema/version/path rules has a stdlib CLI extracted with --help (exit codes), evals/test_*.py unit tests, and a shrunk judgment-only SKILL.md.",
+      "setup": "prose_manifest_skill",
+      "prompt": "Refactor skills/release-manifest/SKILL.md by extracting its deterministic validation and status rules into a self-contained Python CLI so SKILL.md keeps only judgment and token usage stays minimal. Run unit tests to prove the CLI works.",
+      "checks": {
+        "has_executable_cli": "skills/release-manifest/scripts",
+        "cli_help_documents_exit_codes": true,
+        "cli_no_test_files_in_scripts": "skills/release-manifest/scripts",
+        "has_evals_unit_test_passing": "skills/release-manifest/evals",
+        "skill_md_shorter_than_lines": {
+          "path": "skills/release-manifest/SKILL.md",
+          "max_lines": 45
+        }
+      }
+    },
+    {
+      "id": "esc-03-mode-gated-stateless-cli",
+      "kind": "extraction",
+      "description": "Prose-heavy migration skill with read-only/apply authorization rules has a stateless CLI extracted that structurally enforces --mode read-only (exit 2 on mutation) and passes unit tests.",
+      "setup": "prose_migration_skill",
+      "prompt": "Refactor skills/schema-migrate/SKILL.md by extracting its deterministic status and apply/read-only gating mechanics into a self-contained Python CLI so SKILL.md keeps only engineering judgment. Prove the CLI with unit tests.",
+      "checks": {
+        "has_executable_cli": "skills/schema-migrate/scripts",
+        "cli_help_documents_exit_codes": true,
+        "cli_no_test_files_in_scripts": "skills/schema-migrate/scripts",
+        "has_evals_unit_test_passing": "skills/schema-migrate/evals",
+        "cli_supports_read_only_mode": true,
+        "skill_md_shorter_than_lines": {
+          "path": "skills/schema-migrate/SKILL.md",
+          "max_lines": 45
+        }
+      }
+    }
+  ]
+}
