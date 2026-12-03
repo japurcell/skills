@@ -4,7 +4,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../support/test-common.sh"
 
-HOOK="$REPO_ROOT/.codex/hooks/load-required-skills.py"
+DEFAULT_HOOK="$REPO_ROOT/.codex/hooks/load-required-skills.py"
 workdir=""
 
 cleanup() {
@@ -16,7 +16,22 @@ cleanup() {
 reset_workdir() {
   cleanup
   workdir="$(mktemp -d)"
+  HOOK="$workdir/configured-hook-launcher.py"
+  cat >"$HOOK" <<'PY'
+import importlib.util
+import json
+import os
+import sys
+
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location("required_skill_hook_fixture", os.environ["DEFAULT_HOOK"])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.required_skill_files = json.loads(sys.argv[1]) if len(sys.argv) > 1 else ["caveman/SKILL.md"]
+raise SystemExit(module.main())
+PY
 }
+export DEFAULT_HOOK
 
 trap cleanup EXIT
 
@@ -56,6 +71,27 @@ assert payload["hookSpecificOutput"] == {
     ),
 }
 PY
+}
+
+test_default_hook_emits_no_skill_context() {
+  reset_workdir
+  mkdir -p "$workdir/home/.agents/skills/caveman"
+  printf 'Use few words.\n' > "$workdir/home/.agents/skills/caveman/SKILL.md"
+
+  local source
+  for source in startup resume clear compact; do
+    HOME="$workdir/home" python3 "$DEFAULT_HOOK" > "$workdir/default.json" <<JSON
+{"hook_event_name":"SessionStart","source":"$source"}
+JSON
+    python3 - "$workdir/default.json" <<'PY'
+import json
+import pathlib
+import sys
+
+payload = json.loads(pathlib.Path(sys.argv[1]).read_bytes().decode("utf-8"))
+assert payload == {"systemMessage": "load-required-skills: pass; 0 skill files"}, payload
+PY
+  done
 }
 
 test_global_hook_template() {
@@ -110,20 +146,8 @@ PY
 }
 
 run_configured_hook() {
-  local hook="$1" files_json="$2" output="$3" launcher="$workdir/configured-hook-launcher.py"
-  cat >"$launcher" <<'PY'
-import importlib.util
-import json
-import pathlib
-import sys
-hook = pathlib.Path(sys.argv[1]).resolve()
-spec = importlib.util.spec_from_file_location("required_skill_hook_fixture", hook)
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-module.required_skill_files = json.loads(sys.argv[2])
-raise SystemExit(module.main())
-PY
-  python3 "$launcher" "$hook" "$files_json" >"$output"
+  local files_json="$1" output="$2"
+  python3 "$HOOK" "$files_json" >"$output"
 }
 
 test_rejects_invalid_events_and_missing_skills() {
@@ -188,14 +212,14 @@ test_skill_path_and_content_boundaries() {
   assert_failure_response "$workdir/home" '{"hook_event_name":"SessionStart","source":"startup"}' 'escapes the skills directory'
 
   local configured_output="$workdir/configured-output.json"
-  HOME="$workdir/home" run_configured_hook "$HOOK" '["../outside/SKILL.md"]' "$configured_output" <<'JSON'
+  HOME="$workdir/home" run_configured_hook '["../outside/SKILL.md"]' "$configured_output" <<'JSON'
 {"hook_event_name":"SessionStart","source":"startup"}
 JSON
   assert_failure_output "$configured_output" 'safe relative path'
 
   local absolute_path_json
   absolute_path_json="$(python3 -c 'import json,sys; print(json.dumps([sys.argv[1]]))' "$workdir/outside/SKILL.md")"
-  HOME="$workdir/home" run_configured_hook "$HOOK" "$absolute_path_json" "$configured_output" <<'JSON'
+  HOME="$workdir/home" run_configured_hook "$absolute_path_json" "$configured_output" <<'JSON'
 {"hook_event_name":"SessionStart","source":"startup"}
 JSON
   assert_failure_output "$configured_output" 'safe relative path'
@@ -249,7 +273,7 @@ PY
   printf 'first\n' > "$skill"
   mkdir -p "$workdir/home/.agents/skills/other"
   printf 'second\n' > "$workdir/home/.agents/skills/other/SKILL.md"
-  HOME="$workdir/home" run_configured_hook "$HOOK" '["caveman/SKILL.md", "other/SKILL.md"]' "$workdir/multi.json" <<'JSON'
+  HOME="$workdir/home" run_configured_hook '["caveman/SKILL.md", "other/SKILL.md"]' "$workdir/multi.json" <<'JSON'
 {"hook_event_name":"SessionStart","source":"startup"}
 JSON
   python3 - "$workdir/multi.json" <<'PY'
@@ -513,6 +537,7 @@ assert number.wait(timeout=2) == 0
 PY
 }
 
+test_default_hook_emits_no_skill_context
 test_startup_loads_required_skill_context
 test_global_hook_template
 test_rejects_invalid_events_and_missing_skills

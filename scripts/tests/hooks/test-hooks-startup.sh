@@ -249,13 +249,16 @@ test_empty_skills_logs_no_skills_loaded_and_outputs_no_hook_specific_output() {
   trap cleanup_test_workdir RETURN
   audit_log="$workdir/audit.log"
 
+  local default_skills
+  default_skills="$(jq -er '.hooks.sessionStart[] | select(.bash | endswith("/load-required-skills.py")) | .env.AGENTS_REQUIRED_SKILL_FILES' "$REPO_ROOT/.copilot/hooks/hooks.json")"
+
   output="$(
     run_copilot_hook \
       "load-required-skills.py" \
       "$audit_log" \
       '{"sessionId":"empty-skills-session","timestamp":"2026-05-21T09:00:06Z","source":"copilot-cli","initialPrompt":"hello"}' \
       "" \
-      "AGENTS_REQUIRED_SKILL_FILES="
+      "AGENTS_REQUIRED_SKILL_FILES=$default_skills"
   )"
 
   assert_equals "load-required-skills: pass; 0 skill files" "$(jq -r '.systemMessage' <<<"$output")" \

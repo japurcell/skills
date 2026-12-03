@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Compare public hook processes to revision 069b3f22 on identical byte streams.
+"""Compare hook processes to revision 069b3f22 on identical byte streams.
 
 Run from any directory: python3 scripts/tests/hooks/test-input-baseline.py [candidate-root]
 Requires Git and Python 3.12+. Run separately on each supported platform.
+Both Codex processes load the same explicit skill to isolate input handling.
 """
 import errno
 import io
@@ -87,7 +88,17 @@ def run(root, hook, case, work):
         mock.write_text("#!" + sys.executable + "\n" + recorder)
         mock.chmod(0o755)
     env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CAPTURE=str(capture), PATH=str(bindir) + os.pathsep + os.environ.get("PATH", ""))
-    proc = subprocess.Popen([sys.executable, str(root / rel), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=work, bufsize=0)
+    command = [sys.executable, str(root / rel), *args]
+    if hook == "codex":
+        command = [
+            sys.executable, "-B", "-c",
+            "import runpy, sys\n"
+            "main = runpy.run_path(sys.argv[1])['main']\n"
+            "main.__globals__['required_skill_files'] = ['caveman/SKILL.md']\n"
+            "raise SystemExit(main())",
+            str(root / rel),
+        ]
+    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=work, bufsize=0)
     chunks, delay, hold = case
     writer_errors = []
     def writer():

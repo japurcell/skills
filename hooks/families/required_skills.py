@@ -18,7 +18,7 @@ import time
 from pathlib import Path, PureWindowsPath
 
 
-required_skill_files = ["caveman/SKILL.md"]
+required_skill_files: list[str] = []
 max_context_bytes = 20_000
 MAX_INPUT_BYTES = 1_000_000
 MAX_SKILL_FILE_BYTES = 1_000_000
@@ -177,6 +177,10 @@ def main() -> int:
             raise ValueError(f"Unsupported hook event: {event or '(missing)'}")
         if source not in SUPPORTED_SOURCES:
             raise ValueError(f"Unsupported SessionStart source: {source or '(missing)'}")
+
+        if not required_skill_files:
+            emit_json({"systemMessage": "load-required-skills: pass; 0 skill files"})
+            return 0
 
         context, loaded_paths = load_context(Path.home() / ".agents" / "skills")
         for loaded_path in loaded_paths:

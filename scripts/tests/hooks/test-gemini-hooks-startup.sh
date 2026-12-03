@@ -99,13 +99,15 @@ test_before_agent_default_mode_returns_caveman_only_context() {
 }
 
 test_session_start_shows_short_success() {
-  local workdir skills_dir output
+  local workdir skills_dir output default_skills
   workdir="$(setup_test_workdir)"
   trap cleanup_test_workdir RETURN
   skills_dir="$workdir/skills"
   write_required_skill_fixtures "$skills_dir"
-  output="$(AUDIT_LOG="$workdir/audit.log" AGENTS_REQUIRED_SKILL_FILES="caveman/SKILL.md" run_skill_context_injector "$skills_dir" '{"session_id":"startup","hook_event_name":"SessionStart","cwd":"/repo"}')"
-  assert_equals 'skill-context-injector: pass; 1 skill file' "$(jq -r '.systemMessage' <<<"$output")" 'Expected native startup message.'
+  default_skills="$(jq -er '.hooks.SessionStart[].hooks[] | select(.name == "skill-context-injector") | .env.AGENTS_REQUIRED_SKILL_FILES' "$REPO_ROOT/.gemini/global-settings.json")"
+  output="$(AUDIT_LOG="$workdir/audit.log" AGENTS_REQUIRED_SKILL_FILES="$default_skills" run_skill_context_injector "$skills_dir" '{"session_id":"startup","hook_event_name":"SessionStart","cwd":"/repo"}')"
+  assert_equals 'skill-context-injector: pass; 0 skill files' "$(jq -r '.systemMessage' <<<"$output")" 'Expected native startup message.'
+  assert_equals 'false' "$(jq -r 'has("hookSpecificOutput")' <<<"$output")" 'Expected no hook-specific context at startup.'
   assert_equals 'false' "$(jq -r 'has("suppressOutput")' <<<"$output")" 'Expected startup message to remain visible.'
 }
 

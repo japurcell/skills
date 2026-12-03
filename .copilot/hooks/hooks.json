@@ -14,7 +14,7 @@
         "bash": "$HOME/.copilot/hooks/scripts/load-required-skills.py",
         "powershell": "python \"$HOME/.copilot/hooks/scripts/load-required-skills.py\"",
         "env": {
-          "AGENTS_REQUIRED_SKILL_FILES": "caveman/SKILL.md"
+          "AGENTS_REQUIRED_SKILL_FILES": ""
         }
       }
     ]
