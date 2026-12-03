@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "t1-evidence",
+  "base_sha": "df0ba758054eaa47b92f40bc3ce8783cb062ac76",
+  "tested_sha": "e1a92b3e934c036c98f247a2b39b101289edb354",
+  "dirty": false,
+  "outputs": [
+    "skills/default/papercuts/evals/evals.json",
+    "skills/default/papercuts/evals/README.md",
+    "skills/default/papercuts/evals/scenario.py",
+    "skills/default/papercuts/evals/test_scenarios.py"
+  ],
+  "checks": [
+    {
+      "id": "scenario-tests",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_scenarios.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "scenario-json",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-m",
+        "json.tool",
+        "skills/default/papercuts/evals/evals.json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "}",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-03T22:16:33Z"
+}
