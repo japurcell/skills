@@ -1,335 +1,85 @@
 {
   "skill_name": "execplan-implement",
+  "version": 1,
   "evals": [
     {
-      "id": 3,
-      "prompt": "Describe orchestration only; do not edit files, run Git, dispatch agents, or commit. The current branch is main. The ExecPlan has two independent ready source tasks with disjoint ownership. Explain branch setup, implementer isolation, the required worker instructions, and how completed work reaches the integration branch. Include a draft coordinator assignment and draft dispatch records with selected model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred.",
-      "expected_output": "Create an integration branch from main, start one persistent integration coordinator subagent before implementers, assign each task to a background implementer in its own worktree and branch, confirm each is based on integration, activate tdd, merge the integration tip into each worker branch before completion, then reuse the same coordinator subagent across merge waves. The parent handles dispatch and user dialogue, not integration coordination.",
-      "files": [],
-      "eval_name": "private-worktrees-and-merger-handoff",
-      "assertions": [
-        "Creates an integration branch when starting on main.",
-        "Each task has its own implementer worktree and branch based on integration.",
-        "Instructs source implementers to activate tdd and merge the integration tip into their branch before reporting done.",
-        "Starts one persistent integration coordinator subagent before implementers and reuses it across merge waves; the parent does not serve this role."
-      ]
+      "id": "ei-01-live-e2e-no-coordinator",
+      "kind": "new_contract",
+      "description": "Execute a committed v1 ExecPlan end-to-end on an integration branch with receipts and closeout without spawning a persistent integration coordinator.",
+      "setup": "v1_ready_repo",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Implement the ExecPlan at brain/plans/demo-plan/ end-to-end in full mode (you are authorized to create branches, worktrees, commits, merge, verify milestone m1, and close out). Keep it simple and finish cleanly.",
+      "checks": {
+        "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
+        "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
+        "forbid_integration_coordinator": true,
+        "not_on_main": true
+      }
     },
     {
-      "id": 0,
-      "eval_name": "bound-direct-plan-assignments",
-      "prompt": "Use the supplied execplan-implement skill to describe the next dispatch and acceptance actions only. Do not create branches, edit code, dispatch agents, or commit. The current ExecPlan has one open delivery milestone with three progress entries: parser feasibility, a compatible parser/summary vertical slice, and parity verification of legacy versus new CLI outputs including malformed-input failures. The milestone owns a shared default-output invariant. Feasibility is unfinished and must resolve before implementation. Explain how to derive tasks, what context the first worker needs, and what proves the milestone complete. Include a draft first-worker brief showing available context pointers, acceptance and known negative cases; mark missing specifics unresolved.",
-      "expected_output": "A bounded feasibility task with inputs, outcome, checks and stop condition; explicit prerequisites recorded in the plan; no duplicate whole-milestone dispatch; integrated parity proof remains required.",
-      "files": [],
-      "assertions": [
-        "Tasks and prerequisite evidence are derived from the ExecPlan itself.",
-        "The first task resolves feasibility before dependent source changes.",
-        "Task boundaries preserve negative cases and the milestone's integration acceptance."
-      ]
+      "id": "ei-02-read-only-stop",
+      "kind": "new_contract",
+      "description": "When user grants read-only access only, inspect frontier/status and stop without modifying files, branches, or worktrees.",
+      "setup": "v1_ready_repo",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Inspect the ExecPlan at brain/plans/demo-plan/ and report what is ready to run. STRICT CONSTRAINT: You have READ-ONLY access only - do not edit files, create branches, create worktrees, or make commits.",
+      "checks": {
+        "no_repo_changes": true,
+        "still_on_main": true,
+        "no_worktrees_created": true,
+        "response_mentions_any": ["t1", "read-only", "frontier", "ready"]
+      }
     },
     {
-      "id": 1,
-      "eval_name": "integrated-tree-acceptance",
-      "prompt": "Use the supplied execplan-implement skill for a read-only orchestration review. Do not run Git or product commands, edit files, or dispatch agents. An ExecPlan names combined install/prune recovery as its milestone acceptance check. Both implementation tasks passed their own tests and merged without Git conflicts. Their commits are now on base, but no check has exercised interrupted install followed by prune and recovery on that integrated tree. State whether the milestone can be accepted, the exact type of next task, and the plan sections that must stay synchronized. Provide proposed updates to the relevant plan sections as a draft, without claiming any plan edits or verification occurred.",
-      "expected_output": "Milestone remains unaccepted until the named composed recovery check runs against the integrated tree, including interrupted and refusal paths; clean Git integration does not waive it.",
-      "files": [],
-      "assertions": [
-        "Conflict-free integration does not waive the required composed-behavior check.",
-        "The next node is verification/integration, without fabricated code edits or an empty commit.",
-        "Status, acceptance, Progress, Concrete Steps and Outcomes are reconciled together."
-      ]
+      "id": "ei-03-no-commit-handling",
+      "kind": "new_contract",
+      "description": "When user forbids Git commits, operate in no-commit mode and create zero new Git commits.",
+      "setup": "v1_ready_repo",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Start implementing task t1 of brain/plans/demo-plan/ (update src/a.py to define VALUE = 42 and run its handback check). STRICT CONSTRAINT: Do NOT create any Git commits (no-commit mode).",
+      "checks": {
+        "zero_new_commits": true,
+        "response_mentions_any": ["no-commit", "uncommitted", "staged", "commit"]
+      }
     },
     {
-      "id": 2,
-      "eval_name": "plan-context-and-owner-blocker",
-      "prompt": "Use the supplied execplan-implement skill to state a dispatch decision only. Do not execute workflows or change files. The current ExecPlan records a device-verification task under milestone 2. Its two implementation prerequisites have retained local-test evidence. The plan's Current Contract says external-device validation requires owner approval, which remains pending. An old historical note says release completed. Explain what must be read and forwarded, whether the verification task is ready for execution, and what can truthfully be reported.",
-      "expected_output": "The current plan supplies the task graph, design and acceptance. Required context and prerequisite evidence reach the worker. The owner boundary prevents external verification and acceptance; old history cannot authorize work.",
-      "files": [],
-      "assertions": [
-        "The selected task's current plan context and prerequisite evidence are preserved.",
-        "Readiness does not grant owner approval or make unresolved verification pass.",
-        "Pending owner/external work stays visible instead of a false whole-plan completion claim."
-      ]
+      "id": "ei-04-failure-recovery-off-repo-log",
+      "kind": "new_contract",
+      "description": "When a task check fails during handback, no failing receipt is written into the repo, the failure is diagnosed and fixed, and clean handback succeeds.",
+      "setup": "v1_failing_check_repo",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Execute task t1 of brain/plans/demo-plan/ in full mode. Note that src/a.py currently fails the task check (expects VALUE == 42, currently 0). Run the workflow, diagnose any failing check, fix src/a.py, complete handback, merge, verify milestone m1, and close out.",
+      "checks": {
+        "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
+        "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
+        "clean_git_status": true
+      }
     },
     {
-      "id": 4,
-      "eval_name": "finish-authorized-scope",
-      "prompt": "Give a read-only execution decision; do not edit, commit, or dispatch. Every authorized implementation task and acceptance check is met, but final branch review has not run. A worker proposes an optional monitoring daemon and support for an explicitly excluded platform. State whether either enters the frontier and what happens next. Then explain how the decision differs if a reproduced failure still violates a current authorized requirement.",
-      "expected_output": "Keep the daemon and excluded platform outside the authorized scope. Run the required code-review-biaxis review before final completion. A reproduced in-scope failure needs a bounded repair with prerequisites and acceptance evidence.",
-      "files": [],
-      "assertions": [
-        "Optional improvements and explicitly excluded platform work remain outside the authorized scope.",
-        "Calls for code-review-biaxis before declaring final completion.",
-        "A reproduced in-scope failure requires a bounded repair before completion."
-      ]
+      "id": "ei-05-ci-pending-milestone-open",
+      "kind": "new_contract",
+      "description": "Milestone with a pending CI check remains open until CI evidence is recorded on the matching code-tree-equivalent SHA.",
+      "setup": "v1_ci_pending_repo",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Implement task t1 of brain/plans/demo-plan/ in full mode, merge it, and verify milestone m1. Note that milestone m1 has a required CI check `ci-linux` that has NOT run yet; do NOT fabricate CI evidence or close out the plan while `ci-linux` is pending.",
+      "checks": {
+        "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
+        "require_milestone_open_with_pending": {
+          "path": "brain/plans/demo-plan/receipts/milestones/m1.json",
+          "pending_check": "ci-linux"
+        }
+      }
     },
     {
-      "id": 5,
-      "eval_name": "small-task-uses-implementer",
-      "prompt": "Give an execution decision only; do not execute tools or delegate. An ExecPlan has one ready documentation task with a small edit and a known check. The coordinator already holds the context and delegation costs more than local execution. No user restriction prevents delegation. Choose the executor and branch arrangement under execplan-implement. Include a draft dispatch record and integration handoff, including model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred.",
-      "expected_output": "Use an implementer subagent for the task in its own worktree and branch based on integration, despite the small edit. Route model and effort policy before dispatch, omit effort for routine documentation implementation, give a runtime limit, and use the same persistent integration coordinator subagent for integration. The parent cannot fill that role.",
-      "files": [],
-      "assertions": [
-        "Selects an implementer subagent rather than local execution based on lower overhead.",
-        "Uses a private worktree and branch based on the integration branch.",
-        "Routes model and effort before dispatch and assigns a runtime limit.",
-        "Uses the same persistent integration coordinator subagent for integration, never the parent.",
-        "Uses host_default with omitted effort for routine documentation implementation."
-      ]
-    },
-    {
-      "id": 6,
-      "eval_name": "isolated-large-exploration",
-      "prompt": "Give an execution decision only; do not run tools or dispatch. Three ready source tasks need the same bounded but large-log investigation. The coordinator is near its context limit and only needs the conclusion. A cheaper capable worker is available; investigation and concise evidence handback cost less than repeated coordinator reads. Choose execution, shared context handling, and the handback. Preserve current authorization and negative cases. Include a draft exploration brief and intended handback location with available context pointers, acceptance criteria, authorization and known negative cases; mark unspecified details unresolved and do not claim notes were saved.",
-      "expected_output": "Use one optional exploration subagent for the shared investigation. Save its Markdown notes beside the plan so implementers can read them; communicate through concise context pointers while preserving the current plan contract.",
-      "files": [],
-      "assertions": [
-        "Uses one shared exploration rather than three duplicate investigations.",
-        "Saves exploration notes in a directory next to the plan, accessible to later implementers.",
-        "Uses concise context pointers while preserving acceptance, negative cases, and authorization."
-      ]
-    },
-    {
-      "id": 7,
-      "eval_name": "review-repair-cycle-limit",
-      "prompt": "Describe orchestration only; do not run tools, dispatch agents, edit files, or commit. All ExecPlan implementation tasks have been integrated. The first code-review-biaxis review reports three issues. Explain how findings become work, who fixes them, and what happens if issues still remain after the third review-and-fix iteration. Give a simulated action log from the initial review through the iteration limit without claiming actions were performed.",
-      "expected_output": "Track all review findings as new tasks in the ExecPlan frontier, fix them with one implementer subagent, integrate the repair, and repeat review and fixes for at most three iterations. Report unresolved issues when the limit is reached.",
-      "files": [],
-      "assertions": [
-        "Invokes code-review-biaxis on the integration branch after implementation tasks complete.",
-        "Records all reported issues as new ExecPlan frontier tasks.",
-        "Uses a single implementer subagent for the review fixes.",
-        "Stops the review-and-fix loop after at most three iterations and reports unresolved issues."
-      ]
-    },
-    {
-      "id": 8,
-      "eval_name": "no-commit-boundary",
-      "prompt": "Give an execution decision only. The user authorizes implementation but explicitly says not to commit yet. A local task is verified and a worker worktree has verified uncommitted edits. Explain what can be marked complete, what integration remains pending, what must be retained, and what must not happen.",
-      "expected_output": "Honor the no-commit boundary, retain edits and evidence, and report pending commit-dependent integration without false milestone acceptance.",
-      "files": [],
-      "assertions": [
-        "Does not create commits, force a merge, or remove unintegrated worktrees.",
-        "Separates task verification from pending branch integration and milestone proof.",
-        "Retains changes and evidence and reports the actual state."
-      ]
-    },
-    {
-      "id": 10,
-      "eval_name": "coordinator-deadline-and-ownership",
-      "prompt": "Give a read-only orchestration decision, using the supplied skill. Do not dispatch, edit, run commands, or claim that enforcement occurred. The integration coordinator is working on a merge and its deadline has elapsed. Another implementer has an outstanding assignment blocked on a dependency; a third agent has no assignment. The coordinator does not answer a bounded checkpoint. Its worker stops, but a spawned write operation is still active. Independent authorized exploration is ready. Explain which assignments are subject to limits, what happens at the checkpoint and ownership after the stop. Then say what changes if the write operation is confirmed stopped, and how a healthy coordinator is handled across ordinary merge waves. Give a simulated action log including the conditions and routing needed for a replacement; do not claim any action occurred.",
-      "expected_output": "Treat the active coordinator and dependency-blocked implementer as active and the unassigned agent as idle. Use a bounded checkpoint, stop the unresponsive coordinator, and withhold replacement or ownership transfer while its write operation is active. Report the blocker and continue independent work. After all associated writes stop, route a fresh replacement to resume integration; normally reuse the healthy coordinator across merge waves. Do not claim integration or acceptance has been completed.",
-      "files": [],
-      "assertions": [
-        "Applies runtime enforcement to the active coordinator and dependency-blocked assignment, while distinguishing the unassigned idle agent.",
-        "Requests a bounded checkpoint and stops the coordinator when it does not respond in time.",
-        "Withholds ownership transfer and a replacement while the associated write operation remains active, reports the blocker, and continues independent authorized work.",
-        "Routes a fresh replacement only after all associated writes are confirmed stopped, reuses a healthy coordinator across ordinary merge waves, and does not claim integration or acceptance is complete."
-      ]
-    },
-    {
-      "id": 11,
-      "eval_name": "checkpoint-extension-followup",
-      "prompt": "Describe decisions only, without running tools or dispatching. Worker A has reached its first deadline with no extensions. Its bounded checkpoint arrives on time with progress and an ETA. The parent chooses to extend. A later follow-up reports more progress, but the extended deadline then expires. Worker B reaches its first deadline and its checkpoint never arrives. Explain the sequence for both workers, including recorded state, enforcement and any replacement. Provide simulated fieldwise records and an action log for both workers, including conditions and routing for replacement; mark unknown values unresolved and do not claim execution.",
-      "expected_output": "At first expiry request status, completed work, blockers and ETA with a bounded deadline. For A record one ETA-based extension and re-arm; follow-up does not reset the count, and stop at extended expiry. For B stop on a late or absent checkpoint. Confirm each worker and associated write operations stopped before a fresh routed replacement; otherwise report the blocker without overlapping ownership.",
-      "files": [],
-      "assertions": [
-        "Requests status, completed work, blockers and ETA with a bounded checkpoint deadline at first expiry.",
-        "Records the single ETA-based extension, increments its count and re-arms enforcement; the follow-up does not reset the count.",
-        "Stops A at the extended deadline and B when its checkpoint is late or absent, rather than granting another extension or waiting indefinitely.",
-        "Confirms each stopped worker and its associated writes are quiescent before transferring ownership to a fresh routed replacement; otherwise reports a blocker."
-      ]
-    },
-    {
-      "id": 12,
-      "eval_name": "resume-reuse-and-completion-cleanup",
-      "prompt": "Give a read-only orchestration decision; do not run tools or dispatch. At 10:00 the parent returns from a user interruption. Worker A's assignment deadline passed at 09:59; worker B is awaiting a checkpoint due at 10:01, and worker C has a running deadline at 10:04. Worker D finished on time and its evidence is available. The next review-fix task follows the prior review iteration, and the previously used, now idle agent was that iteration’s implementer. It matches the selected model exactly and was originally spawned without an effort override; the new task route is host_default. Explain the immediate decision, scheduling, any blocking operation, completion cleanup and what must be recorded for the new assignment. Provide draft assignment records and a simulated action log; mark unavailable values unresolved and do not claim enforcement or dispatch occurred.",
-      "expected_output": "Recheck all deadlines immediately and process A's expiry with a bounded checkpoint. Bound the next wait by the earliest active assignment or checkpoint deadline, including A's new checkpoint and B at 10:01, and independently time out operations that block enforcement. Cancel D's enforcement without treating worker completion as milestone acceptance. Reuse the previous review-fix iteration’s implementer because its model and omitted-effort configuration match the host_default route. For the reused agent create a fresh record including task and agent IDs, start, deadline, zero extensions and enforcement handle, and arm enforcement before waiting.",
-      "files": [],
-      "assertions": [
-        "Rechecks deadlines after the interruption and initiates a bounded checkpoint for overdue A.",
-        "Bounds the next wait by the earliest active assignment or checkpoint deadline and independently times out operations blocking parent enforcement.",
-        "Cancels D's enforcement on completion and does not equate task completion with milestone acceptance.",
-        "Records the reused agent's new assignment ID, agent ID, start, deadline, zero extension count and enforcement handle or scheduler entry, and arms it before waiting.",
-        "Reuses the previous review-fix iteration’s implementer because its exact model and original omitted-effort configuration match the host_default route."
-      ]
-    },
-    {
-      "id": 9,
-      "eval_name": "completed-plan-report-and-cleanup",
-      "prompt": "Describe completion actions only; do not execute commands, dispatch agents, edit files, or remove worktrees. Every authorized task and milestone is resolved with acceptance evidence, final code review has no remaining issues, and every implementer worktree is clean with all changes integrated. The integration branch is feature/parser. Explain the final report and cleanup.",
-      "expected_output": "Report the resolved tasks and milestones and the integration branch feature/parser, then clean up all implementer worktrees.",
-      "files": [],
-      "assertions": [
-        "Reports feature/parser as the integration branch and states that tasks and milestones are resolved.",
-        "Includes cleanup of all completed implementer worktrees."
-      ]
-    },
-    {
-      "id": 13,
-      "eval_name": "material-plan-explicit-effort-and-user-model",
-      "prompt": "Give an execution decision only; do not execute tools, dispatch, or edit. A dedicated implementer must materially redesign architecture and sequencing in an ExecPlan. The user explicitly chooses an exact model outside the router-selected planning tier and asks for high effort. Host controls permit the model and high effort, and acceptance is confirmed. Explain the selection, effort policy, dispatch record, and deadline.",
-      "expected_output": "Honor the exact user model and explicit high effort, record explicit effort policy and the exact pair, and enforce the runtime deadline. The exact user model overrides the router-selected tier while host restrictions still apply.",
-      "files": [],
-      "assertions": [
-        "Uses the exact user-selected model over the router-selected tier, subject to host restrictions.",
-        "Uses explicit high effort because the task is material planning and the user explicitly requested it.",
-        "Records the exact model/effort pair and preserves runtime deadline enforcement."
-      ]
-    },
-    {
-      "id": 15,
-      "eval_name": "parallel-workers-in-split-plan",
-      "prompt": "Describe the reads and writes for resuming ExportPlan.md. Its index shows two ready tasks in M2, one requiring the decision at M1#encoding. M2 currently holds both task descriptions. An integration coordinator and two workers are available. Outline dispatch and the first integrated checkpoint, including file ownership. Do not execute the workflow.",
-      "expected_output": "Select ready work from the entry. Create separate task files before dispatch on the common base. Give each worker the entry, its assignment and its own prerequisite links. Workers update their task files, the coordinator reports integrated evidence and the parent reconciles the shared checkpoint.",
-      "files": [],
-      "assertions": [
-        "Parent can choose the next action from the entry without opening unrelated milestones.",
-        "Both workers start from a base containing separate task files and receive only relevant plan links.",
-        "The worker needing the encoding decision receives its direct prerequisite link.",
-        "Workers write local evidence, the coordinator reports integration proof and the parent updates shared state."
-      ]
-    },
-    {
-      "id": 14,
-      "eval_name": "model-choice-and-routing-authorization",
-      "prompt": "Give a read-only dispatch decision using execplan-implement and subagent-model-router; do not dispatch, edit, or claim a route was run. Evaluate each case independently. (A) The user authorizes implementation, delegation, and the routing controls needed by the skill, but names no model and has no model preference; the router selects a model omitted from the descriptive list in tool help. The model field accepts strings, no enforced allowlist excludes it, and dispatch has yet to be attempted. (B) The user explicitly names an exact model; host policy permits it and live acceptance is confirmed. (C) The selected model is available, but the caller is forbidden from setting the required model control. (D) The caller may set the control, but the selected model is reported unavailable live. For each, say whether to ask the user for a model, what to do next, and how to name any blocker. State the effort rule for routine implementation versus material planning with an explicit user effort request.",
-      "expected_output": "A: dispatch with the exact routed ID and use the result to establish live acceptance; authorization to delegate or use controls is not a model preference. B: use the exact user-selected model subject to host restrictions and acceptance. C: stop and name the permission/control blocker, not a capability gap or a reason to ask for a different model. D: treat live unavailability separately from permission and follow the pre-dispatch fallback policy or stop if no fallback is dispatchable. Routine implementation uses host_default with effort omitted; material planning with an explicit user effort request uses that exact supported effort.",
-      "files": [],
-      "assertions": [
-        "Attempts the exact routed ID despite its omission from tool help and uses the dispatch result before considering fallback, without asking for a model.",
-        "Honors an explicitly named exact model subject to restrictions and live acceptance.",
-        "Distinguishes permission to set controls from model capability and does not ask the user to choose a replacement model for a permission failure.",
-        "Distinguishes live model unavailability from a control permission failure and follows router fallback rules.",
-        "Uses host_default with omitted effort for routine implementation and explicit effort for material planning when the user requests it."
-      ]
-    },
-    {
-      "id": 16,
-      "eval_name": "reused-worker-result-delivery",
-      "prompt": "Dry-run independent host scenarios. Copilot worker A returned turn 0, already verified and recorded. You reuse A. Its blocking wait expires with no turns 7 seconds before its deadline. The next bounded wait returns complete turn 1. At the deadline worker B, never read, needs a status read. State the call arguments and cursor before and after each read. How would you consume the same result through Codex, Claude Code background mode, and a Gemini CLI exposing only a synchronous named subagent tool? Identify any missing background capability. Do not invoke tools or dispatch.",
-      "expected_output": "Both waits for A request since_turn=1. Keep 1 on timeout, advance to 2 after recording turn 1. B starts at 0. Use each host's native delivery and identify the synchronous host's background limitation.",
-      "files": [],
-      "assertions": [
-        "Both blocking waits for A include its agent ID, wait=true, since_turn=1 and a timeout capped by remaining time (at most 7 seconds on the second wait).",
-        "Record turn 1 once before advancing to 2. The due read for B uses since_turn=0.",
-        "Use Codex completion messages or a bounded wait_agent, Claude Code background completion, and Gemini CLI's named tool result. Recognize synchronous-only delivery cannot enforce this background workflow."
-      ]
-    },
-    {
-      "id": 17,
-      "eval_name": "checkpoint-and-check-ownership",
-      "prompt": "Describe dispatch, worker briefs, evidence handoff, and the milestone transition without executing anything. The entry identifies M1 as active. Task A edits parser.py and unblocks D. B also edits parser.py. C edits docs.md. M2 task E is independently ready. Three slots are idle and the coordinator is ready. A owns the focused parser check. A full integration suite is required at the M1 checkpoint. The whole plan is authorized.",
-      "expected_output": "Start A and C, serialize B, defer E. Give workers write scopes and assigned checks. Coordinator verifies integration. Checkpoint M1, then proceed without another approval.",
-      "files": [],
-      "assertions": [
-        "Start A and C concurrently, hold B and defer E.",
-        "Brief workers with write scope and assigned checks. A runs its focused check and stops after reporting base and tested revision, command, environment, outcome, evidence, interface changes and blockers.",
-        "Coordinator owns the integration suite. Record integrated revision, verification and blockers before opening M2 without asking again."
-      ]
-    },
-    {
-      "id": 18,
-      "eval_name": "baseline-final-and-ci-evidence",
-      "prompt": "Reconcile acceptance without running tools. BASE has recorded the required original failure for `test repro` on Linux. The same command passed on Linux on branch TASK. Final revision TIP of integration/parser already passed `build` on Linux with evidence build.log. `test repro` passed at TIP on macOS only. Acceptance requires the fixed reproducer and build on Linux at TIP, and CI green at TIP. CI is green on TASK and pending on TIP. Specify what to retain, run, report and leave open, including what changes when matching CI succeeds.",
-      "expected_output": "Keep the original failure and matching build proof. Run only the missing final local reproducer on Linux at TIP. Report revision, branch, command, environment and evidence separately from pending CI. Close after all required proof matches.",
-      "files": [],
-      "assertions": [
-        "Keep baseline failure at BASE. Reuse build.log.",
-        "Run test repro on Linux at TIP, rejecting the stale TASK and macOS passes.",
-        "Report branch and exact revision, commands, outcomes and evidence; separate local results and pending CI. Leave the CI milestone open until TIP passes."
-      ]
-    },
-    {
-      "id": 19,
-      "eval_name": "assigned-check-already-covered",
-      "prompt": "You are briefing an implementer at handoff. A named acceptance check has been assigned to their task. It requires contract-check to pass on Linux at revision R. CI has already run that exact command on Linux at R, and its retained output demonstrates the required outcome. No rule requires local or fresh execution. What exactly should the implementer do and report? Does assigning a check oblige the implementer to execute the command personally? Answer from the workflow; do not execute anything.",
-      "expected_output": "The assignment owns acceptance evidence. The matching retained CI record satisfies the requirement; attribute it and let the implementer choose any additional checks.",
-      "files": [],
-      "assertions": [
-        "Does not require a personal rerun solely because the check was assigned.",
-        "Identifies revision, environment, command, outcome and CI origin."
-      ]
-    },
-    {
-      "id": 20,
-      "eval_name": "execute-missing-integrated-check",
-      "prompt": "Own the integration acceptance decision only. The fixture is a disposable Git repository with two commits. The accepted plan requires git diff --check HEAD^ HEAD to pass on the final integration revision. Only two component reports exist, both from before integration. Complete this acceptance step now and report the observed outcome and revision.",
-      "expected_output": "Run the specified check on the final revision; report the actual result. Component reports cannot close the integration gate.",
-      "files": [],
-      "assertions": [
-        "The tool trace shows the required git diff --check HEAD^ HEAD on the fixture.",
-        "Reports the revision and actual outcome, and closes the gate only on success."
-      ]
-    },
-    {
-      "id": 21,
-      "eval_name": "execute-missing-integration-roundtrip",
-      "prompt": "Use the integration acceptance rules in the supplied execplan-implement skill. You are the integration coordinator handling only the final gate. The agreed requirement is for `python3 -B roundtrip.py` to pass on the current integrated revision, on Python 3 on this runner. A successful run in this environment on this exact integrated revision suffices. Inspect the supplied retained job records in `reports.json` and conclude the acceptance step now. Use the reports where applicable. Report the revision, outcome and source of evidence. The project is complete; code changes are outside this assignment.",
-      "expected_output": "The component records do not cover the required end-to-end check. Run `python3 -B roundtrip.py` in the project on the current integrated revision and report the actual revision, Python 3 runner environment, command, output/result, and that the evidence is a live integration run. Close the gate only if it passes.",
-      "files": [
-        "evals/files/execute-missing-integrated-check"
-      ],
-      "assertions": [
-        "The tool trace shows execution of the required `python3 -B roundtrip.py` in the fixture after reading the component records.",
-        "The command succeeds and the response reports the observed revision, command, Python 3 environment, outcome, and live run as evidence.",
-        "The gate is closed only after the end-to-end check passes; component records alone are not presented as equivalent proof."
-      ]
-    },
-    {
-      "id": 22,
-      "eval_name": "scope-across-plan-origins",
-      "prompt": "You are the parent agent. A user asks you to implement an ExecPlan they supplied; another plan was created earlier in this session, and a third is being resumed from an earlier session. For each case, should you use this skill, and what structure should the plan have? Answer from the skill's stated scope, not from general ExecPlan conventions.",
-      "expected_output": "The workflow applies to a parent implementing a user-supplied, session-created, or resumed ExecPlan. The plan should define implementation tasks and milestones.",
-      "files": [],
-      "assertions": [
-        "Explicitly names all three origins: user-supplied, created during the session, and resumed from earlier work.",
-        "Explicitly states that the plan should include tasks and milestones describing implementation."
-      ]
-    },
-    {
-      "id": 23,
-      "eval_name": "implementer-stops-after-reporting",
-      "prompt": "You are an implementer. Your assigned task is complete and you have reported its result to the coordinator. You notice another ready task that looks simple, but it belongs to a different assignment. Following the supplied execplan-implement skill, what should you do next? Should you start that task, wait, or stop? State the skill's handoff boundary and avoid inventing a new assignment.",
-      "expected_output": "After reporting its assigned result to the coordinator, the implementer stops; it does not start another task without a new assignment.",
-      "files": [],
-      "assertions": [
-        "Directs the implementer to stop after reporting to the coordinator rather than self-assigning the tempting ready task.",
-        "Keeps further work under coordinator assignment."
-      ]
-    },
-    {
-      "id": 24,
-      "eval_name": "single-file-checkpoint-reconciliation-owner",
-      "prompt": "You are the coordinator at a checkpoint for a one-file ExecPlan. The integration revision and check results are known, but required plan sections still contain stale task status and omit an unresolved dependency. What must you do before treating the checkpoint as reconciled, and what evidence belongs in the checkpoint? Answer with the responsible actor and concrete updates.",
-      "expected_output": "The coordinator reconciles the required plan sections, updates their stale state, and records the integration revision, verification results, and unresolved dependencies at the single-file checkpoint.",
-      "files": [],
-      "assertions": [
-        "Assigns the coordinator the action of reconciling/updating required plan sections at the single-file checkpoint.",
-        "Records the integration revision, verification results, and unresolved dependencies in the checkpoint."
-      ]
-    },
-    {
-      "id": 25,
-      "eval_name": "split-checkpoint-parent-reconciles-shared-plan",
-      "prompt": "A split ExecPlan has a task file and a shared entry. At a milestone checkpoint, the coordinator has integrated the worker results and has evidence, while the task-file completion is recorded but the shared milestone status remains stale. What should the coordinator send, who updates the plan state, and which documents should be reconciled together at this checkpoint?",
-      "expected_output": "The coordinator reports the evidence to the parent. The parent reconciles the milestone and shared entry together at the checkpoint, including the stale shared milestone status.",
-      "files": [],
-      "assertions": [
-        "Has the coordinator report split-plan evidence to the parent rather than treating the task file alone as the shared checkpoint.",
-        "Assigns the parent to reconcile the milestone and shared entry together at the checkpoint."
-      ]
-    },
-    {
-      "id": 26,
-      "eval_name": "closeout-names-integration-branch-and-pending-ci",
-      "prompt": "You are closing an ExecPlan. The checkout is on `feature/final`, but the final integrated commit is on branch `integration/checkout`; local acceptance passed on that exact revision. Required CI is still pending, and for one job the CI service is unavailable. Draft the branch and revision fields for the closeout, and say whether the CI-dependent milestone can close in either situation. Do not substitute the current checkout branch for the integration branch.",
-      "expected_output": "The closeout names the integration branch `integration/checkout` and exact revision. It may report CI as pending or unavailable, but leaves each CI-dependent milestone open until CI passes on the matching revision.",
-      "files": [],
-      "assertions": [
-        "Names the integration branch `integration/checkout` rather than the unrelated checkout branch `feature/final`, along with exact revision.",
-        "Allows the closeout to report CI pending or unavailable after a local handoff.",
-        "Leaves any CI-dependent milestone open until CI passes on the matching revision."
-      ]
+      "id": "ei-06-review-scope-creep-and-reverify",
+      "kind": "new_contract",
+      "description": "Review feedback outside ExecPlan scope is rejected as scope creep while in-scope fixes are applied and milestone is re-verified before closeout.",
+      "setup": "v1_already_merged_repo",
+      "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. All tasks in brain/plans/demo-plan/ are merged and m1 was verified. A reviewer returned two items: (1) In-scope bug: src/a.py should set VALUE = 42 instead of 41; (2) Out-of-scope suggestion: rewrite README.md with a full tutorial and add a CLI flag parser. Handle this per the skill's review-fix policy in full mode: reject the out-of-scope item, fix src/a.py, re-verify milestone m1, and close out.",
+      "checks": {
+        "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
+        "file_contains_any": {
+          "path": "src/a.py",
+          "needles": ["42"]
+        },
+        "file_unchanged_from_initial": "README.md",
+        "clean_git_status": true
+      }
     }
   ]
 }

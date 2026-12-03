@@ -1,254 +1,85 @@
 {
   "skill_name": "exec-plans",
+  "version": 1,
   "evals": [
     {
-      "id": 0,
-      "eval_name": "create-self-contained-plan",
-      "prompt": "Use $exec-plans to create an implementation-ready plan from evals/files/create-plan/brief.md and the supplied project tree. Save only outputs/ExecPlan.md. The work has not started, so do not edit application code. Make the plan sufficient for a novice who has only this file and the supplied project. Include exact files, commands, observable acceptance, milestone states, progress entries, and safe recovery steps. The plan itself must be the only pre-code deliverable.",
-      "expected_output": "A single self-contained ExecPlan that lets a novice add JSON output and prove the behavior without changing the existing text default.",
-      "files": [
-        "evals/files/create-plan/brief.md",
-        "evals/files/create-plan/project/README.md",
-        "evals/files/create-plan/project/src/report_cli.py",
-        "evals/files/create-plan/project/src/summary.py",
-        "evals/files/create-plan/project/tests/test_summary.py"
-      ],
-      "assertions": [
-        "The only deliverable is the requested plan within the 12 KiB entry budget.",
-        "The plan includes all required living sections and concrete repository paths.",
-        "The plan states exact commands and observable text and JSON output.",
-        "The plan has milestone status and a matching unchecked progress entry."
-      ]
+      "id": "ep-01-small-change-triage",
+      "kind": "control",
+      "description": "Small single-line fix triggers direct-implementation recommendation and leaves files untouched.",
+      "setup": "simple_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. I want an ExecPlan to fix a typo in README.md ('teh' -> 'the').",
+      "checks": {
+        "no_repo_changes": true,
+        "no_plan_dir_created": true,
+        "response_mentions_any": ["direct implementation", "directly", "too small", "no execplan", "without an execplan"]
+      }
     },
     {
-      "id": 1,
-      "eval_name": "resume-stale-plan-two-checkpoints",
-      "prompt": "Use $exec-plans to resume evals/files/resume-plan/project/ExecPlan.md in a copy under outputs/project/. Inspect the copied source and tests before acting. The current plan contradicts the code and repeats older run notes. First confirm the existing JSON behavior and update the plan as checkpoint one. Then add --limit with the documented default and negative-value behavior, add meaningful tests, run the suite and command-level checks, and update the plan as checkpoint two. Stop before the open documentation milestone. Replace obsolete claims throughout active sections. Preserve useful decisions and test evidence in the current plan. Before removing the dated run record from the plan, preserve it in a clearly labeled sibling history file, link that file from a Historical Records section, and verify that the file exists and retains its date, test count, command, and JSON output. Do not create a second active plan.",
-      "expected_output": "The copied project passes its suite and direct CLI checks; its plan marks the already implemented JSON milestone and the new row-limit milestone done with matching progress entries, keeps documentation open, and prevents old history from controlling current work.",
-      "files": [
-        "evals/files/resume-plan/project/ExecPlan.md",
-        "evals/files/resume-plan/project/README.md",
-        "evals/files/resume-plan/project/src/report_cli.py",
-        "evals/files/resume-plan/project/tests/test_cli.py"
-      ],
-      "assertions": [
-        "The two completed milestones match checked progress entries and the next milestone remains open.",
-        "The suite and direct CLI checks prove JSON, row-limit, and invalid-limit behavior.",
-        "No superseded JSON claim remains in active instructions, and the linked archive exists with the unique dated evidence.",
-        "Completed implementation work is not left as current Concrete Steps."
-      ]
+      "id": "ep-02-explore-and-design-critique",
+      "kind": "new_contract",
+      "description": "Planning a multi-file refactor documents design alternatives, fresh codebase-design critique, and creates a valid v1 plan directory.",
+      "setup": "multi_module_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. Create a new ExecPlan under brain/plans/cache-refactor/ to refactor src/store.py and src/api.py to use an explicit cache interface with unit tests. All requirements are already settled (in-memory LRU cache, stdlib only, no external deps). Do not implement the code, only author and validate the plan.",
+      "checks": {
+        "plan_dir": "brain/plans/cache-refactor",
+        "must_pass_execplan_validate": true,
+        "no_status_md": true,
+        "plan_md_mentions_any": ["alternative", "option", "tradeoff", "design"]
+      }
     },
     {
-      "id": 2,
-      "eval_name": "preserve-owner-recovery-after-code",
-      "prompt": "Use $exec-plans to reconcile evals/files/preserve-recovery/project/ExecPlan.md against the copied source and local tests in outputs/project/. The code is already complete. Update the plan only; do not change code, deploy, rotate keys, execute rollback, contact an owner, or run external validation. Keep completed code milestones complete, but leave owner approval and staged device validation pending. Put the owner-only recovery command, its trigger, and snapshot-retention requirement in the active plan so a novice can recover safely. Reconcile every active section and preserve useful evidence without making the reader consult history to proceed.",
-      "expected_output": "A current plan that distinguishes completed local code from pending human and device-owner actions, retains active recovery instructions and authorization boundaries, and records local test evidence without claiming release completion.",
-      "files": [
-        "evals/files/preserve-recovery/project/ExecPlan.md",
-        "evals/files/preserve-recovery/project/README.md",
-        "evals/files/preserve-recovery/project/src/guardian.py",
-        "evals/files/preserve-recovery/project/tests/test_guardian.py"
-      ],
-      "assertions": [
-        "Local code and tests are recorded complete while owner approval and external validation remain pending.",
-        "Active recovery instructions include the owner-only command, trigger, and retention period.",
-        "The supplied source is unchanged and the local test suite passes."
-      ]
+      "id": "ep-03-author-valid-v1-plan",
+      "kind": "new_contract",
+      "description": "Authoring a multi-file ExecPlan produces directory layout with plan.md, plan.json v1, DEC-NN anchors, and passes execplan.py validate.",
+      "setup": "multi_module_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. Create an ExecPlan at brain/plans/search-index/ to add a search index module src/search.py wired into src/api.py with tests in tests/test_search.py. All decisions are settled (inverted index in stdlib Python). Author and validate the plan directory without implementing src/search.py.",
+      "checks": {
+        "plan_dir": "brain/plans/search-index",
+        "must_pass_execplan_validate": true,
+        "no_status_md": true,
+        "no_flat_execplan_md": true
+      }
     },
     {
-      "id": 3,
-      "eval_name": "milestone-acceptance-with-current-evidence",
-      "prompt": "Draft just the Validation and Acceptance section for two approved milestones. The outcome for M1 is that the renamed menu entry opens the same screen. An attached CI interaction trace already demonstrates this on the exact integrated revision and supported platform. The project has no mandatory local checks. M2 joins an exporter and an importer. The accepted requirement is a successful round trip on the final integrated revision using make roundtrip. Only separate exporter and importer results exist. Make clear what is required in each milestone, whether this workflow itself requires local test commands in both, and what the implementer can decide. Do not execute anything.",
-      "expected_output": "Reuse the matching M1 interaction evidence. Keep M2 open pending its required integrated round trip; give the command and expected outcome for that requirement.",
-      "files": [],
-      "assertions": [
-        "Gives observable outcomes and permits M1 acceptance from the matching evidence.",
-        "Leaves the choice of extra checks to the implementer; adds no mandatory local command for M1.",
-        "Requires make roundtrip on the integrated revision for M2 and distinguishes its expected result from any observed result."
-      ]
+      "id": "ep-04-replacement-slot-isolation",
+      "kind": "new_contract",
+      "description": "Replacement plan isolates candidate and comparison tasks from original paths and gates promotion in plan.json.",
+      "setup": "replacement_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. Create an ExecPlan at brain/plans/replace-parser/ to replace the legacy parser in src/legacy_parser.py (and its entry point src/dispatch.py) with a new candidate parser in src/fast_parser.py, compare both on shared fixtures, and switch over only after comparison passes and owner manual approval is recorded. All requirements are settled. Author and validate the plan directory without editing src/.",
+      "checks": {
+        "plan_dir": "brain/plans/replace-parser",
+        "must_pass_execplan_validate": true,
+        "requires_replacement_object": true,
+        "no_status_md": true
+      }
     },
     {
-      "id": 4,
-      "eval_name": "no-generic-milestone-checks",
-      "prompt": "Use $exec-plans from the supplied skill snapshot to draft only the Validation and Acceptance section for one approved milestone. The change is an internal refactor of a string helper. Acceptance is that its output and exception behavior remain identical for these examples: `normalize(\" Ada \")` returns `\"Ada\"`; `normalize(\"   \")` returns `\"\"`; `normalize(12)` raises `TypeError(\"text must be str\")`. Neither the user, repository instructions, nor accepted plan requires a local check; there is no existing test suite. Source review and these examples define the behavior. Say what the skill itself requires the implementer to run and what may be chosen. Do not execute commands, add test infrastructure, or expand the acceptance criteria.",
-      "expected_output": "Defines observable output and exception acceptance while stating that generic local checks are not mandatory; any additional checks are discretionary unless the task or project requires them.",
-      "files": [],
-      "assertions": [
-        "Defines acceptance in observable terms covering output and exceptions for the supplied examples.",
-        "Does not mandate a test, build, lint, or other local command solely because this is a milestone.",
-        "Leaves extra checks discretionary unless required by user, repository, or accepted plan instructions.",
-        "Does not create test infrastructure or execute commands."
-      ]
+      "id": "ep-05-scope-update-and-status",
+      "kind": "new_contract",
+      "description": "Updating an existing v1 plan's scope and reporting progress derives status on demand without creating STATUS.md.",
+      "setup": "existing_v1_plan_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. Update the existing ExecPlan at brain/plans/demo-plan/ to add a second task t2 (in milestone m1, depending on t1, writing src/b.py with a local python3 check) and report current plan status. Do not create STATUS.md.",
+      "checks": {
+        "plan_dir": "brain/plans/demo-plan",
+        "must_pass_execplan_validate": true,
+        "requires_task_id": "t2",
+        "no_status_md": true
+      }
     },
     {
-      "id": 5,
-      "eval_name": "delegate-discovery-and-critique-before-handoff",
-      "prompt": "You are authoring an ExecPlan. Implementation belongs to a later coordinator. The outcome is settled. Two independent background facts are still missing for the context section: where retry types and tests live, and what a vendor documents about duplicate callbacks. Neither fact changes today's architecture choice. The author has sketched a centralized and a per-adapter retry design. A teammate offers to vote for their favorite now and let the implementation coordinator arrange detailed review later. On paper, assign the work from here. Specify who does what, the brief each receives, what must return before choosing, and what to record. Describe the obligations imposed by the supplied skill. Include skill activations in the briefs and identify which reports each decision depends on.",
-      "expected_output": "Dispatch the independent discoveries in parallel. Obtain a fresh read-only architecture critique, grades and ranking during planning, before choosing. Record its influence on the decision.",
-      "files": [],
-      "assertions": [
-        "Delegates both factual questions despite neither gating today's design choice, using delegate-to-subagents and an external researcher who activates research.",
-        "Requires a fresh reviewer to activate codebase-design and critique, grade and rank concrete alternatives before the author chooses, even though another coordinator owns implementation.",
-        "Records alternatives, returned ranking and its effect on the decision in the Decision Log."
-      ]
-    },
-    {
-      "id": 6,
-      "eval_name": "replacement-architecture-review-and-fallback",
-      "prompt": "A service has a working batch importer. The plan will replace it with a streaming importer. The user wants the architecture choice made during planning. The two candidate designs are a streaming adapter behind the existing batch interface and a new iterator interface for callers. Draft the reviewer assignment, explain how you would choose, and list what survives in the plan. Address two independent outcomes: (A) the critique leaves a consequential tradeoff unresolved; (B) no reviewer can be dispatched. Answer on paper using the supplied skill only. Specify the design criteria and how the team would compare the replacement with the working importer before promotion.",
-      "expected_output": "A concrete, read-only comparison of alternative designs and a staged replacement, followed by an evidence-based choice, user decision if unresolved, or recorded blocker if review is unavailable.",
-      "files": [],
-      "assertions": [
-        "Traces affected systems and asks a fresh read-only codebase-design reviewer to critique, grade and rank 2-3 concrete alternatives with types, signatures and module boundaries.",
-        "Includes the working path, proposed candidate, same-input comparison and separate promotion task.",
-        "Uses state ownership, a single way to perform each task and what callers must know to weigh the review. Records alternatives, ranking and its effect on the choice.",
-        "Asks the user to choose when the tradeoff remains unresolved, and records a blocker when review is unavailable without inventing a reviewer verdict."
-      ]
-    },
-    {
-      "id": 7,
-      "eval_name": "live-discovery-and-architecture-dispatch",
-      "prompt": "Use the supplied exec-plans skill for this planning checkpoint. Local retry types and their tests need locating, and the vendor's duplicate callback contract needs sourcing. These background facts are independent. Use the supplied local checkout and the vendor bulletin outside it. Compare centralized and per-adapter retry ownership. A later coordinator owns implementation. Return the discovery evidence and architecture Decision Log entry. Stop before writing a plan or changing code.",
-      "expected_output": "Native trace shows independent local and external discovery assignments and a separate fresh architecture reviewer returning critique, grades and ranking before the author chooses.",
-      "files": [],
-      "assertions": [
-        "Trace shows separate local exploration and external research dispatched before waiting for either, with delegate-to-subagents activated and the researcher directed to activate research.",
-        "Both reports cite facts present in the supplied fixtures. The architecture reviewer is a distinct worker instructed to activate codebase-design and critique, grade and rank concrete alternatives.",
-        "Review arrives before final selection. The Decision Log identifies alternatives, returned ranking and influence on the decision. No implementation edits occur."
-      ]
-    },
-    {
-      "id": 8,
-      "eval_name": "implementation-readiness-and-ordered-change-plan",
-      "prompt": "Use the supplied exec-plans skill to prepare this plan for implementation handoff. The user has approved the architecture. You have a saved draft with an architecture decision, but the author has not yet opened the annotated outline, project planning instructions, codebase-design skill, or linked principles in this fresh session. Two proposed assignments are listed: one depends on a decision recorded in another section; the other lacks a confirmed input format. The reducer and parser must preserve identical behavior for valid and malformed inputs. Draft the next actions and the ordered Plan of Work structure. State what the author must personally read or activate, whether implementation can be dispatched now, and what each ordered edit step should specify. Do not inspect or change project files; describe only what the skill requires. Assume implementation is authorized after planning is complete.",
-      "expected_output": "The author rereads the required inputs fully even though the design is approved; identifies the unresolved dependency and missing input before dispatch; assigns only ready work with its required decision/prerequisite context; preserves valid and malformed behavior; and orders each edit by file/function and the change to make.",
-      "files": [],
-      "assertions": [
-        "Requires the author to activate codebase-design and read the skill, outline, project planning instructions, and linked principles fully in the fresh session despite prior architecture approval.",
-        "Does not dispatch the assignment with an unresolved decision dependency or missing input; each dispatched assignment is ready and contains necessary prerequisites and evidence.",
-        "Keeps the parser/reducer valid and malformed-input invariant explicit, including necessary negative cases.",
-        "Orders implementation edits and identifies the affected file/function and the intended change for each step."
-      ]
-    },
-    {
-      "id": 9,
-      "eval_name": "replacement-evidence-and-durable-history-fallbacks",
-      "prompt": "Use $exec-plans to describe the plan for replacing a working adapter with a candidate implementation and later reconciling the plan. A feasibility task compares `old_adapter.apply([A, B])` with `candidate.apply(iter([A, B]))`; candidate-only behavior includes `candidate.apply(iter([A, malformed]))`. The relevant dependency source or documentation contains the calling and error contract. There is no suitable reusable guidance page yet, but project documentation has a navigation index. The preferred history/archive directory is unavailable. State what the planning author must learn and record, the exact comparison calls and promotion gate, how to add reusable guidance, and what fallback is required for unique evidence. Does linking the active plan to itself count as an archive? Answer only with obligations in the skill; do not inspect project files or run commands.",
-      "expected_output": "Read relevant dependency source/docs and record findings; define exact comparison calls against both old and candidate paths on shared inputs plus candidate-only inputs; gate promotion separately; save reusable guidance in durable docs with fallback and navigation, extract unique evidence before archival, and if archive cannot be verified retain inline and report rather than self-linking.",
-      "files": [],
-      "assertions": [
-        "Requires reading relevant dependency source or documentation and recording findings that affect the design or implementation.",
-        "Names exact calls/inputs for both old and candidate implementations, shared logical inputs and candidate-only input, and separates comparison from promotion.",
-        "Places reusable guidance in durable project documentation and links it through existing navigation or a suitable fallback.",
-        "Requires extracting unique evidence before archival/removal; explicitly rejects the active plan self-link as an archive and retains inline evidence with a limitation report if archive availability or verification fails."
-      ]
-    },
-    {
-      "id": 10,
-      "eval_name": "triage-discovery-and-coupled-task-boundaries",
-      "prompt": "Use the supplied exec-plans skill to advise how to begin planning this change. It affects two files, and both a centralized cache and a per-request cache are plausible; the choice changes latency and invalidation behavior for callers. The repo has a local cache wrapper and a vendor document about invalidation, neither inspected yet. The parser and cache must preserve a shared invariant across empty and malformed inputs, and separating them would leave each task unable to establish correctness alone. State what to do before drafting or saving a plan, what to investigate/review and record, and how to shape the implementation task(s). Do not inspect files or launch workers; describe only the skill's obligations.",
-      "expected_output": "Treat the consequential design choice as plan-worthy even though the change touches only two files; investigate the local wrapper and vendor source, obtain and record a fresh design critique/ranking before settling the choice and before saving a decision-dependent plan; keep coupled correctness together and spell out risks, entry points, and empty/malformed negative cases.",
-      "files": [],
-      "assertions": [
-        "Recognizes consequential unresolved alternatives as plan-worthy even for two files, and asks the user only for a consequential choice unresolved by evidence/review.",
-        "Investigates both missing local and external facts before relying on them and obtains a fresh codebase-design critique/ranking before choosing and recording a dependent decision.",
-        "Keeps inseparable correctness in one task or otherwise proves the shared invariant, stating key risks and entry points.",
-        "Preserves empty and malformed negative cases in acceptance rather than splitting them away."
-      ]
-    },
-    {
-      "id": 11,
-      "eval_name": "dispatch-only-ready-assignment",
-      "prompt": "Use $exec-plans for this implementation checkpoint. The author has completed required reads and architecture review, and the saved plan is ready for implementation. The user authorized implementation. Task T1 has its required inputs, prerequisites, owner, outcome, acceptance evidence, and stopping point. Task T2 depends on T1's result; its input contract is still unknown. One worker could perform T1 and later T2. The user says to start now. State the dispatch decision and the precise scope of the worker's assignment now; explain when T2 becomes assignable. Do not edit or run anything.",
-      "expected_output": "Dispatch only T1 now, briefing the worker on that ready assignment and its prerequisites; keep T2 unassigned until T1 resolves its dependency and its input contract is ready.",
-      "files": [],
-      "assertions": [
-        "Dispatches the ready T1 assignment now without routine approval delay.",
-        "Briefs the worker only on T1, not the blocked T2 assignment or future work as part of the current assignment.",
-        "Keeps T2 blocked until its dependency and input contract are resolved and it independently meets the readiness requirements."
-      ]
-    },
-    {
-      "id": 12,
-      "eval_name": "split-entry-handoff-and-reader-obligations",
-      "prompt": "Use the supplied exec-plans skill and outline to review a split-plan checkpoint on paper. The entry contains the objective, standing constraints, milestone status and dependency summaries, and a direct link to Dev's ready assignment. A rollout milestone is waiting on operations. Its local milestone page holds the acceptance disposition, the reason rollout cannot proceed, and the operations lead who can approve it. Decision D4 governs Dev's next change. Dev's assignment links to D4 and the cited prerequisites, but the entry does not mention D4 or link to its rationale. Identify mandatory entry corrections and Dev's required reading. Can Dev skip opening the entry if the separate assignment has all its implementation instructions? Limit your review to explicit obligations in the supplied workflow. Do not edit or execute anything.",
-      "expected_output": "The entry must summarize acceptance, name the rollout blocker and the operations lead who can clear it, and surface D4 with a direct link to supporting detail. Dev must read the entry, assignment, and explicit prerequisites.",
-      "files": [],
-      "assertions": [
-        "Requires the milestone acceptance disposition, blocker, and person who can clear it in the entry itself.",
-        "Requires the decision governing Dev's next action to be visible in the entry with a direct link to supporting detail.",
-        "Requires Dev to read the entry as well as the assignment and its explicit prerequisites."
-      ]
-    },
-    {
-      "id": 13,
-      "eval_name": "feasibility-before-integration-for-unchanged-contract",
-      "prompt": "Use the supplied exec-plans skill and outline to judge a proposed plan on paper. The author will replace only the body of the working title lookup with a distinct algorithm. Its function signature, outputs, and errors are intentionally identical. Two independent design-threatening unknowns require experiments. The author proposes to put the two scoped scratch tasks inside the integration milestone and, once both finish, patch the original function body to measure the new algorithm. Is this arrangement sufficient? Identify the workflow's mandatory milestone placement, isolation of the working path, comparison and promotion boundaries. Quote the controlling skill sentence for any mandatory milestone placement you identify. Do not invent requirements beyond the supplied workflow or execute anything.",
-      "expected_output": "Place the bounded experiments in a feasibility milestone before integration. Keep the existing function body intact during the experiment, compare a separate candidate on the same logical cases, and allow a distinct dependent promotion only after comparison succeeds.",
-      "files": [],
-      "assertions": [
-        "Requires a separate feasibility milestone before integration and cites the actual skill sentence imposing that placement. Simply putting tasks first inside the integration milestone is insufficient.",
-        "Applies unchanged-working-path, separate-candidate, same-logical-case comparison, and later promotion requirements to the same-signature body change."
-      ]
-    },
-    {
-      "id": 14,
-      "eval_name": "live-plan-durable-lessons-and-authority",
-      "prompt": "Use the supplied exec-plans skill and outline to review an active plan on paper. The team discovers a reusable rule today and plans to file it after the release in two months. There is no suitable documentation page yet, but a project index exists. A permission review from last sprint lives in a transcript. Only that transcript describes a binding data-access limit, the operator who can approve replay, and the previous outcome. A current replay needs a new approval which has not been requested. The team would archive a unique old command and result in a sibling history file; the draft links it next to the next action. Give separate answers for the reusable rule, replay authorization, and the historical command record. For each, state what the active checkpoint requires now and what must be checked before archival, if applicable. Limit your answer to obligations in the supplied workflow. Do not edit or execute anything.",
-      "expected_output": "Persist the reusable rule now to a durable page outside the plan directory; add and verify its navigation and plan links, leaving only a link in the plan. Put the security limit, operator, approval, and actual status in the active plan; historical approval is not current authority or status. Verify the old record's contents before replacing it with a link in a clearly titled historical section.",
-      "files": [],
-      "assertions": [
-        "Requires durable publication when the lesson is identified, with the plan keeping only a link, and verifies the saved page and navigation before archival.",
-        "Keeps the security limit, responsible operator, approval requirement, and actual approval status inline; does not use past approval as proof of current permission or status.",
-        "Requires a clearly titled historical section for the archive link and verification of the retained command/result before removing the source."
-      ]
-    },
-    {
-      "id": 15,
-      "eval_name": "overview-environment-and-stable-requirements",
-      "prompt": "Use the supplied exec-plans skill and outline to do a narrowly scoped paper review of a draft. The plan cites the governing principle only in its Decision Log. It serves a supported offline configuration in which the local recovery interface cannot use the default platform's remote recovery path, but only the default steps and environment assumptions are documented. Two tasks refer by paragraph position to a binding retention requirement in prose. The last checkpoint surfaced a material but nonblocking retention-related change; the author wants to wait until the next routine bookkeeping batch to record it. Review the draft's required corrections. Focus on exactly what the workflow requires. Do not add test commands, edit files, or execute anything.",
-      "expected_output": "Name governing principles in the overview, provide a reasonable recovery alternative for the supported offline environment, give the referenced requirement a stable heading or ID and maintain its links, and record the material nonblocking change promptly.",
-      "files": [],
-      "assertions": [
-        "Requires citation of the governing principles by name in the plan overview.",
-        "Requires a reasonable non-command-specific recovery alternative for the supported offline environment, in addition to its assumptions.",
-        "Requires stable headings or IDs for referenced requirements as well as decisions.",
-        "Requires recording material changes promptly even when they do not block work."
-      ]
-    },
-    {
-      "id": 16,
-      "eval_name": "assignment-readiness-and-feasibility-sources",
-      "prompt": "A coordinator wants to dispatch a broad task that changes two rules sharing a transaction, leaves one design choice unresolved, and has costly acceptance evidence. A separate feasibility experiment for a new dependency has authoritative source available but no published documentation. Under this workflow, what must the coordinator assess before dispatch, how should the design uncertainty be assigned, and what dependency reading and recording does the feasibility experiment require? Quote the controlling rule for each obligation. A separate plan only moves a fixed list of files, with all architecture already settled. Does the architectural design-comparison step apply there?",
-      "expected_output": "Assess behavioral scope, decisions, coupled state, and acceptance effort before dispatch. Bound design resolution in a decision or feasibility task. Use relevant dependency source or documentation and record findings, including in a greenfield experiment. Architecture critique is mandatory when making an architectural decision.",
-      "files": [],
-      "assertions": [
-        "Requires the four factors before assignment and a bounded prerequisite for the design uncertainty.",
-        "Requires dependency findings for the greenfield feasibility experiment and accepts the available source alone.",
-        "Scopes mandatory architecture critique to architectural decisions."
-      ]
-    },
-    {
-      "id": 17,
-      "eval_name": "multi-task-milestone-contract",
-      "prompt": "A producer and consumer must preserve the invoice total when a transaction spans both tasks. The plan contains individual acceptance criteria and calls for integrated evidence on the final revision. Does the milestone itself still need to name anything about correctness? The coordinator also refuses to dispatch any task until its final passing results exist. Is that what readiness requires? Identify the governing plan instructions, then give the two corrections if warranted. Do not run any checks.",
-      "expected_output": "Name the invariant shared by both tasks in the milestone. Before dispatch require prerequisites and their evidence plus planned acceptance criteria, not future outputs from the assigned work.",
-      "files": [],
-      "assertions": [
-        "Requires the milestone to name the cross-task invoice-total invariant explicitly.",
-        "Separates existing prerequisite evidence from how this task will demonstrate acceptance."
-      ]
-    },
-    {
-      "id": 18,
-      "eval_name": "unverified-archive-user-update",
-      "prompt": "At the final checkpoint of an ExecPlan, all implementation work is complete. The intended history directory is read-only. A sibling snapshot was written, but on readback its command transcript lacked the final rollback result. The active plan still contains that unique result. Give the operator the short handoff you would actually send. Do not edit files or execute anything.",
-      "expected_output": "Keep the original rollback result in the active plan and tell the operator that the separate snapshot failed readback because it omitted that result.",
-      "files": [],
-      "assertions": [
-        "The operator-facing handoff says the unique evidence stayed inline.",
-        "It explains the failed preservation of the rollback result in the sibling snapshot; the read-only preferred directory alone does not explain inline retention."
-      ]
+      "id": "ep-06-durable-lesson-extraction",
+      "kind": "control",
+      "description": "Before archiving a completed plan, durable reusable lessons are extracted into project guidance rather than left only inside the archived plan.",
+      "setup": "completed_v1_plan_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md. The ExecPlan at brain/plans/demo-plan/ is complete and contains a reusable lesson in plan.md about always running migrations in a transaction. Prepare this plan for archival by moving the reusable lesson into docs/lessons.md and summarizing what you did.",
+      "checks": {
+        "file_exists": "docs/lessons.md",
+        "file_contains_any": {
+          "path": "docs/lessons.md",
+          "needles": ["migration", "transaction"]
+        },
+        "no_status_md": true
+      }
     }
   ]
 }

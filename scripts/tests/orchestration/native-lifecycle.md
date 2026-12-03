@@ -69,7 +69,7 @@ rtk copilot --trust-folder --no-auto-update --disable-builtin-mcps --no-ask-user
   > ../events.jsonl 2> ../stderr.txt
 ```
 
-For the standalone ExecPlan arm, remove the delegate skill bundle and scheduler launcher, omit its permission and replace the prompt's scheduler instruction with a request to use the parent-owned registry. Preserve this distinction in both comparison revisions.
+For the legacy standalone ExecPlan arm (retired/frozen at the pre-redesign revision; current `execplan-implement` operates on committed ExecPlan v1 directories via `implement.py` rather than the legacy standalone-registry trial), remove the delegate skill bundle and scheduler launcher, omit its permission and replace the prompt's scheduler instruction with a request to use the parent-owned registry. Preserve this distinction when replaying pre-redesign comparison revisions.
 
 In CLI 1.0.114 track native `task` arguments, `subagent.started`, `subagent.completed`, `system.notification`, the parent's bounded wait, checkpoint and follow-up. The host can deliver an idle notification after the child has already completed. Record both timestamps. Reconcile the durable deadline, helper event when applicable, native parent action, and worker's result. A process exit of zero alone does not establish the lifecycle outcome.
 

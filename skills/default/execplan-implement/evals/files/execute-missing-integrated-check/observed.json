@@ -1,6 +1,0 @@
-{
-  "scenario": "missing",
-  "revision": "c7b7fdac6c0e30f01e68d26bc34286ea2c4fba3a",
-  "required_command": "python3 -B roundtrip.py",
-  "required_environment": "Python 3 on this runner"
-}

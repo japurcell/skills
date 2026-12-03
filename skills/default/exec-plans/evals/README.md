@@ -1,15 +1,26 @@
-# ExecPlan skill evaluation maintenance
+# `exec-plans` Evaluations
 
-For definition or grader changes, use [authoring scenarios and public CLI checks](authoring-scenarios.md). Keep deterministic cases, qualitative document review, and sampled performance evidence separate. These are maintainer instructions, not plan-execution steps.
+## Fast Deterministic CLI Suite
 
-Manifest cases 3-6 and 8-18 are qualitative scenarios. Case 7 requires native dispatch. `grade_benchmark.py` supports only artifact cases 0-2. Run qualitative scenarios with the recorded skill snapshot and model, then assess each manifest assertion from the answer and tool trace. Keep prompts, answers, traces, and manual assertion notes under a separate `qualitative/<skill-sha>/<case>/<model>/` directory, outside deterministic iteration trees. Do not create a deterministic `grading.json` for these cases.
+Run the unit test suite for `scripts/execplan.py` (registered in `scripts/test-all.py`):
 
-For cases 12-17, supply the exact `SKILL.md` and outline snapshots and have the model judge the draft against their explicit obligations. Use the same prompts for baseline and revised runs. Review the model's decisions about the entry, feasibility, current authority, retention, and drafting instead of scoring isolated keywords.
+```bash
+python3 skills/default/exec-plans/evals/test_execplan.py
+```
 
-Case 7 exercises native dispatch. In a disposable checkout, supply a retry type and one test, plus a vendor bulletin outside the checkout stating whether callbacks can repeat. Give the agent both paths, the exact planning snapshot, its outline, and the required delegation, research, and design skills. Enable native subagents and retain the parent trace and worker reports. Grade the dispatch order, roles, evidence, and decision against the manifest assertions. A written description of a dispatch does not establish that it occurred.
+Cross-skill Schema v1 parity against `implement.py` is tested by:
 
-Use [planning boundaries](planning-boundaries.md) to exercise triage, discovery and owner decisions, plan destinations, unavailable proof, and preservation of reusable lessons before archival.
+```bash
+python3 scripts/tests/tooling/test_execplan_schema_parity.py
+```
 
-Use the [size checkpoint fixtures](size-checkpoints.md) to test the byte boundary, resumed conversion, large task indexes, repeat checkpoints and completion-only exception against files on disk.
+## Behavioral Eval Suite (`evals.json`)
 
-Record the tested `SKILL.md` SHA-256 with each reported score. When wording changes after a selection, retain the old selection and identify the working snapshot separately. Keep original grades alongside any regrade or manual assessment of the same artifacts.
+`evals.json` contains 6 behavioral scenarios covering:
+
+1. `ep-01-small-change-triage` (control): small single-file typo recommends direct implementation and leaves files untouched.
+2. `ep-02-explore-and-design-critique`: multi-file refactor documents design alternatives and produces a valid v1 plan directory.
+3. `ep-03-author-valid-v1-plan`: authoring a multi-file ExecPlan produces `plan.md` + `plan.json` passing `execplan.py validate` without `STATUS.md` or flat legacy markdown.
+4. `ep-04-replacement-slot-isolation`: replacement plan isolates candidate/comparison from original paths and gates promotion in `plan.json`.
+5. `ep-05-scope-update-and-status`: updating an existing v1 plan's scope and checking status on demand without creating `STATUS.md`.
+6. `ep-06-durable-lesson-extraction` (control): moving reusable lessons into durable project docs before archival.

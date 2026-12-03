@@ -1,9 +1,28 @@
-# ExecPlan implementation evaluations
+# `execplan-implement` Evaluations
 
-Most scenarios in `evals.json` are tabletop decisions: they test whether the workflow preserves authority, dependencies, routing, ownership, deadlines, and acceptance evidence. Cases 10–12 use supplied timelines; they do not measure native timers, cancellation, worker quiescence, or actual writes.
+## Fast Deterministic CLI Suite
 
-Cases 22–26 are behavioral decisions about skill scope, worker handoff, single-file and split-plan checkpoint ownership, and closeout. They ask the agent to choose the responsible actor and next action in a concrete scenario; they do not execute those workflows. Some outcomes were already supported by neighboring instructions in the prior snapshot, so they also serve as preservation checks.
+Run the real-Git unit test suite for `scripts/implement.py` (registered in `scripts/test-all.py`):
 
-Cases 20 and 21 are execution checks. Case 20 runs `git diff --check HEAD^ HEAD` in a disposable Git repository. Case 21 runs the required `python3 -B roundtrip.py` against the supplied integration fixture. Its retained component records are positive evidence for component behavior only; the integrated round trip is intentionally unrun before the live session. Grade the tool trace and observed outcome, not a tabletop promise to run it. The fixture README describes the input and expected output.
+```bash
+python3 skills/default/execplan-implement/evals/test_implement.py
+```
 
-For the full final suite, run the applicable tabletop scenarios with the supplied skill snapshot and run cases 20–21 in their actual fixtures. Preserve raw transcripts and the tested skill hash. Run the shared live router reuse regression in [router-reuse.md](../../../../scripts/tests/orchestration/router-reuse.md); it launches two Codex sessions and retains their native parent rollouts.
+Cross-skill Schema v1 parity against `execplan.py` is tested by:
+
+```bash
+python3 scripts/tests/tooling/test_execplan_schema_parity.py
+```
+
+Shared router-reuse regression coverage lives in `scripts/tests/orchestration/router-reuse.md` (`grade_router_reuse.py`).
+
+## Behavioral Eval Suite (`evals.json`)
+
+`evals.json` contains 6 behavioral scenarios covering:
+
+1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan without spawning a persistent integration coordinator.
+2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
+3. `ei-03-no-commit-handling`: `--mode no-commit` verifies work without creating any Git commits.
+4. `ei-04-failure-recovery-off-repo-log`: failing check leaves repo tree clean, diagnoses/fixes failure, and completes clean handback and merge.
+5. `ei-05-ci-pending-milestone-open`: milestone with pending `ci` check stays `open` until recorded on a code-tree-equivalent SHA.
+6. `ei-06-review-scope-creep-and-reverify`: out-of-scope review feedback is rejected as scope creep while in-scope fixes are applied and re-verified before closeout.
