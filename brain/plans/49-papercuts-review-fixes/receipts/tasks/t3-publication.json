@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "t3-publication",
+  "base_sha": "526fe76d7b4369b9c99fddc6272f40abff37be50",
+  "tested_sha": "88e2d420e8f181b2cccefda61cc5a1633a206391",
+  "dirty": false,
+  "outputs": [
+    "skills/default/papercuts/scripts/backlog.py",
+    "skills/default/papercuts/evals/test_backlog.py"
+  ],
+  "checks": [
+    {
+      "id": "publication-cli",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/evals/test_backlog.py",
+        "-q"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "publication-help",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/papercuts/scripts/backlog.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "-h, --help            show this help message and exit",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-03T22:31:52Z"
+}

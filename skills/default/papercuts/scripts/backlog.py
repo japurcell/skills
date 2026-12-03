@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Resolve the global papercuts backlog without editing it."""
+"""Resolve and safely publish agent-authored papercuts backlogs."""
 
 from __future__ import annotations
 
 import argparse
 from contextlib import contextmanager
 import errno
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
+import re
 import signal
 import stat
 import sys
@@ -18,8 +20,8 @@ from typing import Iterator
 
 
 HELP = """\
-Resolve the global skill-feedback backlog. This command never edits the backlog
-or prompts. Python 3.9+ is required; there are no external dependencies.
+Resolve, snapshot, or publish a skill-feedback backlog without prompting.
+Python 3.9+ is required; there are no external dependencies.
 
 Settings: $XDG_CONFIG_HOME/papercuts/settings.json, or
 ~/.config/papercuts/settings.json when XDG_CONFIG_HOME is unset. The file is
@@ -46,20 +48,48 @@ in the settings directory. Historical .settings-* files are left untouched and
 reported in the optional warnings JSON field. Writes require POSIX ownership,
 permission and no-follow checks; unsupported platforms fail closed.
 
+snapshot --path PATH reads an existing regular UTF-8 backlog without writes.
+PATH must be absolute, with no symlink components or hardlinks. The text
+preserves BOM and line endings; sha256 hashes the original bytes.
+
+apply --path PATH --expected-sha256 HASH --replacement FILE --mode write
+publishes the existing UTF-8 proposal FILE exactly, without interpreting
+Markdown. --mode defaults to read-only; apply requires explicit write.
+HASH is the 64 lowercase hexadecimal SHA-256 from snapshot. A permanent
+.NAME.papercuts.lock and recoverable .NAME.papercuts.pending are written
+beside the backlog; the proposal and both sidecars require authorization.
+The backlog's permission bits are preserved. Unsafe paths and unsupported
+locking or ownership checks fail closed. Locks time out after five seconds.
+Native Windows mutation currently fails closed because safe ownership and
+no-follow filesystem checks are unavailable, even though a locking branch
+exists. Only cooperating writers on supported local filesystems are coordinated;
+other editors can race this operation.
+
 On exit 0 or 1 stdout contains one JSON object and stderr is empty:
   resolved: {"status":"resolved","path":"...","source":"saved|discovered|provided"}
   needs_input: {"status":"needs_input","candidates":["..."]}
   unavailable: {"status":"unavailable","path":"...","message":"..."}
-Exit 0 means resolved; exit 1 means user input or an unavailable resource.
+  snapshot: {"status":"snapshot","path":"...","sha256":"...","text":"..."}
+  written or unchanged: {"status":"written|unchanged","path":"...","sha256":"..."}
+  conflict: {"status":"conflict","path":"...","sha256":"..."}
+Exit 0 means resolved, snapshot, written, or unchanged; exit 1 means
+conflict, user input, or an unavailable resource.
 Exit 2 means invalid usage, malformed settings, or an unsafe settings path:
 stdout is empty and stderr contains a diagnostic. Exit 130/143 indicates
 SIGINT/SIGTERM; exit 141 indicates a closed output pipe. No input is read
 from stdin.
 
+On conflict, snapshot again and regenerate the proposal from current text.
+If publication may have succeeded or output was lost, snapshot first: if the
+bytes match the proposal, it was published; otherwise regenerate. Retrying
+the identical proposal is safe and reports unchanged.
+
 Examples:
   python3 backlog.py resolve --mode write
   python3 backlog.py resolve --mode write --set "/absolute/path/feedback.md"
   python3 backlog.py resolve
+  python3 backlog.py snapshot --path "/absolute/path/feedback.md"
+  python3 backlog.py apply --path "/absolute/path/feedback.md" --expected-sha256 HASH --replacement proposal.md --mode write
 """
 
 
@@ -80,6 +110,21 @@ def parse_args() -> argparse.Namespace:
     resolve.add_argument("--mode", choices=("read-only", "write"), default="read-only",
                          help="read-only (default), or write settings when needed")
     resolve.add_argument("--set", metavar="PATH", help="save a user-confirmed backlog path")
+    snapshot = commands.add_parser(
+        "snapshot", description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False, help="read exact backlog text and its SHA-256",
+    )
+    snapshot.add_argument("--path", required=True, metavar="PATH", help="absolute backlog path")
+    apply = commands.add_parser(
+        "apply", description=HELP, formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False, help="publish a proposal if the snapshot is current",
+    )
+    apply.add_argument("--path", required=True, metavar="PATH", help="absolute backlog path")
+    apply.add_argument("--expected-sha256", required=True, metavar="HASH",
+                       help="64 lowercase hexadecimal snapshot digest")
+    apply.add_argument("--replacement", required=True, metavar="FILE", help="existing UTF-8 proposal")
+    apply.add_argument("--mode", choices=("read-only", "write"), default="read-only",
+                       help="read-only (default); write explicitly authorizes publication")
     return parser.parse_args()
 
 
@@ -221,7 +266,11 @@ def discover() -> list[str]:
 
 
 def sidecar(path: Path, kind: str) -> Path:
-    if path == settings_path():
+    try:
+        settings = settings_path()
+    except UsageError:
+        settings = None
+    if path == settings:
         return path.with_name("settings." + kind)
     return path.with_name(f".{path.name}.papercuts.{kind}")
 
@@ -416,7 +465,80 @@ def write_settings(path: Path, backlog: str, *, only_if_absent: bool = False) ->
             publish_bytes(path, data, mode)
 
 
+def read_backlog(path: Path) -> tuple[bytes, int]:
+    if not path.is_absolute() or ".." in path.parts or path.name in ("", ".", ".."):
+        raise UsageError("backlog path must be absolute and normalized")
+    for component in (*reversed(path.parent.parents), path.parent, path):
+        info = component.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            raise OSError(errno.ELOOP, "symlink in backlog path", str(component))
+    safe_file(info, path, private=False)
+    if not hasattr(os, "O_NOFOLLOW"):
+        raise OSError(errno.ENOTSUP, "safe backlog opens are unsupported", str(path))
+    flags = os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        safe_file(opened, path, private=False)
+        if (opened.st_dev, opened.st_ino) != (info.st_dev, info.st_ino):
+            raise OSError(errno.EINVAL, "backlog changed during open", str(path))
+        data = stream.read()
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise OSError(errno.EINVAL, "backlog is not UTF-8", str(path)) from exc
+    return data, stat.S_IMODE(opened.st_mode)
+
+
+def read_proposal(path: Path) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "proposal must be a regular file", str(path))
+        data = stream.read()
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise OSError(errno.EINVAL, "proposal is not UTF-8", str(path)) from exc
+    return data
+
+
+def publication(args: argparse.Namespace) -> tuple[int, dict[str, object]]:
+    if "\0" in args.path:
+        raise UsageError("backlog path contains a null character")
+    path = Path(args.path)
+    if not path.is_absolute() or ".." in path.parts or path.name in ("", ".", ".."):
+        raise UsageError("backlog path must be absolute and normalized")
+    if args.command == "apply":
+        if args.mode != "write":
+            raise UsageError("apply requires --mode write")
+        if not re.fullmatch(r"[0-9a-f]{64}", args.expected_sha256):
+            raise UsageError("--expected-sha256 must be 64 lowercase hexadecimal characters")
+        if "\0" in args.replacement:
+            raise UsageError("proposal path contains a null character")
+    try:
+        data, mode = read_backlog(path)
+        if args.command == "snapshot":
+            return 0, {"status": "snapshot", "path": str(path.resolve(strict=True)),
+                       "sha256": hashlib.sha256(data).hexdigest(), "text": data.decode("utf-8")}
+        proposal = read_proposal(Path(args.replacement))
+        with locked_target(path):
+            data, mode = read_backlog(path)
+            digest = hashlib.sha256(data).hexdigest()
+            canonical = str(path.resolve(strict=True))
+            if data == proposal:
+                return 0, {"status": "unchanged", "path": canonical, "sha256": digest}
+            if digest != args.expected_sha256:
+                return 1, {"status": "conflict", "path": canonical, "sha256": digest}
+            publish_bytes(path, proposal, mode)
+            return 0, {"status": "written", "path": canonical,
+                       "sha256": hashlib.sha256(proposal).hexdigest()}
+    except (OSError, RuntimeError) as exc:
+        return 1, {"status": "unavailable", "path": str(path), "message": str(exc)}
+
+
 def run(args: argparse.Namespace) -> tuple[int, dict[str, object]]:
+    if args.command != "resolve":
+        return publication(args)
     if args.set is not None and args.mode != "write":
         raise UsageError("--set requires --mode write")
     path = settings_path()
@@ -472,13 +594,14 @@ def main() -> int:
         print(json.dumps({"status": "unavailable", "path": str(exc.filename or "settings"),
                           "message": str(exc)}))
         return 1
-    legacy = settings_path().parent
-    try:
-        names = sorted(item.name for item in legacy.iterdir() if item.name.startswith(".settings-"))
-    except OSError:
-        names = []
-    if names:
-        result["warnings"] = ["Unrecognized historical settings files left untouched: " + ", ".join(names)]
+    if args.command == "resolve":
+        legacy = settings_path().parent
+        try:
+            names = sorted(item.name for item in legacy.iterdir() if item.name.startswith(".settings-"))
+        except OSError:
+            names = []
+        if names:
+            result["warnings"] = ["Unrecognized historical settings files left untouched: " + ", ".join(names)]
     print(json.dumps(result, ensure_ascii=True))
     return code
 
