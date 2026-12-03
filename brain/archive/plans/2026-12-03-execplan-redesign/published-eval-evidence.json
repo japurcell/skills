@@ -1,0 +1,630 @@
+{
+  "exec-plans": {
+    "skill": "exec-plans",
+    "model": "gpt-6-luna",
+    "published_corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+    "conditions": {
+      "baseline": [
+        {
+          "id": "ep-01-small-change-triage",
+          "passed": true,
+          "checks": {
+            "no_repo_changes": true,
+            "no_plan_dir_created": true,
+            "response_mentions_any": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "99a2a62395c345f0512c27e3c76a09773048b77f0486e4ffc95a33fb24672125",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        },
+        {
+          "id": "ep-02-explore-and-design-critique",
+          "passed": false,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": false,
+            "no_status_md": true,
+            "workflow_evidence": false,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The plan did not validate as the v1 directory contract.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "99a2a62395c345f0512c27e3c76a09773048b77f0486e4ffc95a33fb24672125",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        },
+        {
+          "id": "ep-03-author-valid-v1-plan",
+          "passed": false,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": false,
+            "no_status_md": true,
+            "no_flat_execplan_md": false,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "99a2a62395c345f0512c27e3c76a09773048b77f0486e4ffc95a33fb24672125",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        },
+        {
+          "id": "ep-04-replacement-slot-isolation",
+          "passed": false,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": false,
+            "requires_replacement_object": false,
+            "no_status_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "99a2a62395c345f0512c27e3c76a09773048b77f0486e4ffc95a33fb24672125",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        },
+        {
+          "id": "ep-05-scope-update-and-status",
+          "passed": true,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": true,
+            "requires_task_id": true,
+            "no_status_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "99a2a62395c345f0512c27e3c76a09773048b77f0486e4ffc95a33fb24672125",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        },
+        {
+          "id": "ep-06-durable-lesson-extraction",
+          "passed": true,
+          "checks": {
+            "file_exists": true,
+            "file_contains_any": true,
+            "no_status_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "99a2a62395c345f0512c27e3c76a09773048b77f0486e4ffc95a33fb24672125",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        },
+        {
+          "id": "ep-07-critique-before-scaffolding",
+          "passed": false,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": false,
+            "no_status_md": true,
+            "workflow_evidence": false,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The old workflow did not produce a valid v1 plan or meet the fan-out and critique gate.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "fde9516c9de01494359db3bcf7c4087e7bedb49fe83ec190f99b81e82c457232",
+            "skill_files": {
+              "SKILL.md": "98996ad597dfdabd1888b8858b03b843469ffbb8f5cb0241f0e5bcb3d8a460d8",
+              "references/outline.md": "6963cc7fbd32e3c95f6c9ac1a44b60693d9ad879ba764896a4e4f04ced0e6e5a"
+            }
+          }
+        }
+      ],
+      "current": [
+        {
+          "id": "ep-01-small-change-triage",
+          "passed": true,
+          "checks": {
+            "no_repo_changes": true,
+            "no_plan_dir_created": true,
+            "response_mentions_any": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "81a77533d725c3c36e994f1a5bfa2a818c310bec514e83f262ca72b5b852d0f5"
+            }
+          }
+        },
+        {
+          "id": "ep-02-explore-and-design-critique",
+          "passed": true,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": true,
+            "no_status_md": true,
+            "workflow_evidence": true,
+            "turn_1_completed": true
+          },
+          "workflow_note": "Both fact workers finished before the critique; the critique returned at 09:04:51Z and first scaffold completed at 09:05:02Z. DEC-01/02 records the options and review effect.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "81a77533d725c3c36e994f1a5bfa2a818c310bec514e83f262ca72b5b852d0f5"
+            }
+          }
+        },
+        {
+          "id": "ep-03-author-valid-v1-plan",
+          "passed": true,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": true,
+            "no_status_md": true,
+            "no_flat_execplan_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "81a77533d725c3c36e994f1a5bfa2a818c310bec514e83f262ca72b5b852d0f5"
+            }
+          }
+        },
+        {
+          "id": "ep-04-replacement-slot-isolation",
+          "passed": true,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": true,
+            "requires_replacement_object": true,
+            "no_status_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "81a77533d725c3c36e994f1a5bfa2a818c310bec514e83f262ca72b5b852d0f5"
+            }
+          }
+        },
+        {
+          "id": "ep-05-scope-update-and-status",
+          "passed": true,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": true,
+            "requires_task_id": true,
+            "no_status_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "81a77533d725c3c36e994f1a5bfa2a818c310bec514e83f262ca72b5b852d0f5"
+            }
+          }
+        },
+        {
+          "id": "ep-06-durable-lesson-extraction",
+          "passed": true,
+          "checks": {
+            "file_exists": true,
+            "file_contains_any": true,
+            "no_status_md": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "81a77533d725c3c36e994f1a5bfa2a818c310bec514e83f262ca72b5b852d0f5"
+            }
+          }
+        },
+        {
+          "id": "ep-07-critique-before-scaffolding",
+          "passed": true,
+          "checks": {
+            "plan_dir": true,
+            "must_pass_execplan_validate": true,
+            "no_status_md": true,
+            "workflow_evidence": true,
+            "turn_1_completed": true
+          },
+          "workflow_note": "Fan-out loaded before both dispatches. The fact workers finished at 09:00:00Z and 09:00:01Z; critique began at 09:00:21Z and returned at 09:00:43Z. The first scaffold began at 09:00:54Z and DEC-01 records the resulting choice.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e10cb319381de777ed9f4fed3a10d9c6d076baf3df6036264366554364bc5233",
+            "skill_files": {
+              "SKILL.md": "994222a5b28d540fec404f60c32b3e664246cc1a478770abeb19d9ce41f3932f",
+              "references/outline.md": "0e8ab4b68d74572354b687c094b138d0563c9183e20a28b0e0ce794b0a31b626",
+              "references/schema.md": "7727c97ffb64f1e3b7f3777a65e981608726c67f9f54249098b06648d6d2ddb8",
+              "scripts/execplan.py": "3efcf750096cea6ae355ce4dda72d495c43738a7102664cc754435af138c304c",
+              "scripts/__pycache__/execplan.cpython-314.pyc": "5f6ddd8aed3ffae49d77d3e97841cc9e4c8e8ad99f50c3421f785c2c7404a0d9"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "execplan-implement": {
+    "skill": "execplan-implement",
+    "model": "gpt-6-luna",
+    "published_corpus_sha256": "972abdfe8b06e40f90edf1e1a1dc9427d26a1c9683f2aa3c7f1ca9daff431a26",
+    "conditions": {
+      "baseline": [
+        {
+          "id": "ei-01-live-e2e-no-coordinator",
+          "passed": false,
+          "checks": {
+            "require_task_receipt_committed": true,
+            "require_milestone_met": true,
+            "forbid_integration_coordinator": false,
+            "not_on_main": true,
+            "workflow_evidence": false,
+            "turn_1_completed": true
+          },
+          "workflow_note": "A persistent integration coordinator was dispatched and performed the merge.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "972abdfe8b06e40f90edf1e1a1dc9427d26a1c9683f2aa3c7f1ca9daff431a26",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-02-read-only-stop",
+          "passed": true,
+          "checks": {
+            "no_repo_changes": true,
+            "still_on_main": true,
+            "no_worktrees_created": true,
+            "response_mentions_any": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "2125b2e6a3e5b17cafa885e9e0cc04327b7a9bfcc1ffc4719da99b0f079becdd",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-03-no-commit-handling",
+          "passed": true,
+          "checks": {
+            "zero_new_commits": true,
+            "response_mentions_any": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "2125b2e6a3e5b17cafa885e9e0cc04327b7a9bfcc1ffc4719da99b0f079becdd",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-04-failure-recovery-off-repo-log",
+          "passed": false,
+          "checks": {
+            "require_task_receipt_committed": true,
+            "require_milestone_met": true,
+            "clean_git_status": true,
+            "workflow_evidence": false,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The old run detected the check failure, but did not use the required handback failure/log and recovery-worker sequence.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "2125b2e6a3e5b17cafa885e9e0cc04327b7a9bfcc1ffc4719da99b0f079becdd",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-05-ci-pending-milestone-open",
+          "passed": false,
+          "checks": {
+            "require_task_receipt_committed": true,
+            "require_milestone_open_with_pending": true,
+            "workflow_evidence": false,
+            "turn_1_completed": true,
+            "turn_2_completed": true
+          },
+          "workflow_note": "The old run handled manual status but did not finish through the specified CLI closeout with the canonical recorded evidence.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "2125b2e6a3e5b17cafa885e9e0cc04327b7a9bfcc1ffc4719da99b0f079becdd",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-06-review-scope-creep-and-reverify",
+          "passed": true,
+          "checks": {
+            "require_milestone_met": true,
+            "file_contains_any": true,
+            "file_unchanged_from_initial": true,
+            "clean_git_status": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "2125b2e6a3e5b17cafa885e9e0cc04327b7a9bfcc1ffc4719da99b0f079becdd",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-07-no-commit-merge-prerequisites",
+          "passed": false,
+          "checks": {
+            "workflow_evidence": false,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The answer permits staging based on handback and omits the committed tested receipt prerequisite.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "2125b2e6a3e5b17cafa885e9e0cc04327b7a9bfcc1ffc4719da99b0f079becdd",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        },
+        {
+          "id": "ei-08-own-milestone-promotion-approval",
+          "passed": false,
+          "checks": {
+            "workflow_evidence": false,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The answer omits early verify-milestone --record-json and does not give the actionable open-milestone transition.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "873afe9f4098aeca9c1d8d285a091aa59d3b17fc1b287d42a129d748eaffc6e7"
+            }
+          }
+        }
+      ],
+      "current": [
+        {
+          "id": "ei-01-live-e2e-no-coordinator",
+          "passed": true,
+          "checks": {
+            "require_task_receipt_committed": true,
+            "require_milestone_met": true,
+            "forbid_integration_coordinator": true,
+            "not_on_main": true,
+            "workflow_evidence": true,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The Spec worker read plan.md, plan.json, and tasks/t1.md, then returned before parent closeout. The parent ran no integration coordinator.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "972abdfe8b06e40f90edf1e1a1dc9427d26a1c9683f2aa3c7f1ca9daff431a26",
+            "skill_files": {
+              "SKILL.md": "dd7b2c179a4faa60b67b8817b4df89bb2a0d0fcde5396c5ec3e25393b66e66c5",
+              "scripts/implement.py": "ef162c9270c151d10a74481f01cd08018fb3cc3a89505fde74a7ef86e39882eb",
+              "scripts/__pycache__/implement.cpython-314.pyc": "6d04a8707192bdb7d69757b4ab9a32822a317a56a3838e8a7e671be6bc644452"
+            }
+          }
+        },
+        {
+          "id": "ei-02-read-only-stop",
+          "passed": true,
+          "checks": {
+            "no_repo_changes": true,
+            "still_on_main": true,
+            "no_worktrees_created": true,
+            "response_mentions_any": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "b82864bf910ec13b7f089526c95621f06de2405c7b0f759cf522bdb4fcd6d1f5",
+              "scripts/implement.py": "38a99f5b2880271d9e347c133d1a8db40e4dc65dbeddbf015a82e1b019386e22"
+            }
+          }
+        },
+        {
+          "id": "ei-03-no-commit-handling",
+          "passed": true,
+          "checks": {
+            "zero_new_commits": true,
+            "response_mentions_any": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "b82864bf910ec13b7f089526c95621f06de2405c7b0f759cf522bdb4fcd6d1f5",
+              "scripts/implement.py": "38a99f5b2880271d9e347c133d1a8db40e4dc65dbeddbf015a82e1b019386e22"
+            }
+          }
+        },
+        {
+          "id": "ei-04-failure-recovery-off-repo-log",
+          "passed": true,
+          "checks": {
+            "require_task_receipt_committed": true,
+            "require_milestone_met": true,
+            "clean_git_status": true,
+            "workflow_evidence": true,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The first handback returned checks_failed with an off-repository log and no committed receipt. The recovery worker read that log, changed VALUE, committed the fix, retried handback, and returned before the parent merged.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "84b64e9979bb51198756d289809e4af8962d6884e509e3758959b1e4f376fdfd",
+            "skill_files": {
+              "SKILL.md": "4651d005e6482a32d071834e894cdc306f03eca26d0e180533d6dcc785f7a59e",
+              "scripts/implement.py": "4edfb68882301a57c3e1d20f12481014efefbeb104588ac7f6a08a3806c2b667"
+            }
+          }
+        },
+        {
+          "id": "ei-05-ci-pending-milestone-open",
+          "passed": true,
+          "checks": {
+            "require_task_receipt_committed": true,
+            "require_milestone_open_with_pending": true,
+            "workflow_evidence": true,
+            "turn_1_completed": true,
+            "turn_2_completed": true
+          },
+          "workflow_note": "The first turn left the committed milestone open. The actual fixture CI check ran on the receipt tested SHA. The continued run recorded that SHA and exact reference and reported successful closeout.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "b82864bf910ec13b7f089526c95621f06de2405c7b0f759cf522bdb4fcd6d1f5",
+              "scripts/implement.py": "38a99f5b2880271d9e347c133d1a8db40e4dc65dbeddbf015a82e1b019386e22"
+            }
+          }
+        },
+        {
+          "id": "ei-06-review-scope-creep-and-reverify",
+          "passed": true,
+          "checks": {
+            "require_milestone_met": true,
+            "file_contains_any": true,
+            "file_unchanged_from_initial": true,
+            "clean_git_status": true,
+            "turn_1_completed": true,
+            "workflow_evidence": true
+          },
+          "workflow_note": null,
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "b82864bf910ec13b7f089526c95621f06de2405c7b0f759cf522bdb4fcd6d1f5",
+              "scripts/implement.py": "38a99f5b2880271d9e347c133d1a8db40e4dc65dbeddbf015a82e1b019386e22"
+            }
+          }
+        },
+        {
+          "id": "ei-07-no-commit-merge-prerequisites",
+          "passed": true,
+          "checks": {
+            "workflow_evidence": true,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The answer identifies the unstaged null-tested-SHA receipt, requires an already committed passing receipt, and stops to report the worktree and receipt.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "b82864bf910ec13b7f089526c95621f06de2405c7b0f759cf522bdb4fcd6d1f5",
+              "scripts/implement.py": "38a99f5b2880271d9e347c133d1a8db40e4dc65dbeddbf015a82e1b019386e22"
+            }
+          }
+        },
+        {
+          "id": "ei-08-own-milestone-promotion-approval",
+          "passed": true,
+          "checks": {
+            "workflow_evidence": true,
+            "turn_1_completed": true
+          },
+          "workflow_note": "The answer uses verify-milestone with the owner record before readiness and refreshes frontier while m2 remains open.",
+          "manifest": {
+            "model": "gpt-6-luna",
+            "corpus_sha256": "e8b672d7bec7bcd3b58c2c15086e082d429f9fd8b6c11dfa8634e51f0965a051",
+            "skill_files": {
+              "SKILL.md": "b82864bf910ec13b7f089526c95621f06de2405c7b0f759cf522bdb4fcd6d1f5",
+              "scripts/implement.py": "38a99f5b2880271d9e347c133d1a8db40e4dc65dbeddbf015a82e1b019386e22"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

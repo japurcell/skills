@@ -104,25 +104,22 @@ class TestExecPlanSchemaParity(unittest.TestCase):
             git(repo, "add", "-A")
             git(repo, "commit", "-m", "commit plan")
 
-            r_exec = subprocess.run(
-                [sys.executable, str(EXECPLAN_CLI), "validate", PLAN_REL, "--rev", "HEAD", "--json"],
-                cwd=str(repo),
-                capture_output=True,
-                text=True,
-                timeout=15,
+            commands = (
+                (EXECPLAN_CLI, "validate", PLAN_REL, "--rev", "HEAD", "--json"),
+                (IMPLEMENT_CLI, "--plan", PLAN_REL, "frontier"),
             )
-            r_impl = subprocess.run(
-                [sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "frontier"],
-                cwd=str(repo),
-                capture_output=True,
-                text=True,
-                timeout=15,
-            )
-            self.assertEqual(r_exec.returncode, expected_exit, f"execplan: {r_exec.stdout}\n{r_exec.stderr}")
-            self.assertEqual(r_impl.returncode, expected_exit, f"implement: {r_impl.stdout}\n{r_impl.stderr}")
-            if diagnostic is not None:
-                self.assertEqual(json.loads(r_exec.stdout)["errors"], [diagnostic])
-                self.assertEqual(json.loads(r_impl.stdout)["errors"], [diagnostic])
+            for cli, *args in commands:
+                with self.subTest(cli=cli.stem):
+                    result = subprocess.run(
+                        [sys.executable, str(cli), *args],
+                        cwd=repo,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                    )
+                    self.assertEqual(result.returncode, expected_exit, f"{result.stdout}\n{result.stderr}")
+                    if diagnostic is not None:
+                        self.assertEqual(json.loads(result.stdout)["errors"], [diagnostic])
 
     def test_invalid_id_diagnostic_in_both_clis(self):
         plan = base_plan()

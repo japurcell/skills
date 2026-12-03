@@ -179,18 +179,17 @@ def _pattern_touches_reserved_plan_paths(pattern: str, plan_rel: str) -> bool:
 
 
 def _check_cycles_and_reachability(
-    nodes: list[str],
     prereqs: dict[str, list[str]],
 ) -> tuple[list[str], dict[str, set[str]]]:
     errors: list[str] = []
-    indegree = {n: 0 for n in nodes}
-    dependents: dict[str, list[str]] = {n: [] for n in nodes}
-    for node in nodes:
-        for pre in prereqs.get(node, []):
+    indegree = {n: 0 for n in prereqs}
+    dependents: dict[str, list[str]] = {n: [] for n in prereqs}
+    for node in prereqs:
+        for pre in prereqs[node]:
             if pre in indegree:
                 indegree[node] += 1
                 dependents[pre].append(node)
-    queue = deque(n for n in nodes if indegree[n] == 0)
+    queue = deque(n for n in prereqs if indegree[n] == 0)
     topo: list[str] = []
     while queue:
         cur = queue.popleft()
@@ -199,14 +198,14 @@ def _check_cycles_and_reachability(
             indegree[nxt] -= 1
             if indegree[nxt] == 0:
                 queue.append(nxt)
-    if len(topo) != len(nodes):
-        cyclic = sorted(set(nodes) - set(topo))
+    if len(topo) != len(prereqs):
+        cyclic = sorted(set(prereqs) - set(topo))
         errors.append(f"dependency cycle detected involving: {', '.join(cyclic)}")
         return errors, {}
     trans: dict[str, set[str]] = {}
     for node in topo:
         anc: set[str] = set()
-        for pre in prereqs.get(node, []):
+        for pre in prereqs[node]:
             if pre in trans:
                 anc.add(pre)
                 anc.update(trans[pre])
@@ -359,9 +358,7 @@ def validate_plan_data(data: Any, *, plan_rel: str) -> list[str]:
                 errors.append(f"milestone {mid}: duplicate prerequisite {pre!r}")
             seen_p.add(pre)
 
-    m_cycle_errs, m_trans = _check_cycles_and_reachability(
-        list(milestones_by_id.keys()), milestone_prereqs
-    )
+    m_cycle_errs, m_trans = _check_cycles_and_reachability(milestone_prereqs)
     for err in m_cycle_errs:
         errors.append(f"milestones: {err}")
 
@@ -488,9 +485,7 @@ def validate_plan_data(data: Any, *, plan_rel: str) -> list[str]:
                 errors.append(f"task {tid}: duplicate prerequisite {pre!r}")
             seen_p.add(pre)
 
-    t_cycle_errs, t_trans = _check_cycles_and_reachability(
-        list(tasks_by_id.keys()), task_prereqs
-    )
+    t_cycle_errs, t_trans = _check_cycles_and_reachability(task_prereqs)
     for err in t_cycle_errs:
         errors.append(f"tasks: {err}")
 
@@ -542,69 +537,40 @@ def _validate_replacement(
             else:
                 valid_probes.append(pid)
 
-    original = rep.get("original")
-    valid_original: list[str] = []
-    if not isinstance(original, list) or len(original) == 0:
-        errors.append("replacement.original must be a non-empty list of paths")
-    else:
-        for path in original:
-            if not _is_normalized_posix_path(path, allow_dot=False):
-                errors.append(f"replacement.original: invalid path {path!r}")
+    def read_paths(paths: Any, field: str) -> list[str]:
+        if not isinstance(paths, list) or not paths:
+            errors.append(f"{field} must be a non-empty list of paths")
+            return []
+        valid_paths: list[str] = []
+        for path in paths:
+            if _is_normalized_posix_path(path, allow_dot=False):
+                valid_paths.append(path)
             else:
-                valid_original.append(path)
+                errors.append(f"{field}: invalid path {path!r}")
+        return valid_paths
 
-    candidate = rep.get("candidate")
-    cand_tid: str | None = None
-    cand_paths: list[str] = []
-    if not isinstance(candidate, dict):
-        errors.append("replacement.candidate must be an object")
-    else:
-        u = sorted(set(candidate.keys()) - CANDIDATE_KEYS)
-        if u:
-            errors.append(f"replacement.candidate: unknown keys: {', '.join(u)}")
-        tid = candidate.get("task_id")
-        if not isinstance(tid, str) or tid not in tasks_by_id:
-            errors.append(f"replacement.candidate.task_id: unknown task {tid!r}")
-        else:
-            cand_tid = tid
-        paths = candidate.get("paths")
-        if not isinstance(paths, list) or len(paths) == 0:
-            errors.append("replacement.candidate.paths must be a non-empty list of paths")
-        else:
-            for path in paths:
-                if not _is_normalized_posix_path(path, allow_dot=False):
-                    errors.append(f"replacement.candidate.paths: invalid path {path!r}")
-                else:
-                    cand_paths.append(path)
+    def read_task(role: str, allowed_keys: set[str]) -> tuple[dict[str, Any] | None, str | None]:
+        field = f"replacement.{role}"
+        entry = rep.get(role)
+        if not isinstance(entry, dict):
+            errors.append(f"{field} must be an object")
+            return None, None
+        unknown = sorted(entry.keys() - allowed_keys)
+        if unknown:
+            errors.append(f"{field}: unknown keys: {', '.join(unknown)}")
+        task_id = entry.get("task_id")
+        if not isinstance(task_id, str) or task_id not in tasks_by_id:
+            errors.append(f"{field}.task_id: unknown task {task_id!r}")
+            return entry, None
+        return entry, task_id
 
-    comparison = rep.get("comparison")
-    comp_tid: str | None = None
-    if not isinstance(comparison, dict):
-        errors.append("replacement.comparison must be an object")
-    else:
-        u = sorted(set(comparison.keys()) - COMPARISON_KEYS)
-        if u:
-            errors.append(f"replacement.comparison: unknown keys: {', '.join(u)}")
-        tid = comparison.get("task_id")
-        if not isinstance(tid, str) or tid not in tasks_by_id:
-            errors.append(f"replacement.comparison.task_id: unknown task {tid!r}")
-        else:
-            comp_tid = tid
-
-    promotion = rep.get("promotion")
-    prom_tid: str | None = None
+    valid_original = read_paths(rep.get("original"), "replacement.original")
+    candidate, cand_tid = read_task("candidate", CANDIDATE_KEYS)
+    cand_paths = read_paths(candidate.get("paths"), "replacement.candidate.paths") if candidate is not None else []
+    _, comp_tid = read_task("comparison", COMPARISON_KEYS)
+    promotion, prom_tid = read_task("promotion", PROMOTION_KEYS)
     approval_cid: str | None = None
-    if not isinstance(promotion, dict):
-        errors.append("replacement.promotion must be an object")
-    else:
-        u = sorted(set(promotion.keys()) - PROMOTION_KEYS)
-        if u:
-            errors.append(f"replacement.promotion: unknown keys: {', '.join(u)}")
-        tid = promotion.get("task_id")
-        if not isinstance(tid, str) or tid not in tasks_by_id:
-            errors.append(f"replacement.promotion.task_id: unknown task {tid!r}")
-        else:
-            prom_tid = tid
+    if promotion is not None:
         acid = promotion.get("approval_check_id")
         if acid is not None:
             if not isinstance(acid, str) or not ID_RE.match(acid):
@@ -1457,7 +1423,6 @@ def _check_task_readiness(
         if prom.get("task_id") == task_id and prom.get("approval_check_id"):
             acid = prom["approval_check_id"]
             _, m_trans = _check_cycles_and_reachability(
-                list(miles_by_id.keys()),
                 {m["id"]: m["prerequisites"] for m in plan["milestones"]},
             )
             allowed_miles = {task["milestone"]} | m_trans.get(task["milestone"], set())
@@ -1553,7 +1518,7 @@ def _unmet_milestone_prerequisite(
         return None
     by_id = {m["id"]: m for m in plan["milestones"]}
     _, ancestry = _check_cycles_and_reachability(
-        list(by_id), {mid: m["prerequisites"] for mid, m in by_id.items()}
+        {mid: m["prerequisites"] for mid, m in by_id.items()}
     )
     for mid in ancestry:
         if mid not in ancestry[milestone["id"]]:
@@ -1625,7 +1590,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     fork_point = _git_config_get(main_repo_root, f"branch.{branch}.execplanForkPoint") if branch else None
-    needs_integration_branch = branch in ("main", "master")
+    needs_integration_branch = branch in _PRIMARY_BRANCHES
 
     # Unblock counts (direct dependents)
     unblock_count = {t["id"]: 0 for t in plan["tasks"]}
@@ -1647,7 +1612,6 @@ def cmd_frontier(args: argparse.Namespace) -> int:
 
     # Merge-ready worker branches
     merge_ready: list[dict[str, Any]] = []
-    merge_ready_ids: set[str] = set()
     for t in plan["tasks"]:
         tid = t["id"]
         if tid in merged_tasks:
@@ -1667,7 +1631,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
         if (not _validate_task_receipt_against_plan(rec, t, require_committed_sha=True)
                 and not _check_task_readiness(main_repo_root, head_sha, plan_rel, plan, tid)):
             merge_ready.append({"task_id": tid, "branch": wbranch, "worker_tip": tip_sha})
-            merge_ready_ids.add(tid)
+    merge_ready_ids = {entry["task_id"] for entry in merge_ready}
 
     # Milestone states (pass 1: compute met_milestones independent of array order)
     terminal_milestones = _terminal_milestone_ids(plan["milestones"])
@@ -1676,7 +1640,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     met_milestones: set[str] = set()
     miles_by_id = {m["id"]: m for m in plan["milestones"]}
     _, ancestry = _check_cycles_and_reachability(
-        list(miles_by_id), {mid: m["prerequisites"] for mid, m in miles_by_id.items()}
+        {mid: m["prerequisites"] for mid, m in miles_by_id.items()}
     )
     for mid in ancestry:
         m = miles_by_id[mid]
@@ -1695,16 +1659,15 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             if still_ok:
                 met_milestones.add(mid)
 
-    # Pass 2: compute active_milestone, milestone_ready, and milestones_pending_external
+    # Pass 2: collect eligible milestones in plan order and classify readiness.
+    eligible: list[str] = []
     milestone_ready: list[str] = []
     milestones_pending_external: list[dict[str, Any]] = []
-    active_milestone: str | None = None
     for m in plan["milestones"]:
         mid = m["id"]
-        if mid in met_milestones:
+        if mid in met_milestones or not ancestry[mid] <= met_milestones:
             continue
-        if not ancestry[mid] <= met_milestones:
-            continue
+        eligible.append(mid)
         mrec = loaded_mrecs[mid]
         if mrec is not None and mrec.get("status") == "open":
             if _is_code_tree_equivalent(main_repo_root, plan_rel, plan, mrec["tested_sha"], head_sha):
@@ -1743,8 +1706,6 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     actionable.update(task_milestones[w["task_id"]] for w in active_worktrees
                       if w["task_id"] in task_milestones and w["task_id"] not in merged_tasks)
     actionable.update(task_milestones[w["task_id"]] for w in merge_ready)
-    eligible = [m["id"] for m in plan["milestones"]
-                if m["id"] not in met_milestones and ancestry[m["id"]] <= met_milestones]
     active_milestone = next((mid for mid in eligible if mid in actionable), None)
     if active_milestone is None and eligible:
         active_milestone = eligible[0]
@@ -1825,6 +1786,21 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         wbranch = _worker_branch_name(slug, task_id)
         wt_path = _worker_worktree_path(main_repo_root, slug, task_id)
 
+        def diverged(base_sha: str, ahead: int, dirty: bool) -> int:
+            return _emit(
+                {
+                    "status": "worktree_exists_diverged",
+                    "task_id": task_id,
+                    "path": str(wt_path),
+                    "branch": wbranch,
+                    "base_sha": base_sha,
+                    "integration_head": integration_head,
+                    "ahead_count": ahead,
+                    "dirty": dirty,
+                },
+                1,
+            )
+
         if wt_path.exists():
             if not _owns_worker_worktree(main_repo_root, wt_path, wbranch):
                 return _emit(
@@ -1841,78 +1817,36 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             base_sha = _git_head_sha(wt_path)
             if not dirty and ahead == 0:
                 _git(["merge", "--ff-only", "--no-overwrite-ignore", integration_head], cwd=wt_path, check=True)
-                _git_config_set(main_repo_root, f"branch.{wbranch}.execplanBaseBranch", target_int_branch)
-                return _emit(
-                    {
-                        "status": "reused_worktree",
-                        "task_id": task_id,
-                        "path": str(wt_path),
-                        "branch": wbranch,
-                        "integration_branch": target_int_branch,
-                        "base_sha": integration_head,
-                    },
-                    0,
-                )
-            if args.reset:
+                status = "reused_worktree"
+            elif args.reset:
                 _reset_worker_worktree(wt_path, integration_head)
-                _git_config_set(main_repo_root, f"branch.{wbranch}.execplanBaseBranch", target_int_branch)
-                return _emit(
-                    {
-                        "status": "reset_worktree",
-                        "task_id": task_id,
-                        "path": str(wt_path),
-                        "branch": wbranch,
-                        "integration_branch": target_int_branch,
-                        "base_sha": integration_head,
-                    },
-                    0,
-                )
-            return _emit(
-                {
-                    "status": "worktree_exists_diverged",
-                    "task_id": task_id,
-                    "path": str(wt_path),
-                    "branch": wbranch,
-                    "base_sha": base_sha,
-                    "integration_head": integration_head,
-                    "ahead_count": ahead,
-                    "dirty": dirty,
-                },
-                1,
-            )
-
-        wt_path.parent.mkdir(parents=True, exist_ok=True)
-        branch_exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{wbranch}"], cwd=main_repo_root).returncode == 0
-        if branch_exists:
-            worker_ref = f"refs/heads/{wbranch}"
-            ahead = _git_ahead_count(main_repo_root, integration_head, worker_ref)
-            branch_sha = _git(["rev-parse", worker_ref], cwd=main_repo_root, check=True).stdout.decode().strip()
-            if ahead > 0 and not args.reset:
-                return _emit(
-                    {
-                        "status": "worktree_exists_diverged",
-                        "task_id": task_id,
-                        "path": str(wt_path),
-                        "branch": wbranch,
-                        "base_sha": branch_sha,
-                        "integration_head": integration_head,
-                        "ahead_count": ahead,
-                        "dirty": False,
-                    },
-                    1,
-                )
-            _git(["worktree", "add", str(wt_path), wbranch], cwd=main_repo_root, check=True)
-            if ahead == 0:
-                _git(["merge", "--ff-only", "--no-overwrite-ignore", integration_head], cwd=wt_path, check=True)
+                status = "reset_worktree"
             else:
-                _reset_worker_worktree(wt_path, integration_head)
+                return diverged(base_sha, ahead, dirty)
         else:
-            _git(["worktree", "add", "-b", wbranch, str(wt_path), integration_head], cwd=main_repo_root, check=True)
+            wt_path.parent.mkdir(parents=True, exist_ok=True)
+            worker_ref = f"refs/heads/{wbranch}"
+            branch_exists = _git(
+                ["show-ref", "--verify", "--quiet", worker_ref], cwd=main_repo_root
+            ).returncode == 0
+            if branch_exists:
+                ahead = _git_ahead_count(main_repo_root, integration_head, worker_ref)
+                branch_sha = _git(["rev-parse", worker_ref], cwd=main_repo_root, check=True).stdout.decode().strip()
+                if ahead > 0 and not args.reset:
+                    return diverged(branch_sha, ahead, dirty=False)
+                _git(["worktree", "add", str(wt_path), wbranch], cwd=main_repo_root, check=True)
+                if ahead == 0:
+                    _git(["merge", "--ff-only", "--no-overwrite-ignore", integration_head], cwd=wt_path, check=True)
+                else:
+                    _reset_worker_worktree(wt_path, integration_head)
+            else:
+                _git(["worktree", "add", "-b", wbranch, str(wt_path), integration_head], cwd=main_repo_root, check=True)
+            status = "created"
 
         _git_config_set(main_repo_root, f"branch.{wbranch}.execplanBaseBranch", target_int_branch)
         return _emit(
             {
-                "status": "created",
+                "status": status,
                 "task_id": task_id,
                 "path": str(wt_path),
                 "branch": wbranch,
@@ -2741,7 +2675,6 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
                 and all(decl_checks_by_id[c]["runner"] == "manual" for c in recorded_external)
             ):
                 _, t_trans = _check_cycles_and_reachability(
-                    [t["id"] for t in plan["tasks"]],
                     {t["id"]: t["prerequisites"] for t in plan["tasks"]},
                 )
                 prom_and_after = {prom_tid} | {tid for tid, anc in t_trans.items() if prom_tid in anc}
@@ -2885,6 +2818,7 @@ def cmd_closeout(args: argparse.Namespace) -> int:
         return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
+    should_cleanup = args.mode == "full" and not args.keep_worktrees
 
     def _run_closeout() -> int:
         cur_branch = _git_current_branch(main_repo_root)
@@ -2902,7 +2836,8 @@ def cmd_closeout(args: argparse.Namespace) -> int:
         if blockers:
             return _emit({"status": "closeout_blocked", "slug": slug, "head_sha": cur_head, "blockers": blockers}, 1)
 
-        if args.mode == "full" and not args.keep_worktrees:
+        remaining_worktrees: list[dict[str, Any]] = []
+        if should_cleanup:
             ok, cleanup_payload = _cleanup_slug_worktrees(main_repo_root, slug, force=False)
             if not ok:
                 return _emit(
@@ -2914,32 +2849,25 @@ def cmd_closeout(args: argparse.Namespace) -> int:
                     },
                     1,
                 )
-            return _emit(
-                {
-                    "status": "closed",
-                    "slug": slug,
-                    "branch": _git_current_branch(main_repo_root),
-                    "head_sha": cur_head,
-                    "cleanup": cleanup_payload,
-                    "remaining_worktrees": [],
-                },
-                0,
-            )
-
-        remaining = _list_plan_worktrees(main_repo_root, slug, cur_head)
+        else:
+            remaining_worktrees = _list_plan_worktrees(main_repo_root, slug, cur_head)
+            cleanup_payload = {
+                "status": "skipped",
+                "reason": f"mode={args.mode}" if args.mode != "full" else "keep_worktrees",
+            }
         return _emit(
             {
                 "status": "closed",
                 "slug": slug,
                 "branch": _git_current_branch(main_repo_root),
                 "head_sha": cur_head,
-                "cleanup": {"status": "skipped", "reason": f"mode={args.mode}" if args.mode != "full" else "keep_worktrees"},
-                "remaining_worktrees": remaining,
+                "cleanup": cleanup_payload,
+                "remaining_worktrees": remaining_worktrees,
             },
             0,
         )
 
-    if args.mode == "full" and not args.keep_worktrees:
+    if should_cleanup:
         with _integration_lock(main_repo_root):
             return _run_closeout()
     return _run_closeout()

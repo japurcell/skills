@@ -1,6 +1,6 @@
 # First-Principles Redesign of `exec-plans` and `execplan-implement`
 
-This ExecPlan is a living document governed by `skills/default/exec-plans/SKILL.md` (with an explicit single-file transition exception recorded in the Decision Log because this pre-redesign plan exceeds the legacy 12,288-byte split threshold while retiring that rule). Its path is `brain/plans/execplan-redesign-exec-plan.md`. Keep Progress, milestone states, Surprises & Discoveries, Decision Log, and Outcomes & Retrospective synchronized.
+Closed and archived on 2026-12-03. This pre-redesign ExecPlan lived at `brain/plans/execplan-redesign-exec-plan.md` and used the single-file transition exception recorded in the Decision Log. The implementation record and acceptance evidence are preserved below.
 
 ## Purpose / Big Picture
 
@@ -71,7 +71,7 @@ Observed outcomes:
 - Full repository suite `python3 scripts/test-all.py` passed 40/40 suites; disposable `scripts/install.sh` install and `package_skill.py` `.skill` archive runtime CLI checks both passed with zero `evals/` or `test_*.py` leaks.
 - `code-review-biaxis` (Standards + Spec) surfaced multi-milestone `frontier` progression, diverged orphan branch handling, scoped `approval_check_id` lookup, `commit.gpgsign=false` in test fixtures, `--help` format/exit-status epilogs, and `exec-plans/evals/README.md` boundary hygiene; all were fixed and locked with regression tests.
 
-The published-corpus results describe selected runs. The local evidence also retains other attempts, including runs that started scaffolding before the review returned. Merging or pushing the integration branch remains at the user's discretion.
+The published-corpus results describe selected runs. The archive retains [case grades and snapshot digests](published-eval-evidence.json). The local evidence also retains other attempts, including runs that started scaffolding before the review returned. Merging or pushing the integration branch remains at the user's discretion.
 
 ## Context and Orientation
 
@@ -432,9 +432,9 @@ Stop condition: all behavioral evals, `router-reuse.md`, `scripts/test-all.py`, 
 
 ## Concrete Steps
 
-Implementation and verification are complete on `execplan/integration/execplan-redesign`. T1's baseline and scoped cleanup were completed before cutting the branch from `d79a6c2`.
+All implementation and acceptance tasks are closed. T1's baseline and scoped cleanup were completed before cutting the branch from `d79a6c2`.
 
-Verification commands for the current integration branch:
+Verification commands used on the integration branch:
 
     python3 skills/default/exec-plans/evals/test_execplan.py
     python3 skills/default/execplan-implement/evals/test_implement.py
@@ -454,12 +454,15 @@ Observed results on `execplan/integration/execplan-redesign`, based on `main` at
 - **Milestone 2 (met)**: `execplan.py --help` exits 0; `python3 skills/default/exec-plans/evals/test_execplan.py` passed 9/9 (exit 0); `scripts/tests/runner/test_test_all.py` passed 14/14 (exit 0).
 - **Milestone 3 (met)**: `implement.py --help` exits 0; `python3 skills/default/execplan-implement/evals/test_implement.py` passed 9/9 (exit 0, including multi-terminal DAG and diverged orphan branch tests); `python3 scripts/tests/tooling/test_execplan_schema_parity.py` passed 2/2 (8 schema parity cases + receipt round-trip, exit 0).
 - **Milestone 4 (met)**: Frozen T6 corpus produced failing red traces on `baseline-old-skill/` (`exec-plans` 2/6, `execplan-implement` 2/6) before editing either `SKILL.md`; `quick_validate.py` exited 0 for both skills (32 lines and 35 lines); zero references to `execplan-implement` inside `skills/default/exec-plans/`; `python3 scripts/test-all.py` passed 40/40 (exit 0); disposable `scripts/install.sh` and extracted `.skill` archives contained zero `evals/` or `test_*.py` leaks and executed both CLIs cleanly against external Git fixtures.
-- **Milestone 5 (met)**: The original frozen T6 corpus passed 6/6 per skill on Codex (`gpt-6-luna`). The router-reuse check exited 0 (`passed: true`) for `execplan-implement`. The published corpus replay on Codex Luna passed 7/7 authoring cases and 8/8 implementation cases on selected current snapshots. The frozen old-skill results were 3/7 and 3/8. All cases used paired prompts and fixture definitions. The CI continuation ran the fixture check on the receipt's tested SHA, recorded its evidence reference, and reported closeout. Local summaries retain the published corpus digests, per-case skill digests, selected grades, and trace evidence. [Authoring replay](../../skills/default/exec-plans-workspace/published-replay-2026-12-03/selected/summary.json) · [Implementation replay](../../skills/default/execplan-implement-workspace/published-replay-2026-12-03/selected/summary.json)
+- **Milestone 5 (met)**: The original frozen T6 corpus passed 6/6 per skill on Codex (`gpt-6-luna`). The router-reuse check exited 0 (`passed: true`) for `execplan-implement`. The published corpus replay on Codex Luna passed 7/7 authoring cases and 8/8 implementation cases on selected current snapshots. The frozen old-skill results were 3/7 and 3/8. All cases used paired prompts and fixture definitions. The CI continuation ran the fixture check on the receipt's tested SHA, recorded its evidence reference, and reported closeout. Local summaries retain the published corpus digests, per-case skill digests, selected grades, and trace evidence. [Authoring replay](../../../../skills/default/exec-plans-workspace/published-replay-2026-12-03/selected/summary.json) · [Implementation replay](../../../../skills/default/execplan-implement-workspace/published-replay-2026-12-03/selected/summary.json)
 - The post-refactor review of `main...79875eb3` found no change-linked issues. A clean macOS clone at `79875eb3` passed all 40 registered suites, including 22 authoring CLI tests, 26 implementation CLI tests, and 3 schema parity tests. Both extracted `.skill` archives passed CLI smoke checks. Windows check supervision and scaffold fallback have host-level tests. Native Windows execution is unverified.
+
+- The closeout refactor on top of `59e57038` passed 22 authoring tests, 26 implementation tests, and 3 cross-skill parity tests. Before-and-after comparisons matched ordered diagnostics on 485 replacement cases and reachability and topological order on 343 graphs per CLI. An independent review found no behavior change. Both CLIs displayed help when copied and run in isolation.
+- The clean macOS clone passed all 40 repository suites with the refactor snapshot. The final directory predicate cleanup landed after that snapshot. The authoring and parity suites passed again on the final worktree. Native Windows execution remains unverified.
 
 ## Idempotence and Recovery
 
 - **Git cleanup in T1**: Commit `scripts/tests/orchestration/*` and `scripts/test-all.py` before running `git restore --source=HEAD --staged --worktree` and `git clean -fd`, previewing `git clean -nd` first and scoping strictly to `skills/default/exec-plans` and `skills/default/execplan-implement`.
 - **CLI idempotency and crash recovery**: `execplan.py init` refuses existing directories without `--force` (`--force` preserves `tasks/` and `receipts/`). `implement.py frontier`, `execplan.py validate`, and `execplan.py status` are strictly read-only. All receipt writes use temp-file + `fsync` + `os.replace`, and failing checks write nothing inside the repo tree. `handback` converges idempotently if an identical passing receipt is already committed (`already_handed_back`) or left unstaged by a crash before commit. `merge` returns `already_merged` when `<tip>` is already integrated with the matching receipt, and aborts its own pending merge on conflicts or staged scope violations. Integration mutations serialize across plan slugs via `<git-common-dir>/execplan-integration.lock` and recheck `HEAD` before committing. `worktree create` never destroys dirty or ahead worker branches unless `--reset` is explicitly passed.
 - **Rollback and transition safety**: Milestone 1 isolates the orchestration fixes in their own commit, and Milestones 2-5 execute on an integration branch while `baseline-old-skill/` preserves clean `HEAD` bundles for rollback or continuing existing pre-redesign plans (`subagent-model-router-phase-1`, `phase-2`, and this plan).
-- **Eval evidence preservation**: Keep frozen baselines and corpus manifests under `baseline-old-skill/` and `eval-corpus/` (outside the `iteration-*` pruning pattern of `scripts/cleanup-skill-workspaces.sh`), and write post-change Codex runs to fresh `iteration-1/` directories.
+- **Eval evidence preservation**: The redesign kept frozen snapshots under `baseline-old-skill/` and corpus manifests under `eval-corpus/`, with post-change runs in `iteration-1/`. See [workspace retention guidance](../../../codebase/testing.md) for future runs.

@@ -86,6 +86,10 @@ def _is_safe_scaffold_destination(info: os.stat_result) -> bool:
     return stat.S_ISREG(info.st_mode) and not _is_link_or_reparse(info) and info.st_nlink == 1
 
 
+def _is_plain_directory(info: os.stat_result) -> bool:
+    return stat.S_ISDIR(info.st_mode) and not _is_link_or_reparse(info)
+
+
 def _is_nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -241,10 +245,8 @@ def _normalize_plan_rel(plan_dir_arg: str, repo_root: Path | None) -> tuple[Path
 
 
 def _git_show_text(repo_root: Path, rev: str, rel_path: str) -> str | None:
-    proc = _git_run(["show", f"{rev}:{rel_path}"], cwd=repo_root)
-    if proc.returncode != 0:
-        return None
-    return proc.stdout.decode("utf-8", errors="replace")
+    content = _git_show_bytes(repo_root, rev, rel_path)
+    return None if content is None else content.decode("utf-8", errors="replace")
 
 
 def _git_show_bytes(repo_root: Path, rev: str, rel_path: str) -> bytes | None:
@@ -278,20 +280,19 @@ def _git_list_tree_files(repo_root: Path, rev: str, rel_dir: str) -> list[str]:
 
 
 def _check_cycles_and_reachability(
-    nodes: list[str],
     prereqs: dict[str, list[str]],
 ) -> tuple[list[str], dict[str, set[str]]]:
     """Return (cycle_errors, transitive_prerequisites_map)."""
     errors: list[str] = []
-    indegree = {n: 0 for n in nodes}
-    dependents: dict[str, list[str]] = {n: [] for n in nodes}
-    for node in nodes:
-        for pre in prereqs.get(node, []):
+    indegree = {n: 0 for n in prereqs}
+    dependents: dict[str, list[str]] = {n: [] for n in prereqs}
+    for node in prereqs:
+        for pre in prereqs[node]:
             if pre in indegree:
                 indegree[node] += 1
                 dependents[pre].append(node)
 
-    queue = deque(n for n in nodes if indegree[n] == 0)
+    queue = deque(n for n in prereqs if indegree[n] == 0)
     topo: list[str] = []
     while queue:
         cur = queue.popleft()
@@ -301,20 +302,24 @@ def _check_cycles_and_reachability(
             if indegree[nxt] == 0:
                 queue.append(nxt)
 
-    if len(topo) != len(nodes):
-        cyclic = sorted(set(nodes) - set(topo))
+    if len(topo) != len(prereqs):
+        cyclic = sorted(set(prereqs) - set(topo))
         errors.append(f"dependency cycle detected involving: {', '.join(cyclic)}")
         return errors, {}
 
     trans: dict[str, set[str]] = {}
     for node in topo:
         ancestors: set[str] = set()
-        for pre in prereqs.get(node, []):
+        for pre in prereqs[node]:
             if pre in trans:
                 ancestors.add(pre)
                 ancestors.update(trans[pre])
         trans[node] = ancestors
     return errors, trans
+
+
+def _is_task_brief_path(path: Any) -> bool:
+    return _is_normalized_posix_path(path, allow_dot=False) and path.startswith("tasks/") and path.endswith(".md")
 
 
 def validate_plan_data(
@@ -400,9 +405,7 @@ def validate_plan_data(
                 errors.append(f"milestone {mid}: duplicate prerequisite {pre!r}")
             seen_p.add(pre)
 
-    m_cycle_errs, m_trans = _check_cycles_and_reachability(
-        list(milestones_by_id.keys()), milestone_prereqs
-    )
+    m_cycle_errs, m_trans = _check_cycles_and_reachability(milestone_prereqs)
     for err in m_cycle_errs:
         errors.append(f"milestones: {err}")
 
@@ -497,15 +500,10 @@ def validate_plan_data(
                 errors.append(f"task {tid}: decision_refs must be a list of DEC-NN identifiers")
 
             brief_file = t.get("brief_file")
-            if brief_file is not None:
-                if (
-                    not _is_normalized_posix_path(brief_file, allow_dot=False)
-                    or not brief_file.startswith("tasks/")
-                    or not brief_file.endswith(".md")
-                ):
-                    errors.append(
-                        f"task {tid}: brief_file {brief_file!r} must be plan-dir-relative tasks/<subpath>.md"
-                    )
+            if brief_file is not None and not _is_task_brief_path(brief_file):
+                errors.append(
+                    f"task {tid}: brief_file {brief_file!r} must be plan-dir-relative tasks/<subpath>.md"
+                )
 
     for tid, prereqs in task_prereqs.items():
         seen_p: set[str] = set()
@@ -532,9 +530,7 @@ def validate_plan_data(
                 errors.append(f"task {tid}: duplicate prerequisite {pre!r}")
             seen_p.add(pre)
 
-    t_cycle_errs, t_trans = _check_cycles_and_reachability(
-        list(tasks_by_id.keys()), task_prereqs
-    )
+    t_cycle_errs, t_trans = _check_cycles_and_reachability(task_prereqs)
     for err in t_cycle_errs:
         errors.append(f"tasks: {err}")
 
@@ -659,69 +655,40 @@ def _validate_replacement(
             else:
                 valid_probes.append(pid)
 
-    original = rep.get("original")
-    valid_original: list[str] = []
-    if not isinstance(original, list) or len(original) == 0:
-        errors.append("replacement.original must be a non-empty list of paths")
-    else:
-        for path in original:
-            if not _is_normalized_posix_path(path, allow_dot=False):
-                errors.append(f"replacement.original: invalid path {path!r}")
+    def read_paths(paths: Any, field: str) -> list[str]:
+        if not isinstance(paths, list) or not paths:
+            errors.append(f"{field} must be a non-empty list of paths")
+            return []
+        valid_paths: list[str] = []
+        for path in paths:
+            if _is_normalized_posix_path(path, allow_dot=False):
+                valid_paths.append(path)
             else:
-                valid_original.append(path)
+                errors.append(f"{field}: invalid path {path!r}")
+        return valid_paths
 
-    candidate = rep.get("candidate")
-    cand_tid: str | None = None
-    cand_paths: list[str] = []
-    if not isinstance(candidate, dict):
-        errors.append("replacement.candidate must be an object")
-    else:
-        u = sorted(set(candidate.keys()) - CANDIDATE_KEYS)
-        if u:
-            errors.append(f"replacement.candidate: unknown keys: {', '.join(u)}")
-        tid = candidate.get("task_id")
-        if not isinstance(tid, str) or tid not in tasks_by_id:
-            errors.append(f"replacement.candidate.task_id: unknown task {tid!r}")
-        else:
-            cand_tid = tid
-        paths = candidate.get("paths")
-        if not isinstance(paths, list) or len(paths) == 0:
-            errors.append("replacement.candidate.paths must be a non-empty list of paths")
-        else:
-            for path in paths:
-                if not _is_normalized_posix_path(path, allow_dot=False):
-                    errors.append(f"replacement.candidate.paths: invalid path {path!r}")
-                else:
-                    cand_paths.append(path)
+    def read_task(role: str, allowed_keys: set[str]) -> tuple[dict[str, Any] | None, str | None]:
+        field = f"replacement.{role}"
+        entry = rep.get(role)
+        if not isinstance(entry, dict):
+            errors.append(f"{field} must be an object")
+            return None, None
+        unknown = sorted(entry.keys() - allowed_keys)
+        if unknown:
+            errors.append(f"{field}: unknown keys: {', '.join(unknown)}")
+        task_id = entry.get("task_id")
+        if not isinstance(task_id, str) or task_id not in tasks_by_id:
+            errors.append(f"{field}.task_id: unknown task {task_id!r}")
+            return entry, None
+        return entry, task_id
 
-    comparison = rep.get("comparison")
-    comp_tid: str | None = None
-    if not isinstance(comparison, dict):
-        errors.append("replacement.comparison must be an object")
-    else:
-        u = sorted(set(comparison.keys()) - COMPARISON_KEYS)
-        if u:
-            errors.append(f"replacement.comparison: unknown keys: {', '.join(u)}")
-        tid = comparison.get("task_id")
-        if not isinstance(tid, str) or tid not in tasks_by_id:
-            errors.append(f"replacement.comparison.task_id: unknown task {tid!r}")
-        else:
-            comp_tid = tid
-
-    promotion = rep.get("promotion")
-    prom_tid: str | None = None
+    valid_original = read_paths(rep.get("original"), "replacement.original")
+    candidate, cand_tid = read_task("candidate", CANDIDATE_KEYS)
+    cand_paths = read_paths(candidate.get("paths"), "replacement.candidate.paths") if candidate is not None else []
+    _, comp_tid = read_task("comparison", COMPARISON_KEYS)
+    promotion, prom_tid = read_task("promotion", PROMOTION_KEYS)
     approval_cid: str | None = None
-    if not isinstance(promotion, dict):
-        errors.append("replacement.promotion must be an object")
-    else:
-        u = sorted(set(promotion.keys()) - PROMOTION_KEYS)
-        if u:
-            errors.append(f"replacement.promotion: unknown keys: {', '.join(u)}")
-        tid = promotion.get("task_id")
-        if not isinstance(tid, str) or tid not in tasks_by_id:
-            errors.append(f"replacement.promotion.task_id: unknown task {tid!r}")
-        else:
-            prom_tid = tid
+    if promotion is not None:
         acid = promotion.get("approval_check_id")
         if acid is not None:
             if not isinstance(acid, str) or not ID_RE.match(acid):
@@ -860,13 +827,7 @@ def _task_authoring_references(
             refs = []
         unanchored = [ref for ref in refs if isinstance(ref, str) and DEC_RE.match(ref) and ref not in anchors]
         brief = task.get("brief_file")
-        valid_brief = (
-            brief
-            if _is_normalized_posix_path(brief, allow_dot=False)
-            and brief.startswith("tasks/")
-            and brief.endswith(".md")
-            else None
-        )
+        valid_brief = brief if _is_task_brief_path(brief) else None
         yield task.get("id", "<unknown>"), unanchored, valid_brief
 
 
@@ -882,16 +843,13 @@ def _validate_authoring_disk(
     else:
         anchors = _find_dec_anchors(plan_md_path.read_text(encoding="utf-8", errors="replace"))
 
-    if not isinstance(data.get("tasks"), list):
-        return
     references = list(_task_authoring_references(data, anchors))
-    briefs = [(tid, brief) for tid, _, brief in references if brief is not None]
     tasks_dir_resolved: Path | None = None
-    if briefs:
+    if any(brief is not None for _, _, brief in references):
         tasks_dir = plan_dir / "tasks"
         try:
             tasks_dir_info = tasks_dir.lstat()
-            if not stat.S_ISDIR(tasks_dir_info.st_mode) or _is_link_or_reparse(tasks_dir_info):
+            if not _is_plain_directory(tasks_dir_info):
                 errors.append(f"tasks path is not a directory: {tasks_dir}")
             else:
                 tasks_dir_resolved = tasks_dir.resolve(strict=True)
@@ -1294,7 +1252,7 @@ def cmd_init(args: argparse.Namespace) -> int:
         except OSError as exc:
             print(f"error: cannot inspect scaffold directory {directory}: {exc}", file=sys.stderr)
             return 1
-        if not stat.S_ISDIR(info.st_mode) or _is_link_or_reparse(info):
+        if not _is_plain_directory(info):
             print(f"error: scaffold path component must be a directory: {directory}", file=sys.stderr)
             return 1
 
@@ -1324,7 +1282,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             print(f"error: scaffold directory escapes plan directory: {directory}", file=sys.stderr)
             return 1
         directory_info = directory.lstat()
-        if not stat.S_ISDIR(directory_info.st_mode) or _is_link_or_reparse(directory_info):
+        if not _is_plain_directory(directory_info):
             print(f"error: scaffold path component must be a directory: {directory}", file=sys.stderr)
             return 1
 
@@ -1606,11 +1564,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         except OSError:
             receipts_root_info = None
             malformed_receipts.append("receipts")
-        receipts_root_ok = (
-            receipts_root_info is not None
-            and stat.S_ISDIR(receipts_root_info.st_mode)
-            and not _is_link_or_reparse(receipts_root_info)
-        )
+        receipts_root_ok = receipts_root_info is not None and _is_plain_directory(receipts_root_info)
         if receipts_root_info is not None and not receipts_root_ok:
             malformed_receipts.append("receipts")
         for directory, declared_ids, receipts in receipt_groups:
@@ -1624,7 +1578,7 @@ def cmd_status(args: argparse.Namespace) -> int:
             except OSError:
                 malformed_receipts.append(directory.rstrip("/"))
                 continue
-            if not stat.S_ISDIR(directory_info.st_mode) or _is_link_or_reparse(directory_info):
+            if not _is_plain_directory(directory_info):
                 malformed_receipts.append(directory.rstrip("/"))
                 continue
             try:
@@ -1653,7 +1607,6 @@ def cmd_status(args: argparse.Namespace) -> int:
                         malformed_receipts.append(rel_receipt)
 
     task_statuses: list[dict[str, Any]] = []
-    tasks_by_id = {task["id"]: task for task in data["tasks"]}
     for t in data["tasks"]:
         tid = t["id"]
         if tid not in task_receipt_raw:
