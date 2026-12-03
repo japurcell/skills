@@ -847,6 +847,10 @@ def _git_path_exists_at_rev(cwd: Path, rev: str, rel_path: str) -> bool:
     return proc.returncode == 0
 
 
+def _missing_task_outputs(cwd: Path, rev: str, task: dict[str, Any]) -> list[str]:
+    return [output for output in task["outputs"] if not _git_path_exists_at_rev(cwd, rev, output)]
+
+
 def _git_config_get(cwd: Path, key: str) -> str | None:
     proc = _git(["config", "--get", key], cwd=cwd)
     if proc.returncode != 0:
@@ -929,6 +933,134 @@ def _write_private_log(work_root: Path, slug: str, stem: str, content: bytes) ->
     return filename
 
 
+class _WindowsCheckJob:
+    """Keep the check tree in an unnamed, non-inherited Windows Job Object."""
+
+    def __init__(self) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        class BasicLimits(ctypes.Structure):
+            _fields_ = [
+                ("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64),
+                ("flags", wintypes.DWORD), ("minimum_working_set", ctypes.c_size_t),
+                ("maximum_working_set", ctypes.c_size_t), ("process_limit", wintypes.DWORD),
+                ("affinity", ctypes.c_size_t), ("priority", wintypes.DWORD),
+                ("scheduling", wintypes.DWORD),
+            ]
+
+        class ExtendedLimits(ctypes.Structure):
+            _fields_ = [
+                ("basic", BasicLimits), ("io_counters", ctypes.c_uint64 * 6),
+                ("process_memory_limit", ctypes.c_size_t), ("job_memory_limit", ctypes.c_size_t),
+                ("peak_process_memory", ctypes.c_size_t), ("peak_job_memory", ctypes.c_size_t),
+            ]
+
+        api = ctypes.WinDLL("kernel32.dll", use_last_error=True)
+        handle, uint, ptr = wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p
+        for name, result, arguments in (
+            ("CreateJobObjectW", handle, [ptr, wintypes.LPCWSTR]),
+            ("SetInformationJobObject", wintypes.BOOL, [handle, ctypes.c_int, ptr, uint]),
+            ("OpenProcess", handle, [uint, wintypes.BOOL, uint]),
+            ("AssignProcessToJobObject", wintypes.BOOL, [handle, handle]),
+            ("CloseHandle", wintypes.BOOL, [handle]),
+        ):
+            function = getattr(api, name)
+            function.restype = result
+            function.argtypes = arguments
+        self._api = api
+        self._error = ctypes.WinError
+        self._handle = api.CreateJobObjectW(None, None)
+        if not self._handle:
+            raise self._error()
+        limits = ExtendedLimits()
+        limits.basic.flags = 0x00002000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        extended_limit_information = 9  # JobObjectExtendedLimitInformation
+        if not api.SetInformationJobObject(
+            self._handle, extended_limit_information, ctypes.byref(limits), ctypes.sizeof(limits),
+        ):
+            error = self._error()
+            self.close()
+            raise error
+
+    def assign(self, pid: int) -> None:
+        process = self._api.OpenProcess(0x0101, False, pid)  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+        if not process:
+            raise self._error()
+        try:
+            if not self._api.AssignProcessToJobObject(self._handle, process):
+                raise self._error()
+        finally:
+            self._api.CloseHandle(process)
+
+    def close(self) -> None:
+        if self._handle:
+            if not self._api.CloseHandle(self._handle):
+                raise self._error()
+            self._handle = None
+
+
+_WINDOWS_CHECK_WRAPPER = """
+import subprocess
+import sys
+
+if sys.stdin.buffer.read(1) != b"1":
+    sys.exit(125)
+try:
+    sys.exit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL))
+except OSError as exc:
+    print(f"Could not start check: {exc}", file=sys.stderr)
+    sys.exit(127)
+"""
+
+
+def _start_windows_check(cmd: list[str], cwd: Path, job: _WindowsCheckJob) -> subprocess.Popen[bytes]:
+    # Hold the wrapper before it can launch any check processes. The job only
+    # admits it while the launcher controls this private pipe.
+    proc = subprocess.Popen(
+        [sys.executable, "-I", "-S", "-c", _WINDOWS_CHECK_WRAPPER, *cmd],
+        cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+    )
+    assert proc.stdin is not None
+    try:
+        job.assign(proc.pid)
+    except BaseException:
+        try:
+            proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        raise
+    return proc
+
+
+def _finish_timed_out_check(
+    proc: subprocess.Popen[bytes], job: _WindowsCheckJob | None,
+) -> bytes:
+    try:
+        if job is None:
+            os.killpg(proc.pid, signal.SIGTERM)
+        else:
+            proc.send_signal(signal.CTRL_BREAK_EVENT)
+    except OSError:
+        pass
+    try:
+        output, _ = proc.communicate(timeout=2)
+    except subprocess.TimeoutExpired:
+        if job is None:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            job.close()
+        try:
+            output, _ = proc.communicate(timeout=2)
+        except subprocess.TimeoutExpired as exc:
+            output = (exc.output or b"") + b"\nTimed-out check did not close its output pipes.\n"
+    return output
+
+
 def _run_local_check(
     chk: dict[str, Any],
     *,
@@ -943,44 +1075,39 @@ def _run_local_check(
 
     timed_out = False
     start_error = None
+    job = None
     try:
         run_cwd = (work_root / cwd_rel).resolve(strict=True)
         if not run_cwd.is_relative_to(work_root.resolve(strict=True)):
             raise ValueError(f"check cwd {cwd_rel!r} resolves outside its worktree")
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(run_cwd),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    except (OSError, RuntimeError, ValueError) as exc:
-        start_error = f"Could not start check: {exc}"
-        out_bytes = start_error.encode("utf-8", errors="replace")
-        exit_code = 127
-    else:
+        if os.name == "nt":
+            job = _WindowsCheckJob()
+            proc = _start_windows_check(cmd, run_cwd, job)
+        else:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=str(run_cwd),
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
         try:
-            out_bytes, _ = proc.communicate(timeout=timeout)
+            # Supplying the token here releases the Windows wrapper only after
+            # job assignment has completed.
+            out_bytes, _ = proc.communicate(input=b"1" if job is not None else None, timeout=timeout)
             exit_code = proc.returncode
         except subprocess.TimeoutExpired:
             timed_out = True
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                out_bytes, _ = proc.communicate(timeout=2)
-            except subprocess.TimeoutExpired:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                try:
-                    out_bytes, _ = proc.communicate(timeout=2)
-                except subprocess.TimeoutExpired:
-                    out_bytes = b""
+            out_bytes = _finish_timed_out_check(proc, job)
             exit_code = 124
+    except (OSError, RuntimeError, ValueError) as exc:
+        start_error = f"Could not start check: {exc}" if not timed_out else f"Timed-out check cleanup failed: {exc}"
+        out_bytes = start_error.encode("utf-8", errors="replace")
+        exit_code = 124 if timed_out else 127
+    finally:
+        if job is not None:
+            job.close()
 
     passed = (not timed_out) and exit_code == 0
     checkout_changed = passed and expected_head is not None and (
@@ -1158,6 +1285,8 @@ def _validate_task_receipt_against_plan(
         errs.append(f"task receipt task_id mismatch: expected {task['id']!r}")
     if rec.get("outcome") != "pass":
         errs.append(f"task receipt outcome is {rec.get('outcome')!r}, expected 'pass'")
+    if rec.get("outputs") != task["outputs"]:
+        errs.append("task receipt outputs do not match plan.json")
     base_sha = rec.get("base_sha")
     if not isinstance(base_sha, str) or not SHA_RE.match(base_sha):
         errs.append("task receipt base_sha must be a 40-char SHA")
@@ -1202,6 +1331,9 @@ def _load_merged_task_receipt(
     errs = _validate_task_receipt_against_plan(rec, task, require_committed_sha=True)
     if errs:
         return None, errs
+    missing_outputs = _missing_task_outputs(main_repo_root, rec["tested_sha"], task)
+    if missing_outputs:
+        return None, [f"task receipt tested revision is missing outputs: {missing_outputs!r}"]
     return rec, []
 
 
@@ -1879,7 +2011,7 @@ def _task_receipt_certifies_revision(receipt: Any, task: dict[str, Any], worktre
     return (
         not _validate_task_receipt_against_plan(receipt, task, require_committed_sha=True)
         and receipt.get("tested_sha") == revision
-        and all(_git_path_exists_at_rev(worktree, revision, output) for output in task["outputs"])
+        and not _missing_task_outputs(worktree, revision, task)
     )
 
 
@@ -1988,7 +2120,7 @@ def cmd_handback(args: argparse.Namespace) -> int:
                 1,
             )
 
-        missing_outputs = [out for out in task["outputs"] if not _git_path_exists_at_rev(wt_root, wt_head, out)]
+        missing_outputs = _missing_task_outputs(wt_root, wt_head, task)
         tested_sha = wt_head
     else:
         missing_outputs = [out for out in task["outputs"] if not (wt_root / out).exists()]
@@ -2291,7 +2423,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
                 1,
             )
 
-        missing_outputs = [out for out in task["outputs"] if not _git_path_exists_at_rev(main_repo_root, tested_sha, out)]
+        missing_outputs = _missing_task_outputs(main_repo_root, tested_sha, task)
         if missing_outputs:
             return _emit({"status": "missing_outputs", "task_id": task_id, "missing_outputs": missing_outputs}, 1)
 

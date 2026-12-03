@@ -27,6 +27,7 @@
         "workflow_evidence": [
           "The trace shows independent read-only exploration assignments in parallel before authoring.",
           "The trace shows a fresh codebase-design critique of the alternatives before the decision.",
+          "The first plan-directory creation or file write occurs after the fresh critique result arrives.",
           "plan.md compares concrete alternatives and records the critique's ranking, rationale, and effect on the chosen design."
         ]
       }

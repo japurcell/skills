@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -308,6 +310,35 @@ class TestImplementCLI(unittest.TestCase):
         rc, result, err = self.run_cli(repo, *args, "merge", "t1")
         self.assertEqual(rc, 0, err)
         self.assertEqual(result["status"], "merged")
+
+    def test_changed_task_outputs_invalidate_downstream_readiness(self):
+        plan = make_plan()
+        follow_up = {
+            **plan["tasks"][0], "id": "t2", "prerequisites": ["t1"],
+            "write_scope": ["src/b.py"], "outputs": ["src/b.py"],
+        }
+        plan["tasks"].append(follow_up)
+        repo = self.make_repo(plan)
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"])
+        (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        git(worker, "commit", "-am", "implement task")
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("t2", [task["task_id"] for task in frontier["dispatch_ready"]])
+
+        plan["tasks"][0]["outputs"].append("src/sub/new-output.py")
+        (repo / "brain/plans/demo-plan/plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        git(repo, "commit", "-am", "add a required task output")
+
+        rc, result, err = self.run_cli(repo, *args, "worktree", "create", "t2")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "not_ready")
+        self.assertIn("t1", repr(result["blockers"]))
 
     def test_merge_preserves_exact_targets_in_an_in_scope_symlink_chain(self):
         plan = make_plan()
@@ -635,6 +666,53 @@ class TestImplementCLI(unittest.TestCase):
         self.addCleanup(log_path.unlink)
         self.assertTrue(log_path.is_file())
         self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
+
+    def test_windows_check_job_owns_the_tree_before_launch_and_after_wrapper_exit(self):
+        import ctypes
+
+        spec = importlib.util.spec_from_file_location("execplan_implement", CLI)
+        implement = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(implement)
+        api = mock.Mock()
+        api.CreateJobObjectW.return_value = 123
+        api.OpenProcess.return_value = 456
+        completed = subprocess.TimeoutExpired(["check"], 2)
+        proc = mock.Mock(pid=42, returncode=0)
+        proc.communicate.side_effect = [completed, (b"check output\n", None)]
+
+        def set_limits(handle, info_class, data, size):
+            self.assertEqual(handle, 123)
+            self.assertEqual(info_class, 9)
+            limits = data._obj
+            self.assertEqual(limits.basic.flags, 0x00002000)
+            self.assertEqual(size, ctypes.sizeof(limits))
+            return True
+
+        api.SetInformationJobObject.side_effect = set_limits
+        with mock.patch.object(ctypes, "WinDLL", return_value=api, create=True):
+            with mock.patch.object(ctypes, "WinError", return_value=OSError("Windows error"), create=True):
+                job = implement._WindowsCheckJob()
+        with mock.patch.object(implement.subprocess, "CREATE_NEW_PROCESS_GROUP", 512, create=True):
+            with mock.patch.object(implement.subprocess, "Popen", return_value=proc) as launch:
+                observed = implement._start_windows_check(["synthetic-check"], REPO_ROOT, job)
+                self.assertIs(observed, proc)
+        self.assertEqual(launch.call_args.args[0][-1], "synthetic-check")
+        self.assertEqual(launch.call_args.kwargs["stdin"], subprocess.PIPE)
+        self.assertEqual(launch.call_args.kwargs["creationflags"], 512)
+        self.assertIn("stdin=subprocess.DEVNULL", implement._WINDOWS_CHECK_WRAPPER)
+        api.AssignProcessToJobObject.assert_called_once_with(123, 456)
+        api.CloseHandle.assert_called_once_with(456)
+        proc.communicate.assert_not_called()
+
+        # The supervisor exited but inherited pipes remain open. Closing its
+        # job still terminates descendants, independently of the supervisor PID.
+        with mock.patch.object(implement.signal, "CTRL_BREAK_EVENT", 1, create=True):
+            output = implement._finish_timed_out_check(proc, job)
+        self.assertEqual(output, b"check output\n")
+        self.assertEqual(proc.communicate.call_args_list, [mock.call(timeout=2), mock.call(timeout=2)])
+        self.assertEqual(api.CloseHandle.call_args_list, [mock.call(456), mock.call(123)])
+        job.close()
+        self.assertEqual(api.CloseHandle.call_count, 2)
 
     def test_unavailable_check_reports_failure_with_private_log(self):
         for command, cwd in [(["/nonexistent/execplan-check"], "."), ([sys.executable, "-V"], "missing-dir")]:

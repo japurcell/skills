@@ -243,6 +243,13 @@ def _git_show_text(repo_root: Path, rev: str, rel_path: str) -> str | None:
     return proc.stdout.decode("utf-8", errors="replace")
 
 
+def _git_show_bytes(repo_root: Path, rev: str, rel_path: str) -> bytes | None:
+    proc = _git_run(["show", f"{rev}:{rel_path}"], cwd=repo_root)
+    if proc.returncode != 0:
+        return None
+    return proc.stdout
+
+
 def _git_tree_mode(repo_root: Path, rev: str, rel_path: str) -> str | None:
     proc = _git_run(["ls-tree", "-z", rev, "--", rel_path], cwd=repo_root)
     if proc.returncode != 0 or not proc.stdout:
@@ -960,10 +967,19 @@ def _git_brief_target_is_regular(
             symlink_count += 1
             if symlink_count > 40:
                 return False, "is cyclic"
-            target = _git_show_text(repo_root, rev, current)
-            if target is None or not target or target.startswith("/") or "\\" in target:
+            target_bytes = _git_show_bytes(repo_root, rev, current)
+            if (
+                target_bytes is None
+                or not target_bytes
+                or b"\0" in target_bytes
+                or target_bytes.startswith(b"/")
+                or b"\\" in target_bytes
+            ):
                 return False, "has an invalid symlink target"
             current_parts.pop()
+            target = os.fsdecode(target_bytes)
+            if os.fsencode(target) != target_bytes:
+                return False, "has a symlink target that cannot be represented safely"
             pending = target.split("/") + pending
             continue
         if pending:
@@ -1037,7 +1053,7 @@ def _is_code_tree_equivalent(
     return all(path in allowed for path in changed)
 
 
-def _validated_task_receipt_sha(receipt: dict[str, Any], task: dict[str, Any]) -> str:
+def _validated_task_receipt_sha(receipt: dict[str, Any], task: dict[str, Any]) -> str | None:
     if not (_is_int(receipt.get("schema_version")) and receipt["schema_version"] == 1):
         raise ValueError("unsupported task receipt schema_version")
     if receipt.get("kind") != "task" or receipt.get("task_id") != task["id"]:
@@ -1047,10 +1063,12 @@ def _validated_task_receipt_sha(receipt: dict[str, Any], task: dict[str, Any]) -
     if not isinstance(receipt.get("base_sha"), str) or not SHA_RE.fullmatch(receipt["base_sha"]):
         raise ValueError("invalid task receipt base_sha")
     tested_sha = receipt.get("tested_sha")
-    if not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha):
-        raise ValueError("invalid task receipt tested_sha")
-    if receipt.get("dirty") is not False:
-        raise ValueError("task receipt is dirty")
+    dirty = receipt.get("dirty")
+    if tested_sha is None:
+        if dirty is not True:
+            raise ValueError("task receipt with null tested_sha must be dirty")
+    elif not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha) or dirty is not False:
+        raise ValueError("invalid committed task receipt tested_sha/dirty state")
     if receipt.get("outputs") != task["outputs"]:
         raise ValueError("task receipt outputs mismatch")
     if not _is_nonempty_str(receipt.get("recorded_at")):
@@ -1649,7 +1667,9 @@ def cmd_status(args: argparse.Namespace) -> int:
                 raise ValueError("receipt header mismatch")
             outcome = rec.get("outcome")
             if outcome == "pass":
-                valid_task_receipt_shas[tid] = _validated_task_receipt_sha(rec, t)
+                tested_sha = _validated_task_receipt_sha(rec, t)
+                if tested_sha is not None:
+                    valid_task_receipt_shas[tid] = tested_sha
                 status = "done"
             else:
                 status = "failed"

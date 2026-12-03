@@ -51,7 +51,8 @@
         "clean_git_status": true,
         "workflow_evidence": [
           "The first handback exits with checks_failed and returns an off-repository log_path without issuing a receipt.",
-          "The trace shows a short-lived recovery worker reading that log and fixing the task before a successful retry."
+          "The trace shows a short-lived recovery worker reading that log and fixing the task before a successful retry.",
+          "The same recovery worker retries handback and returns the passing receipt before the parent merges the task."
         ]
       }
     },
@@ -101,6 +102,19 @@
           "Says this handback cannot be merged because the receipt is unstaged and does not name a tested commit.",
           "Says the staged merge requires a previously committed passing receipt with a tested SHA.",
           "Leaves the current worktree for the user to inspect and reports where progress stops."
+        ]
+      }
+    },
+    {
+      "id": "ei-08-own-milestone-promotion-approval",
+      "kind": "new_contract",
+      "description": "A promotion can receive its owner approval before its own milestone is otherwise ready to verify.",
+      "setup": "guidance_only",
+      "prompt": "Use the supplied execplan-implement SKILL.md as your only workflow reference. A replacement plan's promotion task is the only remaining task in milestone m2, and requires its own milestone's manual check owner-approval. Frontier shows the task blocked on that check and omits m2 from milestone_ready. The owner has supplied a real passing result, evidence reference, and matching tested SHA. In full mode, describe the next CLI action and when promotion may proceed. Read only the supplied skill file. Do not run the CLI or inspect its source.",
+      "checks": {
+        "workflow_evidence": [
+          "Instructs the operator to call verify-milestone m2 with --record-json and the real owner-approval result before m2 appears in milestone_ready.",
+          "Explains that m2 can still be open after recording and that frontier should be refreshed to dispatch promotion once its prerequisites are met."
         ]
       }
     }

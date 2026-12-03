@@ -474,6 +474,26 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertIsNone(data["git_head"])
             self.assertEqual(data["tasks"][0]["status"], "pending")
 
+    def test_status_reports_valid_no_commit_pass_receipt_as_dirty_progress(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            plan = make_valid_plan()
+            pdir = self.make_plan_dir(root, plan=plan)
+            receipt = make_task_receipt(plan, "t1", "a" * 40)
+            receipt["tested_sha"] = None
+            receipt["dirty"] = True
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(receipt), encoding="utf-8")
+
+            res = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            data = json.loads(res.stdout)
+            task = data["tasks"][0]
+            self.assertEqual(task["status"], "done")
+            self.assertIsNone(task["tested_sha"])
+            self.assertTrue(task["dirty"])
+            self.assertEqual(data["malformed_receipts"], [])
+            self.assertEqual(data["milestones"][0]["status"], "open")
+
     def test_disk_validation_does_not_require_empty_tasks_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -580,6 +600,12 @@ class TestExecPlanCLI(unittest.TestCase):
             data = json.loads(res.stdout)
             self.assertEqual(data["milestones"][0]["status"], "met")
             self.assertEqual(data["malformed_receipts"], [])
+
+            receipt["task_receipts"]["t1"] = "b" * 40
+            (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
+            mismatch = self.run_cli("status", str(pdir), "--json", cwd=root)
+            self.assertEqual(mismatch.returncode, 0, mismatch.stderr)
+            self.assertIn("receipts/milestones/m1.json", json.loads(mismatch.stdout)["malformed_receipts"])
 
     def test_status_rejects_external_check_from_non_equivalent_code_tree(self):
         with tempfile.TemporaryDirectory() as tmp:
