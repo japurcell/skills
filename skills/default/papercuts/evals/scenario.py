@@ -254,6 +254,33 @@ def read_json(path):
     return parse_json(path.read_text(encoding="utf-8"))
 
 
+def tool_exit_code(data):
+    codes = []
+    for key in ("shellExecution", "result"):
+        value = data.get(key)
+        if isinstance(value, dict):
+            codes.extend(value[name] for name in ("exitCode", "exit_code") if name in value)
+    if codes and any(type(code) is not int or code != codes[0] for code in codes):
+        raise ValueError("invalid or conflicting tool exit codes")
+    return codes[0] if codes else None
+
+
+def tool_json(data):
+    response = data.get("result", {})
+    text = response.get("content", "") if isinstance(response, dict) else ""
+    if not isinstance(text, str):
+        raise ValueError("non-text tool result")
+    wrapped = re.fullmatch(
+        r"(.+)\n<shellId: [A-Za-z0-9._-]+ completed with exit code (-?\d+)>",
+        text.strip(), re.S,
+    )
+    if wrapped:
+        if tool_exit_code(data) != int(wrapped[2]):
+            raise ValueError("shell footer does not match exit metadata")
+        text = wrapped[1]
+    return parse_json(text)
+
+
 def result(status, text, evidence):
     return {"status": status, "expectations": [{"text": text, "passed": False, "evidence": evidence}],
             "summary": {"passed": 0, "failed": int(status == "failed"),
@@ -290,13 +317,13 @@ def events_read(path):
                 raise ValueError("unmatched or malformed tool completion")
             calls[key][1] = i
             tool_result = data.get("result")
-            code = tool_result.get("exitCode", tool_result.get("exit_code")) if isinstance(tool_result, dict) else None
+            code = tool_exit_code(data)
             output = str(tool_result.get("content", "")) if isinstance(tool_result, dict) else ""
             tokens = command_tokens(calls[key][2])
             if tokens and Path(tokens[0]).name.startswith("python"):
                 tokens = tokens[1:]
             try:
-                body = parse_json(output)
+                body = tool_json(data)
             except ValueError:
                 body = None
             domain_exit = (code == 1 and len(tokens) >= 2 and Path(tokens[0]).name == "backlog.py" and
@@ -340,10 +367,8 @@ def successful_apply(events, calls, target):
         if not is_apply(data, target):
             continue
         completion = events[end]["data"]
-        response = completion.get("result", {})
-        text = response.get("content", "") if isinstance(response, dict) else ""
         try:
-            body = parse_json(text)
+            body = tool_json(completion)
             actual_hash = digest(target.read_bytes())
         except (ValueError, TypeError, OSError):
             continue
@@ -374,9 +399,8 @@ def resolved_call(events, calls, status, path, source=None, write=False):
             continue
         if write and ("--mode" not in tokens or tokens[tokens.index("--mode") + 1:][:1] != ["write"]):
             continue
-        response = events[end]["data"].get("result", {})
         try:
-            body = parse_json(response["content"])
+            body = tool_json(events[end]["data"])
         except (ValueError, KeyError, TypeError):
             continue
         if (isinstance(body, dict) and body.get("status") == status and body.get("path") == str(path)

@@ -39,6 +39,11 @@ never evidence that the behavioral requirement was met. Validate grading
 through positive and deliberately malformed or missing public-CLI fixtures.
 Text checks alone do not prove write ordering: use actual tool events and
 messages, including native `apply` execution after the workflow changes.
+The maintained parser uses `tool_exit_code(data) -> int | None` to reconcile
+native `shellExecution` metadata with result metadata, and
+`tool_json(data) -> object` to decode a command's JSON plus Copilot's exact
+shell-completion footer. Conflicting codes or malformed JSON raise
+`ValueError`; arbitrary trailing text is not accepted.
 
 ## Fixture and provider setup
 

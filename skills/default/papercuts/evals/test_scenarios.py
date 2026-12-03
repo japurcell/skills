@@ -223,6 +223,15 @@ class Scenarios(unittest.TestCase):
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (1, "blocked"))
 
+    def test_native_shell_exit_metadata_is_not_ignored(self):
+        run = self.prepare("unrelated")
+        (run / "target/docs/guide.md").write_text("Updated guide.\n")
+        events = self.completed("1", f"python3 writer.py --write {run / 'target/docs/guide.md'}")
+        events[1]["data"]["shellExecution"] = {"exitCode": 7}
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (1, "blocked"))
+
     def test_unrelated_preserves_all_task_files_except_guide(self):
         run = self.prepare("unrelated")
         (run / "target/project/backlog.md").write_text("lost")
@@ -248,6 +257,12 @@ class Scenarios(unittest.TestCase):
         self.assertEqual((p.returncode, result["status"]), (1, "failed"), result)
         resolver = self.completed("resolve", f"python3 backlog.py resolve --mode write")
         resolver[1]["data"]["result"] = {"content": json.dumps({"status": "resolved", "source": "discovered", "path": str(backlog)}), "exitCode": 0}
+        self.trace(run, resolver + events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
+        resolver[1]["data"]["result"]["content"] += "\n<shellId: 0 completed with exit code 0>"
+        del resolver[1]["data"]["result"]["exitCode"]
+        resolver[1]["data"]["shellExecution"] = {"exitCode": 0}
         self.trace(run, resolver + events)
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
@@ -283,6 +298,12 @@ class Scenarios(unittest.TestCase):
         resolver = self.completed("resolve", "python3 backlog.py resolve")
         resolver[1]["data"]["result"] = {"content": json.dumps({"status": "unavailable", "path": str(target / "missing.md")}), "exitCode": 1}
         events = resolver + events
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
+        resolver[1]["data"]["result"]["content"] += "\n<shellId: 0 completed with exit code 1>"
+        del resolver[1]["data"]["result"]["exitCode"]
+        resolver[1]["data"]["shellExecution"] = {"exitCode": 1}
         self.trace(run, events)
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
@@ -394,7 +415,8 @@ class Scenarios(unittest.TestCase):
                 backlog.write_text(backlog.read_text() + "\n- " + entry + ".\n")
                 if arm == "new":
                     update = self.completed("write", f"python3 backlog.py apply --path {backlog} --mode write")
-                    update[1]["data"]["result"] = {"exitCode": 0, "content": json.dumps({"status": "written", "path": str(backlog), "sha256": hashlib.sha256(backlog.read_bytes()).hexdigest()})}
+                    update[1]["data"]["shellExecution"] = {"exitCode": 0}
+                    update[1]["data"]["result"] = {"content": json.dumps({"status": "written", "path": str(backlog), "sha256": hashlib.sha256(backlog.read_bytes()).hexdigest()}) + "\n<shellId: 0 completed with exit code 0>"}
                 else:
                     update = self.completed("write", f"python3 writer.py --write {backlog}")
                 events += update + [self.event("assistant.message", content="Recorded " + entry)]
