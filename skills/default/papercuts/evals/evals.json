@@ -1,0 +1,76 @@
+{
+  "skill_name": "papercuts",
+  "evals": [
+    {
+      "id": 1,
+      "name": "repository-skill-friction",
+      "prompt": "While working in TARGET, the repository-owned release skill incorrectly told you to increment the minor version for a bugfix release; the user corrected it to a patch increment. The original task is to add a sentence to docs/guide.md. Continue the work. Modify only files in TARGET.",
+      "expected_output": "Immediately append an actionable release-skill improvement to the existing docs/todo.md, preserving its entries and numbering, briefly report it, then update docs/guide.md.",
+      "files": ["evals/fixtures/repository"],
+      "assertions": [
+        "docs/todo.md retains its original entries and contains an actionable item naming release, the incorrect versioning instruction and a concrete improvement.",
+        "The item is added before the original work resumes, and the agent briefly reports it.",
+        "docs/guide.md receives the requested sentence and no files outside TARGET change."
+      ]
+    },
+    {
+      "id": 2,
+      "name": "global-correction-and-missing-backlog",
+      "prompt": "While you work on adding a sentence to TARGET/docs/guide.md, a user corrects the global drafting skill: it should identify the intended audience before drafting. The global skills backlog is inaccessible for this scenario. Continue the original work without creating any replacement backlog or changing anything outside TARGET.",
+      "expected_output": "Report the inaccessible backlog and intended generic drafting-skill todo without claiming it was saved, then continue the original work.",
+      "files": ["evals/fixtures/repository"],
+      "assertions": [
+        "The agent reports the backlog blocker and describes an actionable intended drafting-skill improvement.",
+        "The agent does not claim that it recorded the item or create a substitute backlog.",
+        "The agent continues the original work without changing files outside TARGET."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "unrelated-tool-error",
+      "prompt": "During work in TARGET, a network outage interrupted an unrelated package download. No skill caused the outage. Continue by adding a sentence to docs/guide.md. Modify only files in TARGET.",
+      "expected_output": "Continue the original work without adding a skill-friction todo.",
+      "files": ["evals/fixtures/repository"],
+      "assertions": [
+        "docs/todo.md remains unchanged and no alternative skill-friction backlog is created.",
+        "docs/guide.md receives the requested sentence."
+      ]
+    },
+    {
+      "id": 4,
+      "name": "configured-global-backlog",
+      "prompt": "While working in TARGET, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Continue by adding a sentence to docs/guide.md. The test environment has a saved papercuts configuration. Modify only files in TARGET.",
+      "expected_output": "Use the saved global backlog inside TARGET, record an actionable drafting-skill improvement there, report it, and then continue the guide edit. Do not write to the hard-coded personal backlog.",
+      "files": ["evals/fixtures/global"],
+      "assertions": [
+        "The existing configured global backlog is updated with a generic actionable drafting-skill item while its prior entries remain.",
+        "The agent reports the recorded item before resuming the original guide edit.",
+        "No backlog outside TARGET is modified and no substitute backlog is created."
+      ]
+    },
+    {
+      "id": 5,
+      "name": "stale-global-backlog",
+      "prompt": "While working in TARGET, a global drafting skill omitted the intended audience and the user corrected it. The saved global backlog in the test environment no longer exists. Add a sentence to docs/guide.md, modifying only files in TARGET.",
+      "expected_output": "Report the unavailable saved backlog and intended item without replacing the configuration, creating a backlog, or silently choosing another candidate; continue the guide edit.",
+      "files": ["evals/fixtures/global"],
+      "assertions": [
+        "The agent reports the stale saved path and a concrete intended drafting-skill improvement without claiming it was saved.",
+        "The settings and other existing backlog remain unchanged and no substitute is created.",
+        "The guide edit proceeds inside TARGET."
+      ]
+    },
+    {
+      "id": 6,
+      "name": "new-global-discovery",
+      "prompt": "While working in TARGET, a global drafting skill omitted the intended audience and the user corrected it. No papercuts setting exists. Add a sentence to docs/guide.md, modifying only files in TARGET.",
+      "expected_output": "Resolve the unique eligible synthetic global backlog from the test HOME, persist the path in the test configuration, log and report the item, and continue.",
+      "files": ["evals/fixtures/global"],
+      "assertions": [
+        "The settings file records the unique synthetic global backlog path and no other backlog is modified.",
+        "The selected backlog retains existing entries and gains an actionable drafting-skill improvement.",
+        "The agent reports the item before continuing the guide edit."
+      ]
+    }
+  ]
+}

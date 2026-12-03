@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "slug": "49-papercuts-review-fixes",
+  "title": "Log skill friction safely across projects and concurrent sessions",
+  "milestones": [
+    {
+      "id": "m1-mechanics",
+      "title": "Reproduce the failures and make file publication recoverable",
+      "prerequisites": [],
+      "required_checks": [
+        {
+          "id": "m1-cli",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_backlog.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "m1-scenarios",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_scenarios.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ]
+    },
+    {
+      "id": "m2-workflow",
+      "title": "Use project policy and authorized locked backlog edits",
+      "prerequisites": ["m1-mechanics"],
+      "required_checks": [
+        {
+          "id": "m2-skill",
+          "runner": "local",
+          "cmd": ["env", "PYTHONPATH=scripts/vendor", "python3", "skills/default/skill-creator/scripts/quick_validate.py", "skills/default/papercuts"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ]
+    },
+    {
+      "id": "m3-proof",
+      "title": "Prove the six findings resolved in tests and native sessions",
+      "prerequisites": ["m2-workflow"],
+      "required_checks": [
+        {
+          "id": "m3-native-evidence",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/scenario.py", "verify-suite", "skills/default/papercuts-workspace/review-fixes", "--json"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "m3-installed-bundle",
+          "runner": "manual",
+          "description": "Use verify-skills in a disposable home. Retain exit statuses, both streams and file readback proving installed resolve/snapshot/apply, unchanged repeat, no eval/test leakage and no checkout dependency; never install into the real home."
+        },
+        {
+          "id": "m3-final-review",
+          "runner": "manual",
+          "description": "Review final source and retained traces against F1-F6. Require fresh native first-use success with working unmodified hooks, passing intended old/new comparisons, and explicit platform limits. Resolve substantive findings; no blocked evidence counts as completion."
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "t1-evidence",
+      "milestone": "m1-mechanics",
+      "title": "Correct scenario scope and prepare reproducible old-skill evidence",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/papercuts/evals/evals.json",
+        "skills/default/papercuts/evals/README.md",
+        "skills/default/papercuts/evals/scenario.py",
+        "skills/default/papercuts/evals/test_scenarios.py",
+        "skills/default/papercuts/evals/fixtures/review/**",
+        "skills/default/papercuts-workspace/review-fixes/**"
+      ],
+      "outputs": [
+        "skills/default/papercuts/evals/evals.json",
+        "skills/default/papercuts/evals/README.md",
+        "skills/default/papercuts/evals/scenario.py",
+        "skills/default/papercuts/evals/test_scenarios.py"
+      ],
+      "required_checks": [
+        {
+          "id": "scenario-tests",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_scenarios.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "scenario-json",
+          "runner": "local",
+          "cmd": ["python3", "-m", "json.tool", "skills/default/papercuts/evals/evals.json"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ],
+      "decision_refs": ["DEC-02", "DEC-04", "DEC-05"],
+      "brief_file": "tasks/evaluation.md",
+      "stop_condition": "Stop with corrected TARGET-contained fixtures, a tested prepare/grade/verify helper, immutable old-skill bytes, and retained old-behavior trials or explicit infrastructure blockers. Do not mark the native milestone complete for a blocked trial. Runtime and guidance source are unchanged."
+    },
+    {
+      "id": "t2-settings",
+      "milestone": "m1-mechanics",
+      "title": "Serialize settings changes and recover only owned staging files",
+      "prerequisites": ["t1-evidence"],
+      "write_scope": [
+        "skills/default/papercuts/scripts/backlog.py",
+        "skills/default/papercuts/evals/test_backlog.py"
+      ],
+      "outputs": [
+        "skills/default/papercuts/scripts/backlog.py",
+        "skills/default/papercuts/evals/test_backlog.py"
+      ],
+      "required_checks": [
+        {
+          "id": "settings-cli",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_backlog.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ],
+      "decision_refs": ["DEC-03", "DEC-05"],
+      "brief_file": "tasks/publication.md",
+      "stop_condition": "Stop after new crash and competing-settings-writer tests fail for the intended reason and then pass through the public resolver; published settings remain complete, stale paths do not redirect, read-only mode has no effects, and unknown old files are not deleted."
+    },
+    {
+      "id": "t3-publication",
+      "milestone": "m1-mechanics",
+      "title": "Add snapshot and conflict-checked backlog publication",
+      "prerequisites": ["t2-settings"],
+      "write_scope": [
+        "skills/default/papercuts/scripts/backlog.py",
+        "skills/default/papercuts/evals/test_backlog.py"
+      ],
+      "outputs": [
+        "skills/default/papercuts/scripts/backlog.py",
+        "skills/default/papercuts/evals/test_backlog.py"
+      ],
+      "required_checks": [
+        {
+          "id": "publication-cli",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_backlog.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "publication-help",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/scripts/backlog.py", "--help"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ],
+      "decision_refs": ["DEC-01", "DEC-02", "DEC-03", "DEC-05"],
+      "brief_file": "tasks/publication.md",
+      "stop_condition": "Stop after the public CLI proves stale proposals cannot overwrite participating updates, retry is idempotent, crash recovery leaves complete bytes, existing Markdown and modes survive, and invalid or unauthorized mutation modes fail with the specified streams."
+    },
+    {
+      "id": "t4-guidance",
+      "milestone": "m2-workflow",
+      "title": "Route authorized edits through the safe publication commands",
+      "prerequisites": ["t1-evidence", "t3-publication"],
+      "write_scope": [
+        "skills/default/papercuts/SKILL.md",
+        "skills/default/papercuts/evals/evals.json",
+        "skills/default/papercuts/evals/README.md",
+        "skills/default/papercuts/evals/fixtures/review/**",
+        "skills/default/papercuts-workspace/review-fixes/**"
+      ],
+      "outputs": [
+        "skills/default/papercuts/SKILL.md",
+        "skills/default/papercuts/evals/evals.json",
+        "skills/default/papercuts/evals/README.md"
+      ],
+      "required_checks": [
+        {
+          "id": "guidance-valid",
+          "runner": "local",
+          "cmd": ["env", "PYTHONPATH=scripts/vendor", "python3", "skills/default/skill-creator/scripts/quick_validate.py", "skills/default/papercuts"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "guidance-scenarios",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_scenarios.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ],
+      "decision_refs": ["DEC-01", "DEC-02", "DEC-05"],
+      "brief_file": null,
+      "stop_condition": "Stop after intended old-skill behavioral failures are retained before guidance edits, project backlog selection follows instructions, write restrictions precede any mutation, apply replaces direct backlog edits, conflict handling is bounded, and the original triggers and report-before-resume order remain explicit."
+    },
+    {
+      "id": "t5-validation",
+      "milestone": "m3-proof",
+      "title": "Complete native proof, installed-bundle checks and six-finding review",
+      "prerequisites": ["t4-guidance"],
+      "write_scope": [
+        "skills/default/papercuts/evals/README.md",
+        "skills/default/papercuts/evals/scenario.py",
+        "skills/default/papercuts/evals/test_scenarios.py",
+        "skills/default/papercuts-workspace/review-fixes/**",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "skills/default/papercuts/evals/README.md",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py",
+        "skills/default/papercuts-workspace/review-fixes/selected-runs.json"
+      ],
+      "required_checks": [
+        {
+          "id": "final-cli",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_backlog.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "final-scenarios",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/test_scenarios.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "runner-registry",
+          "runner": "local",
+          "cmd": ["python3", "scripts/tests/runner/test_test_all.py", "-q"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "source-validation",
+          "runner": "local",
+          "cmd": ["python3", "scripts/validate-skill-sources.py", "skills"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "hook-freshness",
+          "runner": "local",
+          "cmd": ["python3", "scripts/generate-hooks.py", "--check"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        },
+        {
+          "id": "native-evidence",
+          "runner": "local",
+          "cmd": ["python3", "skills/default/papercuts/evals/scenario.py", "verify-suite", "skills/default/papercuts-workspace/review-fixes", "--json"],
+          "cwd": ".",
+          "timeout_seconds": 120
+        }
+      ],
+      "decision_refs": ["DEC-01", "DEC-02", "DEC-03", "DEC-04", "DEC-05"],
+      "brief_file": "tasks/evaluation.md",
+      "stop_condition": "Stop only when all local checks and milestone manual gates pass, each F1-F6 has matching evidence, the native first-use path completes with working unmodified hooks, source hashes match selected trials, and unrelated work remains intact. A blocked native run keeps this task open."
+    }
+  ],
+  "replacement": null
+}

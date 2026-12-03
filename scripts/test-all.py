@@ -43,6 +43,7 @@ SUITES = (
     ("python3", "scripts/tests/tooling/test_helpers.py"),
     ("python3", "skills/default/create-skill/evals/test_grade_benchmark.py"),
     ("python3", "skills/default/create-skill/evals/test_wording_trial.py"),
+    ("python3", "skills/default/papercuts/evals/test_backlog.py"),
     ("python3", "skills/default/exec-plans/evals/test_execplan.py"),
     ("python3", "skills/default/execplan-implement/evals/test_implement.py"),
     ("python3", "skills/archive/spec-to-tasks/evals/test_grade_benchmark.py"),
