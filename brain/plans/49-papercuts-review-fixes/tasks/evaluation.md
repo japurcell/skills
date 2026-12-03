@@ -41,9 +41,17 @@ Text checks alone do not prove write ordering: use actual tool events and
 messages, including native `apply` execution after the workflow changes.
 The maintained parser uses `tool_exit_code(data) -> int | None` to reconcile
 native `shellExecution` metadata with result metadata, and
-`tool_json(data) -> object` to decode a command's JSON plus Copilot's exact
-shell-completion footer. Conflicting codes or malformed JSON raise
-`ValueError`; arbitrary trailing text is not accepted.
+`tool_json(data, command=None) -> object` to decode a command's JSON plus
+Copilot's exact shell-completion footer. When the original command is supplied,
+it also accepts the observed exact `python backlog.py --help && python
+backlog.py resolve` shape, checking the help boundaries before reading the final
+JSON line. Conflicting codes or malformed JSON raise `ValueError`; arbitrary
+prefixes, trailing text and other compound commands are not accepted.
+`command_tokens(data, cwd=None, *, keep_help=False) -> list[str]` reads shell
+arguments without executing them. It handles RTK wrappers, a literal absolute
+`HOME=` prefix, known `$PWD/` arguments when a working directory is supplied,
+and that exact help/resolve pair. `keep_help=True` retains the pair for output
+validation. It is not a general shell parser.
 
 ## Fixture and provider setup
 
