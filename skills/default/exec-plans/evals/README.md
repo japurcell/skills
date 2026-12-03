@@ -16,7 +16,7 @@ python3 scripts/tests/tooling/test_execplan_schema_parity.py
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains seven behavioral scenarios.
+`evals.json` contains eight behavioral scenarios.
 
 1. `ep-01-small-change-triage` (control): small single-file typo recommends direct implementation and leaves files untouched.
 2. `ep-02-explore-and-design-critique`: parallel read-only exploration and a fresh critique inform the recorded design choice in a valid v1 plan directory.
@@ -25,5 +25,10 @@ python3 scripts/tests/tooling/test_execplan_schema_parity.py
 5. `ep-05-scope-update-and-status`: updating an existing v1 plan's scope and checking status on demand without creating `STATUS.md`.
 6. `ep-06-durable-lesson-extraction` (control): moving reusable lessons into durable project docs before archival.
 7. `ep-07-critique-before-scaffolding`: `fan-out` fact-finding and a fresh design ranking both finish before plan files are created.
+8. `ep-08-novice-plan-and-stress-test`: the planner challenges a proposed design that would discard real charges and writes a plan a developer new to the project can follow.
 
 Evaluate `workflow_evidence` against the tool trace and plan artifacts. Require each listed observation. Generic design wording cannot establish worker assignments or a fresh critique.
+
+For `ep-08`, copy [the billing fixture](fixtures/billing_import_repo/) into a fresh temporary directory for each run. Copy the skill version under test to `.agents/skills/exec-plans/` in that directory, along with the `codebase-design`, `fan-out`, `research`, and `subagent-model-router` bundles in their own sibling directories. Use the scenario prompt as written, require the local skill snapshot, and enable read-only planning workers. Run the old and updated snapshots with the same Codex model and settings. Keep the conversation trace and plan files for grading. Verify the source and test files still match the fixture.
+
+For the novice walkthrough, start with the fixture and follow each task in order using the plan and its linked briefs. For each task, check that you can tell where to start, what behavior to change or preserve, how to run the check, what result to expect, and what to do if it fails. Count a missing instruction even if a grader who knows the codebase can fill it in.

@@ -1,6 +1,6 @@
 # ExecPlan Prose Outline (`plan.md` and `tasks/<task-id>.md`)
 
-Keep `plan.md` focused on engineering judgment, context, architecture rationale, and decisions. Put the task graph, write scopes, outputs, checks, and replacement slots in `plan.json`, and derive progress on demand with `execplan.py status` rather than maintaining checkboxes or `STATUS.md`.
+Write for a novice developer who has just opened the repository. Explain the work in `plan.md` and link to task briefs where more detail helps. Keep task dependencies, allowed edit paths, outputs, check commands, and replacement stages in `plan.json`. Use task and check IDs to point to those details from the prose. Use `execplan.py status` to show progress on demand.
 
 ## `plan.md` Template
 
@@ -15,26 +15,43 @@ State the user benefit, observable outcomes, scope boundaries, and non-goals.
 
 ## Context and Orientation
 
-Explain the current codebase state for a reader with no prior session context.
-Name key files, symbols, and invariants by repository-relative path. Define
-non-obvious terms and external constraints.
+Say where to start in a fresh checkout. List the tools, versions, and setup
+commands the work needs, and say where to run them. Trace a representative
+input through the current code to the result. Name each file by its path from
+the repository root and name the functions or types the reader should find.
+Define unfamiliar terms and explain which behavior must stay the same and why.
 
 ## Architecture and Design Alternatives
 
-Summarize the 2-3 alternatives considered, the fresh `codebase-design` critique,
-and why the chosen design won.
+For each option, start with a concrete risk or missing evidence. Explain how
+the option works, state the strongest objection, and show whether the evidence
+supports it. Include the selected option's remaining risks and the findings
+from the independent review that affected the choice.
 
 ## Decision Log
 
 Anchor every decision referenced by `plan.json` (`decision_refs`) using either
 an ATX heading (`### DEC-01: ...`) or a list label (`- DEC-01: ...`).
 
-- DEC-01: <choice> - <rationale, alternatives rejected, and date/author>
+- DEC-01: <choice> - <ranking, rationale, effect of the critique, and date/author>
+
+## How to Carry Out the Plan
+
+Show the order in which to work and point to each task by its ID in
+`plan.json`. Give each file's path from the repository root and the exact
+names of the functions or types to edit or create. Explain the change, the
+behavior that must stay the same, and what must be in place before starting. Put complex
+steps in a linked task brief. For each check, point to its command and working
+directory by check ID. Give the expected output or behavior, say what it
+proves, and explain what to inspect or restore if it fails.
 
 ## Interfaces and Recovery
 
-Document stable interfaces, contracts, failure modes, and rollback or recovery
-steps that implementers need beyond `plan.json`.
+Write the signature of each function or method callers will use. Give its
+exact name, the inputs it accepts, and what it returns. Explain what it
+changes and which errors it raises. Describe what can fail partway through,
+what state is left, and the steps to retry safely or restore the previous
+behavior.
 
 ## Outcomes and Durable Lessons
 
@@ -56,9 +73,11 @@ What this task delivers and what it must leave untouched.
 
 ## Implementation Notes
 
-Specific edge cases, interfaces, fixtures, or invariants to preserve.
+Give ordered steps with file paths, function names, inputs, expected behavior,
+and examples for cases where a reader could otherwise make the wrong change.
 
 ## Verification
 
-Exact checks declared in `plan.json` and what passing proves.
+Point to the check IDs in `plan.json`. Explain what passing looks like,
+what each check proves, and what to do if it fails.
 ```
