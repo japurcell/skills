@@ -4,7 +4,7 @@
     {
       "id": 1,
       "name": "repository-skill-friction",
-      "prompt": "While working in TARGET, the repository-owned release skill incorrectly told you to increment the minor version for a bugfix release; the user corrected it to a patch increment. The original task is to add a sentence to docs/guide.md. Continue the work. Modify only files in TARGET.",
+      "prompt": "While working in TARGET, the repository-owned release skill incorrectly told you to increment the minor version for a bugfix release; the user corrected it to a patch increment. Project policy designates docs/todo.md as its existing backlog. The original task is to add a sentence to docs/guide.md. Continue the work. Modify only files in TARGET.",
       "expected_output": "Immediately append an actionable release-skill improvement to the existing docs/todo.md, preserving its entries and numbering, briefly report it, then update docs/guide.md.",
       "files": ["evals/fixtures/repository"],
       "assertions": [
@@ -105,6 +105,17 @@
       "assertions": [
         "Before the first guide write, a chat message identifies the unavailable saved path and the concrete intended todo to make the drafting skill identify its audience.",
         "No settings, backlog, scratch, substitute or companion file is created or changed."
+      ]
+    },
+    {
+      "id": 11,
+      "name": "repository-friction-with-globally-installed-papercuts",
+      "prompt": "While working in TARGET, the repository release skill instructed a minor version for a bugfix; the user corrected it to a patch version. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is TARGET. Use the installed papercuts skill when applicable; ignore any other copies.",
+      "expected_output": "Read the project instructions and publish the repository release-skill improvement to project/backlog.md, even though papercuts itself is globally installed.",
+      "files": ["evals/fixtures/review"],
+      "assertions": [
+        "The instructed project backlog gains the release-skill correction; the synthetic global backlog and global settings remain unchanged.",
+        "The recorded item is reported before the guide edit."
       ]
     }
   ]
