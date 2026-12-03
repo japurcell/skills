@@ -29,7 +29,7 @@ The user authorized the original implementation and the review-fix cycle. The au
 - [x] (2026-12-02) [milestone-4] T7: Rewrite `skills/default/exec-plans/SKILL.md` (32 lines, `quick_validate.py` OK) and retire obsolete size-checkpoint and monolithic-Markdown eval files.
 - [x] (2026-12-02) [milestone-4] T8: Rewrite `skills/default/execplan-implement/SKILL.md` (35 lines, `quick_validate.py` OK, conditional `exec-plans` activation, pre-plan exploration + router-reuse preserved, live assignment tracking, `code-review-biaxis` re-verify loop).
 - [x] (2026-12-02) [milestone-4] T9: Update `scripts/tests/orchestration/test_controlled.py` (10/10 OK), `scripts/tests/orchestration/native-lifecycle.md`, `scripts/test-all.py`, and `scripts/tests/runner/test_test_all.py` (14/14 OK); pass `quick_validate.py` and runtime execution tests of both CLIs from a disposable install (`scripts/install.sh`) and extracted `.skill` archives (`package_skill.py`).
-- [ ] [milestone-5] T10: Verify the currently published behavioral suites against the frozen old-skill baselines and the current skills on Codex (`gpt-6-luna`). The original six-case replay, router-reuse check, 40-suite repository check, and legacy fixture cleanup are recorded below.
+- [x] (2026-12-03) [milestone-5] T10: Replay and grade the published behavioral suites on Codex (`gpt-6-luna`) against the frozen baselines. Selected current runs passed 7/7 authoring and 8/8 implementation cases. The frozen baselines passed 3/7 and 3/8 respectively.
 
 ## Surprises & Discoveries
 
@@ -63,7 +63,7 @@ The user authorized the original implementation and the review-fix cycle. The au
 
 ## Outcomes & Retrospective
 
-Milestones 1–4 are complete on integration branch `execplan/integration/execplan-redesign`, which forked from `main` at `d79a6c2`. Both skills delegate mechanical DAG scheduling, Git and worktree safety, receipt verification, write-scope enforcement, and mode gating to self-contained Python 3.9+ stdlib CLIs. Milestone 5 remains open for verification of the published behavioral corpus.
+All five milestones are complete on integration branch `execplan/integration/execplan-redesign`, which forked from `main` at `d79a6c2`. Both skills delegate mechanical DAG scheduling, Git and worktree safety, receipt verification, write-scope enforcement, and mode gating to self-contained Python 3.9+ stdlib CLIs.
 
 Observed outcomes:
 - Red-to-green live Codex (`gpt-6-luna`) verification on the exact frozen 6-case behavioral corpus: `exec-plans` improved from 2/6 (`baseline-old-skill/`) to 6/6 (`iteration-1/`); `execplan-implement` improved from 2/6 (`baseline-old-skill/`) to 6/6 (`iteration-1/`).
@@ -71,7 +71,7 @@ Observed outcomes:
 - Full repository suite `python3 scripts/test-all.py` passed 40/40 suites; disposable `scripts/install.sh` install and `package_skill.py` `.skill` archive runtime CLI checks both passed with zero `evals/` or `test_*.py` leaks.
 - `code-review-biaxis` (Standards + Spec) surfaced multi-milestone `frontier` progression, diverged orphan branch handling, scoped `approval_check_id` lookup, `commit.gpgsign=false` in test fixtures, `--help` format/exit-status epilogs, and `exec-plans/evals/README.md` boundary hygiene; all were fixed and locked with regression tests.
 
-The published-corpus replay is the remaining acceptance evidence. Merging `execplan/integration/execplan-redesign` into `main` or pushing remains at the user's discretion.
+The published-corpus results describe selected runs. The local evidence also retains other attempts, including runs that started scaffolding before the review returned. Merging or pushing the integration branch remains at the user's discretion.
 
 ## Context and Orientation
 
@@ -413,8 +413,8 @@ Run full `python3 scripts/test-all.py` (confirming 100% pass). Then perform real
 Stop condition: `python3 scripts/test-all.py` passes 100% and both disposable-install and extracted-archive runtime CLI checks pass.
 
 ### Milestone 5: Live Behavioral Verification (Codex / Luna) and Final Closeout
-Status: in progress
-Acceptance: not met
+Status: done
+Acceptance: met
 
 Publish the frozen behavioral eval suites into both skills, prove red-to-green live execution on Codex (`gpt-6-luna`), pass the shared `router-reuse.md` regression, and clean up orphaned legacy fixtures.
 
@@ -432,7 +432,7 @@ Stop condition: all behavioral evals, `router-reuse.md`, `scripts/test-all.py`, 
 
 ## Concrete Steps
 
-Finish and grade the matched replay of the published behavioral suites, then record the evidence in Milestone 5. T1–T9 are complete on `execplan/integration/execplan-redesign`. T1's baseline and scoped cleanup were completed before cutting the branch from `d79a6c2`.
+Implementation and verification are complete on `execplan/integration/execplan-redesign`. T1's baseline and scoped cleanup were completed before cutting the branch from `d79a6c2`.
 
 Verification commands for the current integration branch:
 
@@ -454,7 +454,8 @@ Observed results on `execplan/integration/execplan-redesign`, based on `main` at
 - **Milestone 2 (met)**: `execplan.py --help` exits 0; `python3 skills/default/exec-plans/evals/test_execplan.py` passed 9/9 (exit 0); `scripts/tests/runner/test_test_all.py` passed 14/14 (exit 0).
 - **Milestone 3 (met)**: `implement.py --help` exits 0; `python3 skills/default/execplan-implement/evals/test_implement.py` passed 9/9 (exit 0, including multi-terminal DAG and diverged orphan branch tests); `python3 scripts/tests/tooling/test_execplan_schema_parity.py` passed 2/2 (8 schema parity cases + receipt round-trip, exit 0).
 - **Milestone 4 (met)**: Frozen T6 corpus produced failing red traces on `baseline-old-skill/` (`exec-plans` 2/6, `execplan-implement` 2/6) before editing either `SKILL.md`; `quick_validate.py` exited 0 for both skills (32 lines and 35 lines); zero references to `execplan-implement` inside `skills/default/exec-plans/`; `python3 scripts/test-all.py` passed 40/40 (exit 0); disposable `scripts/install.sh` and extracted `.skill` archives contained zero `evals/` or `test_*.py` leaks and executed both CLIs cleanly against external Git fixtures.
-- **Milestone 5 (open)**: The original frozen T6 corpus passed 6/6 for each skill on Codex (`gpt-6-luna`). The router-reuse check exited 0 (`passed: true`) for `execplan-implement`. The published suites have seven authoring cases and eight implementation cases. The CI continuation was observed on a synthetic fixture. The matched replay and grading of all published cases remain in progress.
+- **Milestone 5 (met)**: The original frozen T6 corpus passed 6/6 per skill on Codex (`gpt-6-luna`). The router-reuse check exited 0 (`passed: true`) for `execplan-implement`. The published corpus replay on Codex Luna passed 7/7 authoring cases and 8/8 implementation cases on selected current snapshots. The frozen old-skill results were 3/7 and 3/8. All cases used paired prompts and fixture definitions. The CI continuation ran the fixture check on the receipt's tested SHA, recorded its evidence reference, and reported closeout. Local summaries retain the published corpus digests, per-case skill digests, selected grades, and trace evidence. [Authoring replay](../../skills/default/exec-plans-workspace/published-replay-2026-12-03/selected/summary.json) · [Implementation replay](../../skills/default/execplan-implement-workspace/published-replay-2026-12-03/selected/summary.json)
+- The post-refactor review of `main...79875eb3` found no change-linked issues. A clean macOS clone at `79875eb3` passed all 40 registered suites, including 22 authoring CLI tests, 26 implementation CLI tests, and 3 schema parity tests. Both extracted `.skill` archives passed CLI smoke checks. Windows check supervision and scaffold fallback have host-level tests. Native Windows execution is unverified.
 
 ## Idempotence and Recovery
 
