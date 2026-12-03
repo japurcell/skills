@@ -82,6 +82,10 @@ def _is_link_or_reparse(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or bool(reparse_flag and attributes & reparse_flag)
 
 
+def _is_safe_scaffold_destination(info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and not _is_link_or_reparse(info) and info.st_nlink == 1
+
+
 def _is_nonempty_str(value: Any) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
@@ -1304,7 +1308,7 @@ def cmd_init(args: argparse.Namespace) -> int:
             except OSError as exc:
                 print(f"error: cannot inspect scaffold destination {target}: {exc}", file=sys.stderr)
                 return 1
-            if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info) or info.st_nlink != 1:
+            if not _is_safe_scaffold_destination(info):
                 print(f"error: scaffold destination must be an unlinked regular file: {target}", file=sys.stderr)
                 return 1
 
@@ -1413,7 +1417,7 @@ def _verify_scaffold_destination(dir_fd: int, plan_dir: Path, name: str) -> None
         info = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
     except FileNotFoundError:
         return
-    if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info) or info.st_nlink != 1:
+    if not _is_safe_scaffold_destination(info):
         raise OSError(f"scaffold destination is no longer an unlinked regular file: {plan_dir / name}")
 
 
@@ -1429,7 +1433,7 @@ def _atomic_write_scaffold_windows(plan_dir: Path, name: str, content: str) -> N
             info = (physical_dir / name).lstat()
         except FileNotFoundError:
             return
-        if not stat.S_ISREG(info.st_mode) or _is_link_or_reparse(info) or info.st_nlink != 1:
+        if not _is_safe_scaffold_destination(info):
             raise OSError(f"scaffold destination is no longer an unlinked regular file: {physical_dir / name}")
 
     verify_destination()

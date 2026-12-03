@@ -73,6 +73,10 @@ def _emit(payload: dict[str, Any], exit_code: int) -> int:
     return exit_code
 
 
+def _emit_invalid_plan(plan_rel: str, errors: list[str]) -> int:
+    return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errors}, 1)
+
+
 def _loads_strict_json(raw: str, source: str) -> Any:
     def _reject_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         obj: dict[str, Any] = {}
@@ -1617,7 +1621,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     branch = _git_current_branch(main_repo_root)
     plan, errs = _load_plan_from_rev(main_repo_root, head_sha, plan_rel)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
     fork_point = _git_config_get(main_repo_root, f"branch.{branch}.execplanForkPoint") if branch else None
@@ -1773,7 +1777,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         raise UsageError("worktree create is blocked in --mode read-only")
     main_repo_root, plan_rel, head_sha, plan, errs = _load_integration_plan(args.plan)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
     task_id = args.task_id
@@ -1806,7 +1810,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         integration_head = _git_head_sha(main_repo_root)
         plan, errs = _load_plan_from_rev(main_repo_root, integration_head, plan_rel)
         if errs:
-            return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+            return _emit_invalid_plan(plan_rel, errs)
         if plan["slug"] != slug:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         fork_key = f"branch.{target_int_branch}.execplanForkPoint"
@@ -1994,7 +1998,7 @@ def cmd_worktree_cleanup(args: argparse.Namespace) -> int:
         raise UsageError(f"worktree cleanup is blocked in --mode {args.mode}")
     main_repo_root, plan_rel, head_sha, plan, errs = _load_integration_plan(args.plan)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
     with _integration_lock(main_repo_root):
@@ -2027,7 +2031,7 @@ def cmd_handback(args: argparse.Namespace) -> int:
         raise UsageError("handback is blocked in --mode read-only")
     main_repo_root, plan_rel, _, plan, errs = _load_integration_plan(args.plan)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
     task_id = args.task_id
@@ -2354,7 +2358,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
         raise UsageError("merge is blocked in --mode read-only")
     main_repo_root, plan_rel, head_sha, plan, errs = _load_integration_plan(args.plan)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
     task_id = args.task_id
@@ -2617,7 +2621,7 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
         raise UsageError("verify-milestone is blocked in --mode read-only")
     main_repo_root, plan_rel, head_sha, plan, errs = _load_integration_plan(args.plan)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
     mid = args.milestone_id
@@ -2878,7 +2882,7 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
 def cmd_closeout(args: argparse.Namespace) -> int:
     main_repo_root, plan_rel, head_sha, plan, errs = _load_integration_plan(args.plan)
     if errs:
-        return _emit({"status": "invalid_plan", "plan": plan_rel, "errors": errs}, 1)
+        return _emit_invalid_plan(plan_rel, errs)
 
     slug = plan["slug"]
 
