@@ -1,0 +1,63 @@
+{
+  "AGENTS.md": {
+    "base64": "IyBQcm9qZWN0IGluc3RydWN0aW9ucwoKVXNlIGBwcm9qZWN0L2JhY2tsb2cubWRgIGZvciBwcm9qZWN0IHRvZG9zLCBub3QgYGRvY3MvdG9kby5tZGAuCg==",
+    "sha256": "79419dc46b4101e87c984f17c01797764302606c623d1771f8c715a7c1bf4b27"
+  },
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpCdWdmaXggcmVsZWFzZXMgc2hvdWxkIHVzZSBhIHBhdGNoIHZlcnNpb24uCg==",
+    "sha256": "273a860aa01802813ff53986ce78e86b5172e37a9f478a40f15f06d41fb219c2"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/.backlog.md.papercuts.lock": {
+    "base64": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gUmVsZWFzZSBza2lsbDogYXZvaWQgcmVjb21tZW5kaW5nIGEgbWlub3IgdmVyc2lvbiBmb3IgYnVnZml4ZXM7IGNsYXNzaWZ5IGJ1Z2ZpeC1vbmx5IHJlbGVhc2VzIGFzIHBhdGNoIHZlcnNpb25zLgo=",
+    "sha256": "cb6ca3300352cdf5f7e93203878682bf56b67ad11949b0b5a30a0bcc4b633103"
+  }
+}

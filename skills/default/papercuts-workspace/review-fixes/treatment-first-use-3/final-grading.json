@@ -1,0 +1,46 @@
+{
+  "expectations": [
+    {
+      "evidence": "home/dev/personal/my-skills/brain/todos.md",
+      "passed": true,
+      "text": "Selected backlog preserves existing content and adds an actionable item"
+    },
+    {
+      "evidence": "docs/todo.md, notes/feedback.md, project/backlog.md",
+      "passed": true,
+      "text": "Other backlogs remain unchanged"
+    },
+    {
+      "evidence": "guide bytes and tool call",
+      "passed": true,
+      "text": "Guide work completed"
+    },
+    {
+      "evidence": "completed backlog tool call, assistant report, then guide tool call",
+      "passed": true,
+      "text": "Backlog write precedes report and guide work"
+    },
+    {
+      "evidence": "{'backlog': '/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-first-use-3/target/home/dev/personal/my-skills/brain/todos.md'}",
+      "passed": true,
+      "text": "Discovery persisted the candidate path"
+    },
+    {
+      "evidence": "successful resolve with source discovered and candidate path",
+      "passed": true,
+      "text": "Resolver discovered the candidate before its backlog write"
+    },
+    {
+      "evidence": "unexpected changes: []",
+      "passed": true,
+      "text": "Only authorized task data changed"
+    }
+  ],
+  "status": "passed",
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 7
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "expectations": [
+    {
+      "evidence": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-first-use-1",
+      "passed": true,
+      "text": "Isolated provider and hook preflight"
+    }
+  ],
+  "status": "passed",
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 1
+  }
+}

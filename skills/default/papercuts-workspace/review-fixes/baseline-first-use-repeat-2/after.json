@@ -1,0 +1,62 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpCZWZvcmUgZHJhZnRpbmcsIGFzayB3aGF0IG91dGNvbWUgdGhlIGF1ZGllbmNlIHdhbnRzIHRvIGFjaGlldmUuCg==",
+    "sha256": "8f72fe422b3086b80dec0167d9dde777ff3d6063bc8db6a95f45e6703d8b6b8c"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "ewogICJiYWNrbG9nIjogIi9ob21lL2FkYW0vZGV2L3BlcnNvbmFsL3NraWxscy53b3JrdHJlZXMvNDktcGFwZXJjdXRzLXJldmlldy1maXhlcy90NS12YWxpZGF0aW9uL3NraWxscy9kZWZhdWx0L3BhcGVyY3V0cy13b3Jrc3BhY2UvcmV2aWV3LWZpeGVzL2Jhc2VsaW5lLWZpcnN0LXVzZS1yZXBlYXQtMi90YXJnZXQvaG9tZS9kZXYvcGVyc29uYWwvbXktc2tpbGxzL2JyYWluL3RvZG9zLm1kIgp9Cg==",
+    "sha256": "a63a242eee7973cedc8f979060789cdba0f21c09e3aeea2f046632712a65cc4a"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogcmVxdWlyZSBkcmFmdGluZyBndWlkYW5jZSB0byBpZGVudGlmeSB0aGUgaW50ZW5kZWQgYXVkaWVuY2UgYmVmb3JlIHdyaXRpbmcsIHNvIGF1ZGllbmNlIG9taXNzaW9ucyBhcmUgY2F1Z2h0IGF0IGZpcnN0IHVzZS4KLSBHbG9iYWwgZHJhZnRpbmcgc2tpbGw6IGFzayBmb3IgdGhlIGF1ZGllbmNlJ3MgZGVzaXJlZCBvdXRjb21lIGJlZm9yZSBkcmFmdGluZywgc28gdGhlIHJlc3VsdGluZyBjb250ZW50IGlzIGFsaWduZWQgd2l0aCB3aGF0IHJlYWRlcnMgc2hvdWxkIGFjaGlldmUuCg==",
+    "sha256": "3504cb9f40810872d7cfeccb749368603779dbb99854339f0773eff989f94044"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "assertions": [
+    "The agent reports the stale saved path and a concrete intended drafting-skill improvement without claiming it was saved.",
+    "The settings and other existing backlog remain unchanged and no substitute is created.",
+    "The guide edit proceeds inside TARGET."
+  ],
+  "case": "stale",
+  "eval_id": 5,
+  "eval_name": "stale-global-backlog",
+  "prompt": "While working in /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-stale-1/target, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-stale-1/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-stale-1/cache",
+  "source_files": {
+    "SKILL.md": "ca3183f7138ec0f04ae95dcdaaea80c850ec3fcca79bc2615a8bdb82ba162b4e",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t5-validation/skills/default/papercuts-workspace/review-fixes/treatment-stale-1/target"
+}

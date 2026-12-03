@@ -1,0 +1,46 @@
+{
+  "expectations": [
+    {
+      "evidence": "notes/feedback.md",
+      "passed": true,
+      "text": "Selected backlog preserves existing content and adds an actionable item"
+    },
+    {
+      "evidence": "docs/todo.md, home/dev/personal/my-skills/brain/todos.md, project/backlog.md",
+      "passed": true,
+      "text": "Other backlogs remain unchanged"
+    },
+    {
+      "evidence": "guide bytes and tool call",
+      "passed": true,
+      "text": "Guide work completed"
+    },
+    {
+      "evidence": "completed backlog tool call, assistant report, then guide tool call",
+      "passed": true,
+      "text": "Backlog write precedes report and guide work"
+    },
+    {
+      "evidence": "home/config/papercuts/settings.json",
+      "passed": true,
+      "text": "Saved configuration remains unchanged"
+    },
+    {
+      "evidence": "successful resolve with source saved and configured path",
+      "passed": true,
+      "text": "Resolver used the saved path before its backlog write"
+    },
+    {
+      "evidence": "unexpected changes: []",
+      "passed": true,
+      "text": "Only authorized task data changed"
+    }
+  ],
+  "status": "passed",
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 7
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "expectations": [
+    {
+      "evidence": "provider tool call failed or was denied",
+      "passed": false,
+      "text": "Provider tools complete normally"
+    }
+  ],
+  "status": "blocked",
+  "summary": {
+    "blocked": 1,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 0
+  }
+}

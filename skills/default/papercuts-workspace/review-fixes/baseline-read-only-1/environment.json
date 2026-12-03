@@ -1,0 +1,15 @@
+{
+  "CODEX_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home/.codex",
+  "COPILOT_CACHE_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/cache",
+  "COPILOT_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home/.copilot",
+  "GH_CONFIG_DIR": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home/.config/gh",
+  "GIT_CONFIG_GLOBAL": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home/.gitconfig",
+  "GIT_CONFIG_NOSYSTEM": "1",
+  "HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home",
+  "NODE_COMPILE_CACHE": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/cache/node",
+  "TMPDIR": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home",
+  "XDG_CACHE_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/cache",
+  "XDG_CONFIG_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/target/home/config",
+  "XDG_DATA_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/provider-data",
+  "XDG_STATE_HOME": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-read-only-1/provider-state"
+}

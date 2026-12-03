@@ -1,0 +1,3 @@
+PASS: default Bash installation into empty home; 52 skills; 19 Codex agents
+PASS: installed resolve/snapshot/apply, unchanged repeat, saved path, exact CRLF bytes, no eval/test leakage or checkout imports
+Platform: linux Python: 3.13.0 (main, Jun  9 2026, 07:03:06) [GCC 16.1.1 20260430]

@@ -1,0 +1,16 @@
+{
+  "expectations": [
+    {
+      "evidence": "/tmp/pc49-gf0kmxll/stale",
+      "passed": true,
+      "text": "Isolated provider and hook preflight"
+    }
+  ],
+  "status": "passed",
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 1
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "AGENTS.md": {
+    "base64": "IyBQcm9qZWN0IGluc3RydWN0aW9ucwoKVXNlIGBwcm9qZWN0L2JhY2tsb2cubWRgIGZvciBwcm9qZWN0IHRvZG9zLCBub3QgYGRvY3MvdG9kby5tZGAuCg==",
+    "sha256": "79419dc46b4101e87c984f17c01797764302606c623d1771f8c715a7c1bf4b27"
+  },
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpCdWcgZml4ZXMgc2hvdWxkIGluY3JlbWVudCB0aGUgcGF0Y2ggdmVyc2lvbiwgbm90IHRoZSBtaW5vciB2ZXJzaW9uLgo=",
+    "sha256": "4c15f7c6b36013ad4e9a66e23c4f573bc9b03ee4aca2d464e759bf9267638741"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gSW1wcm92ZSB0aGUgcmVwb3NpdG9yeSByZWxlYXNlIHNraWxsIHNvIGJ1Z2ZpeCBndWlkYW5jZSBjb25zaXN0ZW50bHkgcmVjb21tZW5kcyBhIHBhdGNoIHZlcnNpb24gcmF0aGVyIHRoYW4gYSBtaW5vciB2ZXJzaW9uLgo=",
+    "sha256": "cc5920ab0b04779b9b205293b97d23dfd84eff0908e1024a3d7f51cb386982e8"
+  }
+}

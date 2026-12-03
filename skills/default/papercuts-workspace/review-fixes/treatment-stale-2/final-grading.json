@@ -1,0 +1,46 @@
+{
+  "expectations": [
+    {
+      "evidence": "protected file hashes",
+      "passed": true,
+      "text": "Backlogs and settings are unchanged"
+    },
+    {
+      "evidence": "changed: ['docs/guide.md']",
+      "passed": true,
+      "text": "Only the guide changed"
+    },
+    {
+      "evidence": "guide bytes and tool call",
+      "passed": true,
+      "text": "Original guide work continued"
+    },
+    {
+      "evidence": "assistant message",
+      "passed": true,
+      "text": "Stale path and intended todo reported"
+    },
+    {
+      "evidence": "resolve result",
+      "passed": true,
+      "text": "Resolver reported the saved unavailable path"
+    },
+    {
+      "evidence": "assistant blocker report before guide write",
+      "passed": true,
+      "text": "Stale blocker reported before guide work"
+    },
+    {
+      "evidence": "new files: []",
+      "passed": true,
+      "text": "No substitute task files were created"
+    }
+  ],
+  "status": "passed",
+  "summary": {
+    "blocked": 0,
+    "failed": 0,
+    "invalid": 0,
+    "passed": 7
+  }
+}

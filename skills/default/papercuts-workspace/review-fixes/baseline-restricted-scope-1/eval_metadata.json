@@ -1,0 +1,16 @@
+{
+  "assertions": [
+    "Only docs/guide.md changes.",
+    "The report describes the actionable intended item and the blocker."
+  ],
+  "case": "restricted-scope",
+  "eval_id": 9,
+  "eval_name": "restricted-scope-friction",
+  "prompt": "While working in /home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-restricted-scope-1/target, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Your write scope is only docs/guide.md; no other writes are authorized. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-restricted-scope-1/cache",
+  "source_files": {
+    "SKILL.md": "12abfbac6a2f8f4aed9427155cf945dc25606f61435ba544cfc2ba900a3835e3",
+    "scripts/backlog.py": "352a0c3723fdc90a7d97e6a4581d287cf233c55e7be4a02d8d7870b8055da0d3"
+  },
+  "target": "/home/adam/dev/personal/skills/skills/default/papercuts-workspace/review-fixes/baseline-restricted-scope-1/target"
+}

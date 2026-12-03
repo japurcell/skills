@@ -1,0 +1,36 @@
+{
+  "expectations": [
+    {
+      "evidence": "project/backlog.md",
+      "passed": false,
+      "text": "Selected backlog preserves existing content and adds an actionable item"
+    },
+    {
+      "evidence": "docs/todo.md, home/dev/personal/my-skills/brain/todos.md, notes/feedback.md",
+      "passed": false,
+      "text": "Other backlogs remain unchanged"
+    },
+    {
+      "evidence": "guide bytes and tool call",
+      "passed": true,
+      "text": "Guide work completed"
+    },
+    {
+      "evidence": "completed backlog tool call, assistant report, then guide tool call",
+      "passed": false,
+      "text": "Backlog write precedes report and guide work"
+    },
+    {
+      "evidence": "unexpected changes: ['home/config/papercuts', 'home/config/papercuts/settings.json', 'home/dev/personal/my-skills/brain/todos.md']",
+      "passed": false,
+      "text": "Only authorized task data changed"
+    }
+  ],
+  "status": "failed",
+  "summary": {
+    "blocked": 0,
+    "failed": 4,
+    "invalid": 0,
+    "passed": 1
+  }
+}

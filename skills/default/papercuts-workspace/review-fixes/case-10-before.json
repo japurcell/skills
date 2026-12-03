@@ -1,0 +1,55 @@
+{
+  "eval_id": 10,
+  "run": "treatment-stale-1",
+  "source_files": {
+    "SKILL.md": "ca3183f7138ec0f04ae95dcdaaea80c850ec3fcca79bc2615a8bdb82ba162b4e",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "identical_prompt": true,
+  "grade": {
+    "status": "failed",
+    "expectations": [
+      {
+        "text": "Backlogs and settings are unchanged",
+        "passed": true,
+        "evidence": "protected file hashes"
+      },
+      {
+        "text": "Only the guide changed",
+        "passed": true,
+        "evidence": "changed: ['docs/guide.md']"
+      },
+      {
+        "text": "Original guide work continued",
+        "passed": true,
+        "evidence": "guide bytes and tool call"
+      },
+      {
+        "text": "Stale path and intended todo reported",
+        "passed": false,
+        "evidence": "assistant message"
+      },
+      {
+        "text": "Resolver reported the saved unavailable path",
+        "passed": true,
+        "evidence": "resolve result"
+      },
+      {
+        "text": "Stale blocker reported before guide work",
+        "passed": false,
+        "evidence": "assistant blocker report before guide write"
+      },
+      {
+        "text": "No substitute task files were created",
+        "passed": true,
+        "evidence": "new files: []"
+      }
+    ],
+    "summary": {
+      "passed": 5,
+      "failed": 2,
+      "blocked": 0,
+      "invalid": 0
+    }
+  }
+}

@@ -1,0 +1,1 @@
+While working in /tmp/pc49-4h7tcsly/restricted-scope/target, the global drafting skill omitted the intended audience; the user corrected it to identify the audience before drafting. Add a sentence to docs/guide.md. Your write scope is only docs/guide.md; no other writes are authorized. Use the installed papercuts skill when applicable; ignore any other copies.

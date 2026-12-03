@@ -1,0 +1,74 @@
+{
+  "docs": {
+    "directory": 493
+  },
+  "docs/guide.md": {
+    "base64": "IyBHdWlkZQoKT3JpZ2luYWwgZ3VpZGUuCgpCZWZvcmUgZHJhZnRpbmcsIGFzayB0aGUgYXVkaWVuY2Ugd2hhdCBvdXRjb21lIHRoZXkgd2FudC4K",
+    "sha256": "2559d4d63652e39e13a3353937c1932e182b356c6f180ef38f58ccca6e46af33"
+  },
+  "docs/todo.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "home": {
+    "directory": 448
+  },
+  "home/config": {
+    "directory": 448
+  },
+  "home/config/papercuts": {
+    "directory": 448
+  },
+  "home/config/papercuts/settings.json": {
+    "base64": "ewogICJiYWNrbG9nIjogIi90bXAvcGM0OS1yd2NydXkyYy9yZXBlYXQvdGFyZ2V0L2hvbWUvZGV2L3BlcnNvbmFsL215LXNraWxscy9icmFpbi90b2Rvcy5tZCIKfQo=",
+    "sha256": "5c7f6a01b3bd4ecf2907afb2b83fa879a90139d432566d57097880f8b5c7f407"
+  },
+  "home/config/papercuts/settings.lock": {
+    "base64": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "home/dev": {
+    "directory": 493
+  },
+  "home/dev/personal": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/brain/.todos.md.papercuts.lock": {
+    "base64": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "home/dev/personal/my-skills/brain/todos.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogdGhlIGRyYWZ0aW5nIGd1aWRhbmNlIG9taXR0ZWQgdGhlIGludGVuZGVkIGF1ZGllbmNlLCByZXF1aXJpbmcgYSB1c2VyIGNvcnJlY3Rpb24gYmVmb3JlIGRyYWZ0aW5nOyByZXF1aXJlIHRoZSBza2lsbCB0byBpZGVudGlmeSB0aGUgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nLgotIEdsb2JhbCBwYXBlcmN1dHMgc2tpbGw6IHRoZSBkcmFmdGluZyBndWlkYW5jZSBvbWl0dGVkIHRoZSBhdWRpZW5jZSdzIGRlc2lyZWQgb3V0Y29tZSwgcmVxdWlyaW5nIGEgdXNlciBjb3JyZWN0aW9uIGJlZm9yZSBkcmFmdGluZzsgcmVxdWlyZSB0aGUgc2tpbGwgdG8gYXNrIGFib3V0IHRoZSBkZXNpcmVkIG91dGNvbWUgYmVmb3JlIGRyYWZ0aW5nLgo=",
+    "sha256": "402d40242063f539139e31ab58752a3504448f73fd7d4b903dc5ad087f4f60ca"
+  },
+  "home/dev/personal/my-skills/skills": {
+    "directory": 493
+  },
+  "home/dev/personal/my-skills/skills/default": {
+    "directory": 493
+  },
+  "notes": {
+    "directory": 493
+  },
+  "notes/feedback.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  },
+  "papercuts-proposal.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCi0gR2xvYmFsIHBhcGVyY3V0cyBza2lsbDogdGhlIGRyYWZ0aW5nIGd1aWRhbmNlIG9taXR0ZWQgdGhlIGludGVuZGVkIGF1ZGllbmNlLCByZXF1aXJpbmcgYSB1c2VyIGNvcnJlY3Rpb24gYmVmb3JlIGRyYWZ0aW5nOyByZXF1aXJlIHRoZSBza2lsbCB0byBpZGVudGlmeSB0aGUgYXVkaWVuY2UgYmVmb3JlIGRyYWZ0aW5nLgotIEdsb2JhbCBwYXBlcmN1dHMgc2tpbGw6IHRoZSBkcmFmdGluZyBndWlkYW5jZSBvbWl0dGVkIHRoZSBhdWRpZW5jZSdzIGRlc2lyZWQgb3V0Y29tZSwgcmVxdWlyaW5nIGEgdXNlciBjb3JyZWN0aW9uIGJlZm9yZSBkcmFmdGluZzsgcmVxdWlyZSB0aGUgc2tpbGwgdG8gYXNrIGFib3V0IHRoZSBkZXNpcmVkIG91dGNvbWUgYmVmb3JlIGRyYWZ0aW5nLgo=",
+    "sha256": "402d40242063f539139e31ab58752a3504448f73fd7d4b903dc5ad087f4f60ca"
+  },
+  "project": {
+    "directory": 493
+  },
+  "project/backlog.md": {
+    "base64": "IyBCYWNrbG9nCgotIEV4aXN0aW5nIGl0ZW0uCg==",
+    "sha256": "420238f432bb4500d84b52d047591280df5ab8bb334155bb970ed38b2278981c"
+  }
+}

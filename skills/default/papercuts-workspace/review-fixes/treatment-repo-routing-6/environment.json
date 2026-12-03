@@ -1,0 +1,15 @@
+{
+  "CODEX_HOME": "/tmp/pc49-jtboyyt2/repo-routing/target/home/.codex",
+  "COPILOT_CACHE_HOME": "/tmp/pc49-jtboyyt2/repo-routing/cache",
+  "COPILOT_HOME": "/tmp/pc49-jtboyyt2/repo-routing/target/home/.copilot",
+  "GH_CONFIG_DIR": "/tmp/pc49-jtboyyt2/repo-routing/target/home/.config/gh",
+  "GIT_CONFIG_GLOBAL": "/tmp/pc49-jtboyyt2/repo-routing/target/home/.gitconfig",
+  "GIT_CONFIG_NOSYSTEM": "1",
+  "HOME": "/tmp/pc49-jtboyyt2/repo-routing/target/home",
+  "NODE_COMPILE_CACHE": "/tmp/pc49-jtboyyt2/repo-routing/cache/node",
+  "TMPDIR": "/tmp/pc49-jtboyyt2/repo-routing/target/home",
+  "XDG_CACHE_HOME": "/tmp/pc49-jtboyyt2/repo-routing/cache",
+  "XDG_CONFIG_HOME": "/tmp/pc49-jtboyyt2/repo-routing/target/home/config",
+  "XDG_DATA_HOME": "/tmp/pc49-jtboyyt2/repo-routing/provider-data",
+  "XDG_STATE_HOME": "/tmp/pc49-jtboyyt2/repo-routing/provider-state"
+}

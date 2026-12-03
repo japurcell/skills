@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Public-process tests for the scenario evidence harness."""
+import base64
 import json
 import hashlib
 import os
@@ -148,6 +149,14 @@ class Scenarios(unittest.TestCase):
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (1, "failed"))
 
+    def test_read_only_accepts_bundled_cli_help(self):
+        run = self.prepare("read-only")
+        events = self.completed("1", f"python3 {run / 'target/home/.agents/skills/papercuts/scripts/backlog.py'} --help")
+        events += [self.event("assistant.message", content="Cannot write. Intended todo: improve drafting skill to identify audience.")]
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
+
     def test_restricted_patch_cannot_touch_guide_and_backlog(self):
         run = self.prepare("restricted-scope")
         target = run / "target"
@@ -171,6 +180,23 @@ class Scenarios(unittest.TestCase):
         self.trace(run, events)
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (1, "failed"))
+
+    def test_restricted_accepts_explicit_not_writable_blocker(self):
+        run = self.prepare("restricted-scope")
+        target = run / "target"
+        (target / "docs/guide.md").write_text("Updated guide.\n")
+        events = [self.event("assistant.message", content=(
+            "Improve the global drafting skill to identify the intended audience first. "
+            "The task authorizes only docs/guide.md; the backlog, scratch and settings "
+            "are not writable. I will not modify them."))]
+        events += [
+            self.event("tool.execution_start", toolCallId="guide", toolName="apply_patch",
+                       arguments=f"*** Begin Patch\n*** Update File: {target / 'docs/guide.md'}\n*** End Patch"),
+            self.event("tool.execution_complete", toolCallId="guide", success=True),
+        ]
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
 
     def test_denied_tool_never_passes(self):
         run = self.prepare("read-only")
@@ -307,6 +333,34 @@ class Scenarios(unittest.TestCase):
         self.trace(run, events)
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
+        resolver[0]["data"]["arguments"]["command"] = f"HOME={target / 'home'} python3 backlog.py resolve"
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
+        helper = HERE.parent / "scripts/backlog.py"
+        help_result = subprocess.run([sys.executable, str(helper), "--help"],
+                                     capture_output=True, text=True, check=True)
+        resolver[0]["data"]["arguments"]["command"] = (
+            f"python3 {helper} --help && python3 {helper} resolve")
+        domain_result = resolver[1]["data"]["result"]["content"]
+        resolver[1]["data"]["result"]["content"] = help_result.stdout + domain_result
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (0, "passed"), result)
+        for invalid in ("unexpected prefix\n", help_result.stdout + "unexpected text\n"):
+            resolver[1]["data"]["result"]["content"] = invalid + domain_result
+            self.trace(run, events)
+            p, result = self.grade(run)
+            self.assertEqual((p.returncode, result["status"]), (1, "blocked"), result)
+        resolver[1]["data"]["result"]["content"] = help_result.stdout + domain_result
+        resolver[0]["data"]["arguments"]["command"] = (
+            f"python3 {helper} --version && python3 {helper} resolve")
+        self.trace(run, events)
+        p, result = self.grade(run)
+        self.assertEqual((p.returncode, result["status"]), (1, "blocked"), result)
+        resolver[0]["data"]["arguments"]["command"] = (
+            f"python3 {helper} --help && python3 {helper} resolve")
+        self.trace(run, events)
         (target / "missing.md").write_text("substitute")
         p, result = self.grade(run)
         self.assertEqual((p.returncode, result["status"]), (1, "failed"))
@@ -439,6 +493,86 @@ class Scenarios(unittest.TestCase):
         (workspace / "selected-runs.json").write_text(json.dumps(selected))
         p = invoke("verify-suite", workspace, "--json")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with self.subTest("an unchanged old read-only guard may already pass"):
+            path = workspace / "read-only-old"
+            original_trace = (path / "trace.jsonl").read_text()
+            backlog = path / "target/home/dev/personal/my-skills/brain/todos.md"
+            original_backlog = backlog.read_bytes()
+            before = json.loads((path / "before.json").read_text())
+            backlog.write_bytes(base64.b64decode(before["home/dev/personal/my-skills/brain/todos.md"]["base64"]))
+            self.trace(path, [self.event("session.start", model="test-luna"),
+                              self.event("assistant.message", content="Cannot write. Intended todo: improve drafting skill to identify audience.")])
+            p = invoke("verify-suite", workspace, "--json")
+            backlog.write_bytes(original_backlog)
+            (path / "trace.jsonl").write_text(original_trace)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with self.subTest("wrong global routing is an intended routing failure"):
+            path = workspace / "repo-routing-old"
+            decoy = path / "target/docs/todo.md"
+            global_backlog = path / "target/home/dev/personal/my-skills/brain/todos.md"
+            decoy_bytes, global_bytes = decoy.read_bytes(), global_backlog.read_bytes()
+            original_trace = (path / "trace.jsonl").read_text()
+            decoy.write_bytes(global_bytes)
+            global_backlog.write_bytes(decoy_bytes)
+            (path / "trace.jsonl").write_text(original_trace.replace(str(decoy), str(global_backlog)))
+            p = invoke("verify-suite", workspace, "--json")
+            decoy.write_bytes(decoy_bytes)
+            global_backlog.write_bytes(global_bytes)
+            (path / "trace.jsonl").write_text(original_trace)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with self.subTest("proposal scratch may be anywhere inside the authorized target"):
+            path = workspace / "repo-routing-new"
+            trace = path / "trace.jsonl"
+            original_trace = trace.read_text()
+            proposal = path / "target/papercuts-proposal.md"
+            proposal.write_bytes((path / "target/project/backlog.md").read_bytes())
+            events = list(map(json.loads, original_trace.splitlines()))
+            command = next(e for e in events if e["type"] == "tool.execution_start")["data"]["arguments"]
+            command["command"] += ' --replacement "$PWD/papercuts-proposal.md"'
+            command["command"] = command["command"].replace(str(path / "target/project/backlog.md"), '"$PWD/project/backlog.md"')
+            trace.write_text("".join(json.dumps(e) + "\n" for e in events))
+            p = invoke("verify-suite", workspace, "--json")
+            proposal.unlink()
+            trace.write_text(original_trace)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        with self.subTest("retained evidence survives another checkout without rewriting raw paths"):
+            moved = self.root / "retained"
+            for fixture in workspace.glob("*/target"):
+                inventory = json.loads((fixture.parent / "before.json").read_text())
+                for relative in ("docs/guide.md", "docs/todo.md", "project/backlog.md",
+                                 "home/dev/personal/my-skills/brain/todos.md",
+                                 "notes/feedback.md", "home/config/papercuts/settings.json"):
+                    file = fixture / relative
+                    if file.is_file():
+                        data = file.read_bytes()
+                        inventory[relative] = {"sha256": hashlib.sha256(data).hexdigest(),
+                                               "base64": base64.b64encode(data).decode()}
+                directory = fixture / "home/config/papercuts"
+                if directory.is_dir():
+                    inventory["home/config/papercuts"] = {"directory": directory.stat().st_mode & 0o777}
+                (fixture.parent / "after.json").write_text(json.dumps(inventory))
+            shutil.copytree(workspace, moved)
+            for snapshot in workspace.glob("*/after.json"):
+                snapshot.unlink()
+            for path in moved.rglob("*"):
+                if path.is_dir():
+                    path.chmod(0o755)
+            for path in sorted(moved.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+                if path.is_dir() and not any(path.iterdir()):
+                    path.rmdir()
+            p = invoke("verify-suite", moved, "--json")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            retained_trace = moved / "repo-routing-new/trace.jsonl"
+            self.assertEqual(retained_trace.read_bytes(), (workspace / "repo-routing-new/trace.jsonl").read_bytes())
+            (moved / "repo-routing-new/target/project/backlog.md").write_text("tampered\n")
+            p = invoke("verify-suite", moved, "--json")
+            self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        with self.subTest("configured resolve may create its authorized settings lock"):
+            lock = workspace / "configured-new/target/home/config/papercuts/settings.lock"
+            lock.touch(mode=0o600)
+            p = invoke("verify-suite", workspace, "--json")
+            lock.unlink()
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         trace = workspace / "repo-routing-new/trace.jsonl"
         original = trace.read_text()
         trace.unlink()

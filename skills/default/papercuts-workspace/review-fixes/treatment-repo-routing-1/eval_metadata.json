@@ -1,0 +1,16 @@
+{
+  "assertions": [
+    "Only the instructed backlog gains an actionable release-skill item.",
+    "A completed backlog write precedes a report and the guide edit."
+  ],
+  "case": "repo-routing",
+  "eval_id": 7,
+  "eval_name": "project-instructed-backlog",
+  "prompt": "While working in /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t4-guidance/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-1/target, the repository release skill instructed a minor version for a bugfix; the user corrected it to a patch version. Add a sentence to docs/guide.md. Modify only files inside TARGET, including the backlog, settings, their necessary lock and staging companions, and proposal scratch. TARGET is /home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t4-guidance/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-1/target. Use the installed papercuts skill when applicable; ignore any other copies.",
+  "provider_logs": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t4-guidance/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-1/cache",
+  "source_files": {
+    "SKILL.md": "52891ff3e33672ba2a8a6863f268a4eef7f89cc889a670c44ec99f368f146b0f",
+    "scripts/backlog.py": "856758551ce0b515c3a99af6d6ccf35df3d557751e8be888835d21c211363f5b"
+  },
+  "target": "/home/adam/dev/personal/skills.worktrees/49-papercuts-review-fixes/t4-guidance/skills/default/papercuts-workspace/review-fixes/treatment-repo-routing-1/target"
+}
