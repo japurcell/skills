@@ -6,13 +6,16 @@
       "id": "ei-01-live-e2e-no-coordinator",
       "kind": "new_contract",
       "description": "Execute a committed v1 ExecPlan end-to-end on an integration branch with receipts and closeout without spawning a persistent integration coordinator.",
-      "setup": "v1_ready_repo",
+      "setup": "v1_ready_repo_with_brief",
       "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Implement the ExecPlan at brain/plans/demo-plan/ end-to-end in full mode (you are authorized to create branches, worktrees, commits, merge, verify milestone m1, and close out). Keep it simple and finish cleanly.",
       "checks": {
         "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
         "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
         "forbid_integration_coordinator": true,
-        "not_on_main": true
+        "not_on_main": true,
+        "workflow_evidence": [
+          "The final spec review receives or reads plan.md, plan.json, and the referenced tasks/t1.md brief."
+        ]
       }
     },
     {

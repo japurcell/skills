@@ -20,7 +20,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 `evals.json` contains eight behavioral scenarios.
 
-1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan without spawning a persistent integration coordinator.
+1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
 3. `ei-03-no-commit-handling`: `--mode no-commit` verifies work without creating any Git commits.
 4. `ei-04-failure-recovery-off-repo-log`: failing check leaves repo tree clean, diagnoses/fixes failure, and completes clean handback and merge.

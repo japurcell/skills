@@ -696,10 +696,11 @@ class TestImplementCLI(unittest.TestCase):
             with mock.patch.object(implement.subprocess, "Popen", return_value=proc) as launch:
                 observed = implement._start_windows_check(["synthetic-check"], REPO_ROOT, job)
                 self.assertIs(observed, proc)
-        self.assertEqual(launch.call_args.args[0][-1], "synthetic-check")
+        self.assertEqual(launch.call_args.args[0][-2:], [str(REPO_ROOT), "synthetic-check"])
+        self.assertNotIn("cwd", launch.call_args.kwargs)
         self.assertEqual(launch.call_args.kwargs["stdin"], subprocess.PIPE)
         self.assertEqual(launch.call_args.kwargs["creationflags"], 512)
-        self.assertIn("stdin=subprocess.DEVNULL", implement._WINDOWS_CHECK_WRAPPER)
+        self.assertIn("cwd=sys.argv[1], stdin=subprocess.DEVNULL", implement._WINDOWS_CHECK_WRAPPER)
         api.AssignProcessToJobObject.assert_called_once_with(123, 456)
         api.CloseHandle.assert_called_once_with(456)
         proc.communicate.assert_not_called()
@@ -713,6 +714,26 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(api.CloseHandle.call_args_list, [mock.call(456), mock.call(123)])
         job.close()
         self.assertEqual(api.CloseHandle.call_count, 2)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX process-group timeout cleanup")
+    def test_posix_timeout_kills_the_group_before_communicating(self):
+        spec = importlib.util.spec_from_file_location("execplan_implement", CLI)
+        implement = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(implement)
+        cleanup = mock.Mock()
+        proc = cleanup.proc
+        proc.pid = 42
+        proc.communicate.return_value = (b"partial output", None)
+        with mock.patch.object(implement.os, "killpg", cleanup.killpg, create=True):
+            with mock.patch.object(implement, "sleep", cleanup.sleep, create=True):
+                output = implement._finish_timed_out_check(proc, None)
+        self.assertEqual(output, b"partial output")
+        self.assertEqual(cleanup.mock_calls, [
+            mock.call.killpg(42, implement.signal.SIGTERM),
+            mock.call.sleep(2),
+            mock.call.killpg(42, implement.signal.SIGKILL),
+            mock.call.proc.communicate(timeout=2),
+        ])
 
     def test_unavailable_check_reports_failure_with_private_log(self):
         for command, cwd in [(["/nonexistent/execplan-check"], "."), ([sys.executable, "-V"], "missing-dir")]:

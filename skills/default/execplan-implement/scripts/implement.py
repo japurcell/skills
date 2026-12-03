@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from time import sleep
 from typing import Any, Iterator
 import unicodedata
 
@@ -1007,7 +1008,7 @@ import sys
 if sys.stdin.buffer.read(1) != b"1":
     sys.exit(125)
 try:
-    sys.exit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL))
+    sys.exit(subprocess.call(sys.argv[2:], cwd=sys.argv[1], stdin=subprocess.DEVNULL))
 except OSError as exc:
     print(f"Could not start check: {exc}", file=sys.stderr)
     sys.exit(127)
@@ -1015,11 +1016,11 @@ except OSError as exc:
 
 
 def _start_windows_check(cmd: list[str], cwd: Path, job: _WindowsCheckJob) -> subprocess.Popen[bytes]:
-    # Hold the wrapper before it can launch any check processes. The job only
-    # admits it while the launcher controls this private pipe.
+    # Hold the wrapper at its private pipe until it joins the job. Inherit the
+    # launcher's cwd so Windows searches for executables as it would directly.
     proc = subprocess.Popen(
-        [sys.executable, "-I", "-S", "-c", _WINDOWS_CHECK_WRAPPER, *cmd],
-        cwd=str(cwd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        [sys.executable, "-I", "-S", "-c", _WINDOWS_CHECK_WRAPPER, str(cwd), *cmd],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
     )
     assert proc.stdin is not None
@@ -1037,27 +1038,33 @@ def _start_windows_check(cmd: list[str], cwd: Path, job: _WindowsCheckJob) -> su
 def _finish_timed_out_check(
     proc: subprocess.Popen[bytes], job: _WindowsCheckJob | None,
 ) -> bytes:
-    try:
-        if job is None:
+    if job is None:
+        try:
             os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
         else:
-            proc.send_signal(signal.CTRL_BREAK_EVENT)
-    except OSError:
-        pass
-    try:
-        output, _ = proc.communicate(timeout=2)
-    except subprocess.TimeoutExpired:
-        if job is None:
+            # Keep the leader unreaped during the grace period. A descendant
+            # can outlive the leader without keeping its output pipes open.
+            sleep(2)
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-        else:
-            job.close()
+    else:
+        try:
+            proc.send_signal(signal.CTRL_BREAK_EVENT)
+        except OSError:
+            pass
         try:
             output, _ = proc.communicate(timeout=2)
-        except subprocess.TimeoutExpired as exc:
-            output = (exc.output or b"") + b"\nTimed-out check did not close its output pipes.\n"
+            return output
+        except subprocess.TimeoutExpired:
+            job.close()
+    try:
+        output, _ = proc.communicate(timeout=2)
+    except subprocess.TimeoutExpired as exc:
+        output = (exc.output or b"") + b"\nTimed-out check did not close its output pipes.\n"
     return output
 
 
