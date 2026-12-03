@@ -65,8 +65,6 @@ def _loads_strict_json(raw: str, source: str) -> Any:
 
     try:
         return json.loads(raw, object_pairs_hook=_reject_duplicates)
-    except UsageError:
-        raise
     except json.JSONDecodeError as exc:
         raise UsageError(f"{source}: invalid JSON: {exc}") from exc
 
@@ -367,19 +365,9 @@ def validate_plan_data(
             else:
                 milestone_prereqs[mid] = prereqs
 
-            checks_raw = m.get("required_checks")
-            milestone_checks[mid] = {}
-            if not isinstance(checks_raw, list):
-                errors.append(f"milestone {mid}: required_checks must be a list")
-            else:
-                for cidx, chk in enumerate(checks_raw):
-                    _validate_check(
-                        chk,
-                        owner=f"milestone {mid}.required_checks[{cidx}]",
-                        allow_external=True,
-                        seen=milestone_checks[mid],
-                        errors=errors,
-                    )
+            milestone_checks[mid] = _validate_required_checks(
+                m.get("required_checks"), owner=f"milestone {mid}", allow_external=True, errors=errors
+            )
 
     for mid, prereqs in milestone_prereqs.items():
         seen_p: set[str] = set()
@@ -478,19 +466,9 @@ def validate_plan_data(
                             f"task {tid}: output {out!r} is not matched by any write_scope pattern"
                         )
 
-            checks_raw = t.get("required_checks")
-            task_checks[tid] = {}
-            if not isinstance(checks_raw, list):
-                errors.append(f"task {tid}: required_checks must be a list")
-            else:
-                for cidx, chk in enumerate(checks_raw):
-                    _validate_check(
-                        chk,
-                        owner=f"task {tid}.required_checks[{cidx}]",
-                        allow_external=False,
-                        seen=task_checks[tid],
-                        errors=errors,
-                    )
+            task_checks[tid] = _validate_required_checks(
+                t.get("required_checks"), owner=f"task {tid}", allow_external=False, errors=errors
+            )
 
             dec_refs = t.get("decision_refs")
             if not isinstance(dec_refs, list) or not all(
@@ -554,6 +532,29 @@ def validate_plan_data(
         )
 
     return errors
+
+
+def _validate_required_checks(
+    checks: Any,
+    *,
+    owner: str,
+    allow_external: bool,
+    errors: list[str],
+) -> dict[str, dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    if not isinstance(checks, list):
+        errors.append(f"{owner}: required_checks must be a list")
+        return by_id
+
+    for index, check in enumerate(checks):
+        _validate_check(
+            check,
+            owner=f"{owner}.required_checks[{index}]",
+            allow_external=allow_external,
+            seen=by_id,
+            errors=errors,
+        )
+    return by_id
 
 
 def _validate_check(
@@ -1068,6 +1069,12 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _print_validation_errors(plan_rel: str, errors: list[str]) -> None:
+    print(f"INVALID: {plan_rel} ({len(errors)} error(s))")
+    for error in errors:
+        print(f"- {error}")
+
+
 def cmd_validate(args: argparse.Namespace) -> int:
     data, abs_plan_dir, plan_rel, repo_root, resolved_rev = _load_plan_source(
         args.plan_dir, args.rev
@@ -1089,14 +1096,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
             "errors": errors,
         }
         print(json.dumps(payload, indent=2))
+    elif valid:
+        rev_note = f" at {resolved_rev[:12]}" if resolved_rev else ""
+        print(f"OK: {plan_rel}{rev_note} (slug: {data.get('slug')})")
     else:
-        if valid:
-            rev_note = f" at {resolved_rev[:12]}" if resolved_rev else ""
-            print(f"OK: {plan_rel}{rev_note} (slug: {data.get('slug')})")
-        else:
-            print(f"INVALID: {plan_rel} ({len(errors)} error(s))")
-            for err in errors:
-                print(f"- {err}")
+        _print_validation_errors(plan_rel, errors)
     return 0 if valid else 1
 
 
@@ -1109,9 +1113,7 @@ def cmd_status(args: argparse.Namespace) -> int:
         if args.json:
             print(json.dumps({"valid": False, "plan_dir": plan_rel, "errors": errors}, indent=2))
         else:
-            print(f"INVALID: {plan_rel} ({len(errors)} error(s))")
-            for err in errors:
-                print(f"- {err}")
+            _print_validation_errors(plan_rel, errors)
         return 1
 
     # Determine reference commit for staleness checks if inside a Git repo

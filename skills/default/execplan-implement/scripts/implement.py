@@ -80,8 +80,6 @@ def _loads_strict_json(raw: str, source: str) -> Any:
 
     try:
         return json.loads(raw, object_pairs_hook=_reject_duplicates)
-    except UsageError:
-        raise
     except json.JSONDecodeError as exc:
         raise UsageError(f"{source}: invalid JSON: {exc}") from exc
 
@@ -208,6 +206,29 @@ def _check_cycles_and_reachability(
     return errors, trans
 
 
+def _validate_required_checks(
+    checks: Any,
+    *,
+    owner: str,
+    allow_external: bool,
+    errors: list[str],
+) -> dict[str, dict[str, Any]]:
+    by_id: dict[str, dict[str, Any]] = {}
+    if not isinstance(checks, list):
+        errors.append(f"{owner}: required_checks must be a list")
+        return by_id
+
+    for index, check in enumerate(checks):
+        _validate_check(
+            check,
+            owner=f"{owner}.required_checks[{index}]",
+            allow_external=allow_external,
+            seen=by_id,
+            errors=errors,
+        )
+    return by_id
+
+
 def _validate_check(
     chk: Any,
     *,
@@ -315,19 +336,9 @@ def validate_plan_data(data: Any, *, plan_rel: str) -> list[str]:
                 milestone_prereqs[mid] = []
             else:
                 milestone_prereqs[mid] = prereqs
-            checks_raw = m.get("required_checks")
-            milestone_checks[mid] = {}
-            if not isinstance(checks_raw, list):
-                errors.append(f"milestone {mid}: required_checks must be a list")
-            else:
-                for cidx, chk in enumerate(checks_raw):
-                    _validate_check(
-                        chk,
-                        owner=f"milestone {mid}.required_checks[{cidx}]",
-                        allow_external=True,
-                        seen=milestone_checks[mid],
-                        errors=errors,
-                    )
+            milestone_checks[mid] = _validate_required_checks(
+                m.get("required_checks"), owner=f"milestone {mid}", allow_external=True, errors=errors
+            )
 
     for mid, prereqs in milestone_prereqs.items():
         seen_p: set[str] = set()
@@ -423,19 +434,9 @@ def validate_plan_data(data: Any, *, plan_rel: str) -> list[str]:
                             f"task {tid}: output {out!r} is not matched by any write_scope pattern"
                         )
 
-            checks_raw = t.get("required_checks")
-            task_checks[tid] = {}
-            if not isinstance(checks_raw, list):
-                errors.append(f"task {tid}: required_checks must be a list")
-            else:
-                for cidx, chk in enumerate(checks_raw):
-                    _validate_check(
-                        chk,
-                        owner=f"task {tid}.required_checks[{cidx}]",
-                        allow_external=False,
-                        seen=task_checks[tid],
-                        errors=errors,
-                    )
+            task_checks[tid] = _validate_required_checks(
+                t.get("required_checks"), owner=f"task {tid}", allow_external=False, errors=errors
+            )
 
             dec_refs = t.get("decision_refs")
             if not isinstance(dec_refs, list) or not all(
@@ -818,6 +819,11 @@ def _git_show_bytes(cwd: Path, spec: str) -> bytes | None:
 def _git_is_ancestor(cwd: Path, anc: str, desc: str) -> bool:
     proc = _git(["merge-base", "--is-ancestor", anc, desc], cwd=cwd)
     return proc.returncode == 0
+
+
+def _git_ahead_count(cwd: Path, base: str, tip: str) -> int:
+    proc = _git(["rev-list", "--count", f"{base}..{tip}"], cwd=cwd)
+    return int(proc.stdout.decode().strip()) if proc.returncode == 0 else 0
 
 
 def _git_is_clean(cwd: Path, *, include_untracked: bool = True) -> bool:
@@ -1408,6 +1414,15 @@ def _unmet_milestone_prerequisite(
     return None
 
 
+def _terminal_milestone_ids(milestones: list[dict[str, Any]]) -> set[str]:
+    prerequisites = {
+        prerequisite
+        for milestone in milestones
+        for prerequisite in milestone["prerequisites"]
+    }
+    return {milestone["id"] for milestone in milestones} - prerequisites
+
+
 def _evaluate_closeout_blockers(
     main_repo_root: Path,
     head_sha: str,
@@ -1415,10 +1430,7 @@ def _evaluate_closeout_blockers(
     plan: dict[str, Any],
 ) -> list[str]:
     blockers: list[str] = []
-    depended_on: set[str] = set()
-    for m in plan["milestones"]:
-        depended_on.update(m["prerequisites"])
-    terminal_milestones = {m["id"] for m in plan["milestones"] if m["id"] not in depended_on}
+    terminal_milestones = _terminal_milestone_ids(plan["milestones"])
 
     for m in plan["milestones"]:
         mid = m["id"]
@@ -1502,10 +1514,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             merge_ready_ids.add(tid)
 
     # Milestone states (pass 1: compute met_milestones independent of array order)
-    depended_on: set[str] = set()
-    for m in plan["milestones"]:
-        depended_on.update(m["prerequisites"])
-    terminal_milestones = {m["id"] for m in plan["milestones"] if m["id"] not in depended_on}
+    terminal_milestones = _terminal_milestone_ids(plan["milestones"])
 
     loaded_mrecs: dict[str, dict[str, Any] | None] = {}
     met_milestones: set[str] = set()
@@ -1656,8 +1665,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                     1,
                 )
             dirty = not _git_is_clean(wt_path)
-            ahead_proc = _git(["rev-list", "--count", f"{integration_head}..HEAD"], cwd=wt_path)
-            ahead = int(ahead_proc.stdout.decode().strip()) if ahead_proc.returncode == 0 else 0
+            ahead = _git_ahead_count(wt_path, integration_head, "HEAD")
             base_sha = _git_head_sha(wt_path)
             if not dirty and ahead == 0:
                 _git(["merge", "--ff-only", integration_head], cwd=wt_path, check=True)
@@ -1705,9 +1713,9 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         wt_path.parent.mkdir(parents=True, exist_ok=True)
         branch_exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{wbranch}"], cwd=main_repo_root).returncode == 0
         if branch_exists:
-            ahead_proc = _git(["rev-list", "--count", f"{integration_head}..refs/heads/{wbranch}"], cwd=main_repo_root)
-            ahead = int(ahead_proc.stdout.decode().strip()) if ahead_proc.returncode == 0 else 0
-            branch_sha = _git(["rev-parse", f"refs/heads/{wbranch}"], cwd=main_repo_root, check=True).stdout.decode().strip()
+            worker_ref = f"refs/heads/{wbranch}"
+            ahead = _git_ahead_count(main_repo_root, integration_head, worker_ref)
+            branch_sha = _git(["rev-parse", worker_ref], cwd=main_repo_root, check=True).stdout.decode().strip()
             if ahead > 0 and not args.reset:
                 return _emit(
                     {

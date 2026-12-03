@@ -14,6 +14,7 @@ import unittest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 EXECPLAN_CLI = REPO_ROOT / "skills/default/exec-plans/scripts/execplan.py"
 IMPLEMENT_CLI = REPO_ROOT / "skills/default/execplan-implement/scripts/implement.py"
+PLAN_REL = "brain/plans/parity-demo"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -25,6 +26,21 @@ def git(cwd: Path, *args: str) -> str:
         check=True,
     )
     return proc.stdout.strip()
+
+
+def create_plan_repo(directory: str, raw_json: str) -> Path:
+    repo = Path(directory) / "repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "commit.gpgsign", "false")
+    plan_dir = repo / PLAN_REL
+    (plan_dir / "tasks").mkdir(parents=True)
+    (plan_dir / "plan.md").write_text("# Parity\n\n- DEC-01: Valid anchor.\n", encoding="utf-8")
+    (plan_dir / "tasks/t1.md").write_text("# T1\n", encoding="utf-8")
+    (plan_dir / "plan.json").write_text(raw_json, encoding="utf-8")
+    return repo
 
 
 def base_plan() -> dict:
@@ -84,30 +100,19 @@ def base_plan() -> dict:
 class TestExecPlanSchemaParity(unittest.TestCase):
     def check_case(self, raw_json: str, expected_exit: int) -> None:
         with tempfile.TemporaryDirectory(prefix="parity-") as tmp:
-            repo = Path(tmp) / "repo"
-            repo.mkdir()
-            git(repo, "init", "-b", "main")
-            git(repo, "config", "user.name", "Test")
-            git(repo, "config", "user.email", "test@example.com")
-            git(repo, "config", "commit.gpgsign", "false")
-            plan_rel = "brain/plans/parity-demo"
-            pdir = repo / plan_rel
-            (pdir / "tasks").mkdir(parents=True)
-            (pdir / "plan.md").write_text("# Parity\n\n- DEC-01: Valid anchor.\n", encoding="utf-8")
-            (pdir / "tasks/t1.md").write_text("# T1\n", encoding="utf-8")
-            (pdir / "plan.json").write_text(raw_json, encoding="utf-8")
+            repo = create_plan_repo(tmp, raw_json)
             git(repo, "add", "-A")
             git(repo, "commit", "-m", "commit plan")
 
             r_exec = subprocess.run(
-                [sys.executable, str(EXECPLAN_CLI), "validate", plan_rel, "--rev", "HEAD", "--json"],
+                [sys.executable, str(EXECPLAN_CLI), "validate", PLAN_REL, "--rev", "HEAD", "--json"],
                 cwd=str(repo),
                 capture_output=True,
                 text=True,
                 timeout=15,
             )
             r_impl = subprocess.run(
-                [sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "frontier"],
+                [sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "frontier"],
                 cwd=str(repo),
                 capture_output=True,
                 text=True,
@@ -115,7 +120,6 @@ class TestExecPlanSchemaParity(unittest.TestCase):
             )
             self.assertEqual(r_exec.returncode, expected_exit, f"execplan: {r_exec.stdout}\n{r_exec.stderr}")
             self.assertEqual(r_impl.returncode, expected_exit, f"implement: {r_impl.stdout}\n{r_impl.stderr}")
-            self.assertEqual(r_exec.returncode, r_impl.returncode)
 
     def test_parity_matrix(self):
         cases: list[tuple[str, str, int]] = []
@@ -140,7 +144,7 @@ class TestExecPlanSchemaParity(unittest.TestCase):
 
         # 5. Reserved control path in write_scope -> 1
         reserved = base_plan()
-        reserved["tasks"][0]["write_scope"].append("brain/plans/parity-demo/receipts/**")
+        reserved["tasks"][0]["write_scope"].append(f"{PLAN_REL}/receipts/**")
         cases.append(("reserved_plan_path", json.dumps(reserved), 1))
 
         # 6. Replacement original overlap -> 1
@@ -168,42 +172,31 @@ class TestExecPlanSchemaParity(unittest.TestCase):
 
     def test_receipt_round_trip_between_implement_and_execplan_status(self):
         with tempfile.TemporaryDirectory(prefix="parity-rt-") as tmp:
-            repo = Path(tmp) / "repo"
-            repo.mkdir()
-            git(repo, "init", "-b", "main")
-            git(repo, "config", "user.name", "Test")
-            git(repo, "config", "user.email", "test@example.com")
-            git(repo, "config", "commit.gpgsign", "false")
-            plan_rel = "brain/plans/parity-demo"
             plan = base_plan()
             plan["milestones"] = [
                 {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []}
             ]
             plan["tasks"] = [plan["tasks"][0]]
-            pdir = repo / plan_rel
-            (pdir / "tasks").mkdir(parents=True)
-            (pdir / "plan.md").write_text("# Parity\n\n- DEC-01: Valid anchor.\n", encoding="utf-8")
-            (pdir / "tasks/t1.md").write_text("# T1\n", encoding="utf-8")
-            (pdir / "plan.json").write_text(json.dumps(plan, indent=2) + "\n", encoding="utf-8")
+            repo = create_plan_repo(tmp, json.dumps(plan, indent=2) + "\n")
             (repo / "src").mkdir()
             (repo / "src/a.py").write_text("x = 1\n", encoding="utf-8")
             git(repo, "add", "-A")
             git(repo, "commit", "-m", "init")
 
             wt = json.loads(subprocess.check_output(
-                [sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "worktree", "create", "t1"],
+                [sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "worktree", "create", "t1"],
                 cwd=str(repo), text=True,
             ))
             wt_path = Path(wt["path"])
             (wt_path / "src/a.py").write_text("x = 2\n", encoding="utf-8")
             git(wt_path, "add", "src/a.py")
             git(wt_path, "commit", "-m", "t1")
-            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "handback", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
-            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "merge", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
-            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", plan_rel, "verify-milestone", "m1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "handback", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "merge", "t1"], cwd=str(repo), stdout=subprocess.DEVNULL)
+            subprocess.check_call([sys.executable, str(IMPLEMENT_CLI), "--plan", PLAN_REL, "verify-milestone", "m1"], cwd=str(repo), stdout=subprocess.DEVNULL)
 
             st = json.loads(subprocess.check_output(
-                [sys.executable, str(EXECPLAN_CLI), "status", plan_rel, "--rev", "HEAD", "--json"],
+                [sys.executable, str(EXECPLAN_CLI), "status", PLAN_REL, "--rev", "HEAD", "--json"],
                 cwd=str(repo), text=True,
             ))
             self.assertEqual(st["tasks"][0]["status"], "done")

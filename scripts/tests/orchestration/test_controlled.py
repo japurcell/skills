@@ -33,10 +33,9 @@ class ControlledOrchestrationTests(unittest.TestCase):
     def test_simulated_inverse_completion_is_admitted_before_expiry(self):
         # Offline host trace: delivery and observation are distinct; no native
         # timing or host notification capability is asserted by this fixture.
-        for caller in ('delegate-to-subagents',):
-            guidance = (ROOT / 'skills/default' / caller / 'SKILL.md').read_text()
-            self.assertIn('Drain delivered completions before expiring assignments', guidance)
-            self.assertIn('Refresh after completion, a registry mutation, a deadline or an interruption', guidance)
+        guidance = (ROOT / 'skills/default/delegate-to-subagents/SKILL.md').read_text()
+        self.assertIn('Drain delivered completions before expiring assignments', guidance)
+        self.assertIn('Refresh after completion, a registry mutation, a deadline or an interruption', guidance)
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / 'state.json'
             run_scheduler(state, 'register', 'silent', 'worker-silent', 'work', '--deadline', '10', '--grace', '5', '--now', '0')
