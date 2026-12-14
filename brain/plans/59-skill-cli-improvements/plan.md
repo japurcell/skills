@@ -74,4 +74,9 @@ For a failed task retain its isolated changes and logs, inspect its base and ret
 
 ## Outcomes and Durable Lessons
 
-Planned at `23dd48b6`. Implementation and seven decisions are pending. At closeout link the verified evidence index here, report shipped and deferred results separately, and transfer durable guidance into the owning skills or indexed brain notes before archival.
+The [verified evidence index](../../audits/59-skill-cli/index.md) records all seven decisions.
+
+- Shipped the ExecPlan review baseline check, diagnostics for unavailable model routes, and read-only todo validation.
+- Deferred assignment enforcement, instruction inventory, council attempt attribution, and the ruminate invocation change. Each decision note records the comparison and what evidence would reopen it.
+
+The owning skills and the range evaluation procedure record the durable workflow changes. The range evaluation verifies the actual starting branch and review commands because fixture defaults and reviewer summaries can conceal which commits were examined.
