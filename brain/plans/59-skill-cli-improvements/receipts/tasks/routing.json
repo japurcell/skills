@@ -3,7 +3,7 @@
   "kind": "task",
   "task_id": "routing",
   "base_sha": "0d1e0e7840990155f036f200cbf7814638ea5c3e",
-  "tested_sha": "dc1a0ffc793457847a53f7210189a2b83ed1d96e",
+  "tested_sha": "24380ee7e90ee2d44d3a27d17bca99a6ba0e131d",
   "dirty": false,
   "outputs": [
     "brain/audits/59-skill-cli/routing.md",
@@ -50,5 +50,5 @@
     }
   ],
   "outcome": "pass",
-  "recorded_at": "2026-12-14T18:38:57Z"
+  "recorded_at": "2026-12-14T18:45:55Z"
 }
