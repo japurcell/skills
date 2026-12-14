@@ -10,16 +10,19 @@ Move deterministic mechanics out of prose into a self-contained, executable CLI 
 ## 1. Triage First
 
 Confirm a CLI earns its keep before touching any files:
+
 - Extract when the skill contains repeatable, rule-based logic whose output is determined by its inputs (such as calculations, scoring/routing tables, parsing or transformation, graph/ordering, schema/path validation, state derivation, structured reporting, mode gating, or file/Git/API operations) that prose enforces unreliably or expensively.
 - If the skill is already pure judgment, or an existing tool already handles the mechanics, recommend keeping prose (or invoking the existing tool directly) and stop. Leave files untouched.
 
 ## 2. Cut Mechanics from Judgment
 
 Map every behavioral rule in the target `SKILL.md` into two columns before deleting any prose:
+
 - **Mechanics -> `<skill-dir>/scripts/<cli>.py`**: any repeatable, input-determined logic (for example, calculations, decision tables, parsing/filtering/formatting, templating, schema/path validation, state derivation, check execution with timeouts, structured JSON output, authorization/mode gating, or idempotent file/Git/API operations).
 - **Judgment -> `SKILL.md`**: triage, design trade-offs, clarifying questions, writing code or prose, diagnosing failures, reviewing scope/quality, and deciding when to escalate.
 
 Design boundaries:
+
 - **Stateless over existing truth**: derive status and readiness from existing artifacts, receipts, or Git objects rather than a shadow state file or generated `STATUS.md` that drifts.
 - **Self-contained bundles**: keep sibling skills decoupled behind a versioned data contract (e.g., `schema_version: 1` + `references/schema.md`) rather than cross-skill imports or subprocess hops.
 
@@ -28,6 +31,11 @@ Design boundaries:
 Activate the `codebase-design` skill to compare 2-3 command shapes and prefer fewer, deeper commands over chatty wrappers.
 
 Implement `<skill-dir>/scripts/<cli>.py` with these invariants:
+
+Activate the `codebase-design` skill to compare 2-3 command shapes and prefer fewer, deeper commands over chatty wrappers.
+
+Implement `<skill-dir>/scripts/<cli>.py` with these invariants:
+
 - **Zero-install default**: use Python 3.9+ stdlib (`#!/usr/bin/env python3`, mode `0755`, `from __future__ import annotations`, `allow_abbrev=False`). Document any required external dependency and verify availability on startup.
 - **Self-documenting `--help`**: document usage, options, input/output formats, and exit statuses (`0` success, `1` domain/validation failure, `2` usage/malformed-input/mode error, `130`/`143` signals) so agents run `--help` instead of loading script source into context.
 - **Clean streams & strict parsing**: emit primary output (or a single JSON object when `--json` / JSON-first) on `stdout` for exits `0` and `1`; emit actionable exit-`2` diagnostics on `stderr` with empty `stdout`. Reject duplicate JSON keys and handle `BrokenPipeError` without tracebacks.
