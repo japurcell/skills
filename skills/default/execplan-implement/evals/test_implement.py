@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -180,6 +182,28 @@ class TestImplementCLI(unittest.TestCase):
         payload = json.loads(proc.stdout) if proc.stdout.strip() else None
         return proc.returncode, payload, proc.stderr
 
+    def make_range_repo(self) -> tuple[Path, str, str, str]:
+        repo = self.make_repo(make_plan())
+        base = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-b", "execplan/integration/demo-plan")
+        (repo / "unrelated.txt").write_text("B unrelated work\n", encoding="utf-8")
+        git(repo, "add", "unrelated.txt")
+        git(repo, "commit", "-m", "B unrelated work")
+        git(repo, "checkout", "main")
+        git(repo, "merge", "--ff-only", "execplan/integration/demo-plan")
+        (repo / "plan-tip.txt").write_text("C plan tip\n", encoding="utf-8")
+        git(repo, "add", "plan-tip.txt")
+        git(repo, "commit", "-m", "C plan tip")
+        head = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "execplan/integration/demo-plan")
+        git(repo, "merge", "--ff-only", head)
+        git(repo, "config", "branch.execplan/integration/demo-plan.execplanForkPoint", base)
+        git(repo, "checkout", "main")
+        (repo / "main-only.txt").write_text("main advances after C\n", encoding="utf-8")
+        git(repo, "add", "main-only.txt")
+        git(repo, "commit", "-m", "main later tip")
+        return repo, base, head, git(repo, "rev-parse", "HEAD")
+
     def test_frontier_selects_ready_milestone_before_blocked_or_external(self):
         plan = make_plan(with_ci=True)
         plan["milestones"].insert(0, {"id": "m2", "title": "Dependent", "prerequisites": ["m1"], "required_checks": []})
@@ -222,6 +246,356 @@ class TestImplementCLI(unittest.TestCase):
         rc, frontier, err = self.run_cli(repo, *args, "frontier")
         self.assertEqual(rc, 0, err)
         self.assertEqual(frontier["integration_fork_point"], base)
+
+    def test_fresh_execution_pins_selected_branch_and_reports_older_fork(self):
+        repo, fork, baseline, main_tip = self.make_range_repo()
+        before = git(repo, "rev-list", "--all", "--count")
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--mode", "full",
+            "--branch", "execplan/integration/demo-plan", "worktree", "create", "t1",
+            "--start-execution", baseline,
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(result["status"], "created")
+        self.assertEqual(result["base_sha"], baseline)
+        self.assertEqual(git(repo, "branch", "--show-current"), "execplan/integration/demo-plan")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), baseline)
+        self.assertEqual(git(repo, "rev-parse", "main"), main_tip)
+        info = result["review_range"]
+        self.assertEqual(info["branch"], "execplan/integration/demo-plan")
+        self.assertEqual(info["head"], baseline)
+        self.assertEqual(info["fork"], fork)
+        self.assertEqual(info["baseline"], baseline)
+        self.assertEqual(info["relationship"], "older_fork")
+        self.assertEqual(info["extra_range"], f"{fork}..{baseline}")
+        self.assertEqual(info["changed_file_count"], 2)
+        self.assertEqual(info["reason"], "range evidence verified")
+        key = "branch.execplan/integration/demo-plan.execplanBaseline-demo-plan"
+        record = json.loads(git(repo, "config", "--local", "--get", key))
+        self.assertEqual(record, {
+            "branch": "execplan/integration/demo-plan",
+            "plan_path": "brain/plans/demo-plan",
+            "slug": "demo-plan",
+            "initial_sha": baseline,
+            "blob_ids": {
+                "brain/plans/demo-plan/plan.json": git(repo, "rev-parse", f"{baseline}:brain/plans/demo-plan/plan.json"),
+                "brain/plans/demo-plan/plan.md": git(repo, "rev-parse", f"{baseline}:brain/plans/demo-plan/plan.md"),
+            },
+        })
+        self.assertEqual(git(repo, "rev-list", "--all", "--count"), before)
+
+    def test_fresh_start_rejects_bad_tip_duplicate_fork_and_resume_without_mutation(self):
+        for failure in ("bad_tip", "duplicate_fork", "malformed_multiline_fork", "worker_exists", "conflicting_baseline"):
+            with self.subTest(failure=failure):
+                repo, _fork, baseline, _main_tip = self.make_range_repo()
+                if failure == "duplicate_fork":
+                    git(repo, "config", "--add", "branch.execplan/integration/demo-plan.execplanForkPoint", baseline)
+                elif failure == "malformed_multiline_fork":
+                    git(repo, "config", "branch.execplan/integration/demo-plan.execplanForkPoint", "not-a-sha\nsecond-line")
+                elif failure == "worker_exists":
+                    git(repo, "branch", "execplan/tasks/demo-plan/t1", baseline)
+                elif failure == "conflicting_baseline":
+                    git(repo, "config", "branch.execplan/integration/demo-plan.execplanBaseline-demo-plan", "malformed")
+                args = [
+                    "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+                    "execplan/integration/demo-plan", "worktree", "create", "t1",
+                    "--start-execution", "f" * 40 if failure == "bad_tip" else baseline,
+                ]
+                before_head = git(repo, "rev-parse", "HEAD")
+                before_branches = git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+                before_config = git(repo, "config", "--local", "--list")
+                rc, result, err = self.run_cli(repo, *args)
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(result["status"], "start_rejected")
+                self.assertEqual(git(repo, "rev-parse", "HEAD"), before_head)
+                self.assertEqual(git(repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"), before_branches)
+                self.assertEqual(git(repo, "config", "--local", "--list"), before_config)
+                self.assertFalse((repo.parent / f"{repo.name}.worktrees").exists())
+
+    def test_fresh_start_rejects_changed_plan_prose_without_switching_or_config(self):
+        repo = self.make_repo(make_plan())
+        source = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-b", "execplan/integration/demo-plan")
+        p = repo / "brain/plans/demo-plan/plan.md"
+        p.write_text(p.read_text(encoding="utf-8") + "\nDifferent prose.\n", encoding="utf-8")
+        git(repo, "add", str(p.relative_to(repo)))
+        git(repo, "commit", "-m", "different plan prose")
+        target = git(repo, "rev-parse", "HEAD")
+        git(repo, "config", "branch.execplan/integration/demo-plan.execplanForkPoint", source)
+        git(repo, "checkout", "main")
+        before = git(repo, "rev-parse", "HEAD")
+        config = git(repo, "config", "--local", "--list")
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
+            "worktree", "create", "t1", "--start-execution", target,
+        )
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "start_rejected")
+        self.assertIn("contract", result["reason"])
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+        self.assertEqual(git(repo, "config", "--local", "--list"), config)
+
+    def test_fresh_start_can_create_new_main_branch_in_no_commit_mode(self):
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--mode", "no-commit",
+            "--branch", "execplan/integration/demo-plan", "worktree", "create", "t1",
+            "--start-execution", baseline,
+        )
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(result["review_range"]["relationship"], "equal")
+        self.assertEqual(git(repo, "rev-parse", "execplan/integration/demo-plan"), baseline)
+        worker = Path(result["path"])
+        (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+        self.assertEqual(self.run_cli(repo, "--plan", "brain/plans/demo-plan", "--mode", "no-commit",
+                                      "handback", "t1")[0], 0)
+        self.assertEqual(git(repo, "rev-parse", "execplan/tasks/demo-plan/t1"), baseline)
+
+    def test_fresh_contract_includes_referenced_brief_blob(self):
+        plan = make_plan()
+        plan["tasks"][0]["brief_file"] = "tasks/t1.md"
+        repo = self.make_repo(plan)
+        pdir = repo / "brain/plans/demo-plan/tasks"
+        pdir.mkdir()
+        (pdir / "t1.md").write_text("original brief\n", encoding="utf-8")
+        git(repo, "add", "brain/plans/demo-plan/tasks/t1.md")
+        git(repo, "commit", "-m", "add task brief")
+        source = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", "-b", "execplan/integration/demo-plan")
+        (pdir / "t1.md").write_text("changed brief, same JSON\n", encoding="utf-8")
+        git(repo, "add", "brain/plans/demo-plan/tasks/t1.md")
+        git(repo, "commit", "-m", "change only task brief")
+        target = git(repo, "rev-parse", "HEAD")
+        git(repo, "config", "branch.execplan/integration/demo-plan.execplanForkPoint", source)
+        git(repo, "checkout", "main")
+        before = git(repo, "rev-parse", "HEAD")
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
+            "worktree", "create", "t1", "--start-execution", target,
+        )
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "start_rejected")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
+
+    def test_clone_without_local_baseline_keeps_range_unknown(self):
+        repo, _fork, baseline, _main_tip = self.make_range_repo()
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline,
+        )
+        self.assertEqual(rc, 0, err)
+        clone = repo.parent / "clone"
+        subprocess.run(["git", "clone", "--quiet", str(repo), str(clone)], check=True, capture_output=True)
+        git(clone, "checkout", "-q", "execplan/integration/demo-plan")
+        rc, frontier, err = self.run_cli(clone, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "unknown")
+
+    def test_global_fork_config_is_not_used_as_local_range_evidence(self):
+        repo, _fork, baseline, _main_tip = self.make_range_repo()
+        rc, _created, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline,
+        )
+        self.assertEqual(rc, 0, err)
+        git(repo, "config", "--local", "--unset-all",
+            "branch.execplan/integration/demo-plan.execplanForkPoint")
+        global_config = repo.parent / "global.gitconfig"
+        global_config.write_text(
+            '[branch "execplan/integration/demo-plan"]\n'
+            f"\texecplanForkPoint = {baseline}\n", encoding="utf-8")
+        env = os.environ.copy()
+        env["GIT_CONFIG_GLOBAL"] = str(global_config)
+        rc, frontier, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier", env=env)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "unknown")
+
+    def test_review_range_reports_divergence_and_shallow_history_as_unknown(self):
+        repo, fork, baseline, _main_tip = self.make_range_repo()
+        branch = "execplan/integration/demo-plan"
+        key = f"branch.{branch}.execplanBaseline-demo-plan"
+        blobs = {path: git(repo, "rev-parse", f"{baseline}:{path}") for path in
+                 ("brain/plans/demo-plan/plan.json", "brain/plans/demo-plan/plan.md")}
+        record = json.dumps({"branch": branch, "plan_path": "brain/plans/demo-plan", "slug": "demo-plan",
+                             "initial_sha": baseline, "blob_ids": blobs}, separators=(",", ":"))
+        git(repo, "config", key, record)
+        git(repo, "checkout", branch)
+        git(repo, "checkout", "-b", "fork/divergent", fork)
+        (repo / "fork.txt").write_text("divergent\n", encoding="utf-8")
+        git(repo, "add", "fork.txt")
+        git(repo, "commit", "-m", "divergent fork")
+        divergent = git(repo, "rev-parse", "HEAD")
+        git(repo, "checkout", branch)
+        git(repo, "config", f"branch.{branch}.execplanForkPoint", divergent)
+        rc, frontier, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "divergent")
+
+        shallow = repo.parent / "shallow"
+        url = f"file://{repo}"
+        subprocess.run(["git", "clone", "--quiet", "--depth", "1", "--branch", branch,
+                        url, str(shallow)], check=True, capture_output=True)
+        git(shallow, "config", key, record)
+        git(shallow, "config", f"branch.{branch}.execplanForkPoint", baseline)
+        rc, frontier, err = self.run_cli(shallow, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "unknown")
+        self.assertIn("shallow", frontier["review_range"]["reason"])
+
+    def test_interrupted_fork_write_reports_leftovers_and_identical_retry_recovers(self):
+        repo, _fork, baseline, _main_tip = self.make_range_repo()
+        git(repo, "config", "--local", "--unset-all",
+            "branch.execplan/integration/demo-plan.execplanForkPoint")
+        spec = importlib.util.spec_from_file_location("execplan_implement_interrupted", CLI)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        original = module._git_config_set
+
+        def fail_fork(cwd: Path, key: str, value: str) -> None:
+            if key.endswith("execplanForkPoint"):
+                raise module.UsageError("injected interrupted fork write")
+            original(cwd, key, value)
+
+        argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+                "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
+        output = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with mock.patch.object(module, "_git_config_set", side_effect=fail_fork), contextlib.redirect_stdout(output):
+                rc = module.main(argv)
+        finally:
+            os.chdir(original_cwd)
+        result = json.loads(output.getvalue())
+        self.assertEqual(rc, 1)
+        self.assertEqual(result["status"], "start_interrupted")
+        self.assertEqual(result["branch"], "execplan/integration/demo-plan")
+        self.assertEqual(result["head_sha"], baseline)
+        self.assertEqual(result["baseline_values"] and len(result["baseline_values"]), 1)
+        self.assertEqual(result["fork_values"], [])
+        rc, recovered, err = self.run_cli(repo, *argv)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(recovered["review_range"]["baseline"], baseline)
+
+    def test_external_branch_move_during_creation_is_reported_with_worker_leftover(self):
+        repo, _fork, baseline, main_tip = self.make_range_repo()
+        git(repo, "config", "--local", "--unset-all",
+            "branch.execplan/integration/demo-plan.execplanForkPoint")
+        spec = importlib.util.spec_from_file_location("execplan_implement_moving_tip", CLI)
+        self.assertIsNotNone(spec)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        original = module._git_config_set
+        moved = False
+
+        def move_after_fork(cwd: Path, key: str, value: str) -> None:
+            nonlocal moved
+            original(cwd, key, value)
+            if key.endswith("execplanForkPoint") and not moved:
+                module._git(["update-ref", "refs/heads/execplan/integration/demo-plan", main_tip], cwd=cwd, check=True)
+                moved = True
+
+        argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+                "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
+        output = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with mock.patch.object(module, "_git_config_set", side_effect=move_after_fork), contextlib.redirect_stdout(output):
+                rc = module.main(argv)
+        finally:
+            os.chdir(original_cwd)
+        result = json.loads(output.getvalue())
+        self.assertEqual(rc, 1)
+        self.assertEqual(result["status"], "integration_changed")
+        self.assertEqual(result["head_sha"], main_tip)
+        self.assertEqual(result["expected_head_sha"], baseline)
+        self.assertEqual(result["worker_branch"], "execplan/tasks/demo-plan/t1")
+        self.assertTrue(Path(result["worker_worktree"]).is_dir())
+
+
+    def test_frontier_range_is_read_only_and_classifies_rewrite_or_missing_history(self):
+        repo, fork, baseline, _main_tip = self.make_range_repo()
+        key = "branch.execplan/integration/demo-plan.execplanBaseline-demo-plan"
+        plan = json.loads(git(repo, "show", f"{baseline}:brain/plans/demo-plan/plan.json"))
+        blobs = {
+            path: git(repo, "rev-parse", f"{baseline}:{path}")
+            for path in ("brain/plans/demo-plan/plan.json", "brain/plans/demo-plan/plan.md")
+        }
+        record = {"branch": "execplan/integration/demo-plan", "plan_path": "brain/plans/demo-plan",
+                  "slug": "demo-plan", "initial_sha": baseline, "blob_ids": blobs}
+        git(repo, "config", key, json.dumps(record, separators=(",", ":"), sort_keys=True))
+        git(repo, "checkout", "execplan/integration/demo-plan")
+        before = git(repo, "status", "--porcelain")
+        rc, frontier, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "older_fork")
+        self.assertEqual(frontier["review_range"]["extra_range"], f"{fork}..{baseline}")
+        self.assertEqual(git(repo, "status", "--porcelain"), before)
+
+        missing = "f" * 40
+        git(repo, "config", "--replace-all", "branch.execplan/integration/demo-plan.execplanForkPoint", missing)
+        rc, frontier, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "unknown")
+        self.assertEqual(frontier["review_range"]["changed_file_count"], None)
+        self.assertIn("unavailable", frontier["review_range"]["reason"])
+
+        git(repo, "checkout", "--orphan", "rewrite-test")
+        git(repo, "rm", "-rf", ".")
+        plan_dir = repo / "brain/plans/demo-plan"
+        plan_dir.mkdir(parents=True)
+        for rel in ("plan.json", "plan.md"):
+            blob = subprocess.check_output(["git", "show", f"{baseline}:brain/plans/demo-plan/{rel}"], cwd=repo)
+            (plan_dir / rel).write_bytes(blob)
+        git(repo, "add", "brain/plans/demo-plan")
+        git(repo, "commit", "-m", "rewritten history with same plan contract")
+        rewritten = git(repo, "rev-parse", "HEAD")
+        git(repo, "branch", "-f", "execplan/integration/demo-plan", rewritten)
+        git(repo, "checkout", "-f", "execplan/integration/demo-plan")
+        git(repo, "config", "--replace-all", "branch.execplan/integration/demo-plan.execplanForkPoint", baseline)
+        rc, frontier, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "unknown")
+        self.assertIn("no longer an ancestor", frontier["review_range"]["reason"])
+
+    def test_review_range_remains_pinned_after_merge_for_older_and_equal_forks(self):
+        for equal_fork in (False, True):
+            with self.subTest(equal_fork=equal_fork):
+                repo, fork, baseline, _main_tip = self.make_range_repo()
+                if equal_fork:
+                    git(repo, "config", "--replace-all",
+                        "branch.execplan/integration/demo-plan.execplanForkPoint", baseline)
+                args = ("--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+                        "execplan/integration/demo-plan")
+                rc, created, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                                "--start-execution", baseline)
+                self.assertEqual(rc, 0, err)
+                initial = created["review_range"]
+                wt = Path(created["path"])
+                (wt / "src/a.py").write_text("v = 1\n", encoding="utf-8")
+                git(wt, "commit", "-am", "D task commit")
+                self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+                self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+                rc, frontier, err = self.run_cli(repo, *args, "frontier")
+                self.assertEqual(rc, 0, err)
+                after = frontier["review_range"]
+                self.assertNotEqual(after["head"], baseline)
+                self.assertEqual(after["baseline"], baseline)
+                if equal_fork:
+                    self.assertEqual(initial["relationship"], "equal")
+                    self.assertEqual(after["relationship"], "equal")
+                    self.assertEqual(after["changed_file_count"], 0)
+                else:
+                    self.assertEqual(initial["relationship"], "older_fork")
+                    self.assertEqual(after["relationship"], "older_fork")
+                    self.assertEqual(after["extra_range"], f"{fork}..{baseline}")
+                    self.assertEqual(after["changed_file_count"], 2)
 
     def test_invalid_replacement_candidate_fields_report_plan_errors(self):
         for field, value, expected in (
