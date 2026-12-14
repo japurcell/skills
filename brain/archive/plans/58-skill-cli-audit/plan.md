@@ -1,6 +1,6 @@
 # Identify skill steps worth moving into standalone commands
 
-Plan directory: `brain/plans/58-skill-cli-audit/`
+Archived plan directory: `brain/archive/plans/58-skill-cli-audit/`
 
 ## Purpose / Big Picture
 
@@ -8,7 +8,7 @@ Plan directory: `brain/plans/58-skill-cli-audit/`
 
 ## Context and Orientation
 
-From the checkout root read `AGENTS.md`, `README.md`, [skill ownership](../../codebase/skills-and-installation.md), [testing](../../codebase/testing.md) and `skills/default/extract-skill-cli/SKILL.md`. Use Bash, Git, stable RTK 0.50.0+ and Python 3.12+ (also supports the local brain tools). Check with `bash --version`, `git --version`, `rtk --version` and `python3 --version`. Use the repository RTK convention when running examples, with proxy mode for exact bytes. No build, account, model calls or package installation needed. Run `git status --short` and `git rev-parse HEAD`. Record the revision and any relevant local differences.
+From the checkout root read `AGENTS.md`, `README.md`, [skill ownership](../../../codebase/skills-and-installation.md), [testing](../../../codebase/testing.md) and `skills/default/extract-skill-cli/SKILL.md`. Use Bash, Git, stable RTK 0.50.0+ and Python 3.12+ (also supports the local brain tools). Check with `bash --version`, `git --version`, `rtk --version` and `python3 --version`. Use the repository RTK convention when running examples, with proxy mode for exact bytes. No build, account, model calls or package installation needed. Run `git status --short` and `git rev-parse HEAD`. Record the revision and any relevant local differences.
 
 An example of the distinction comes from `skills/default/code-review/SKILL.md` under Workflow. When asked for both local changes, Git compares HEAD with the index (staged), then the index with working files (unstaged). Two edits to one file can cancel in a combined diff. A command can preserve both views. A reviewer still decides if either edit caused a defect.
 
@@ -66,4 +66,6 @@ Future implementation requires a new behavioral eval first, an immutable old ski
 
 ## Outcomes and Durable Lessons
 
-Planning produced the source screen above. The checked inventory, worked comparisons and ranked audit remain pending. Before archiving, compare them with the purpose, link the final audit here, and move any reusable guidance into its indexed owner.
+Completed 2026-12-14. The [inventory](../../../audits/2026-12-14-skill-inventory.md) covers 62 active entries. The [audit](../../../audits/2026-12-14-skill-cli.md) records the worked cases, two proposed extractions, two proposed extensions and eight decisions to reuse, retain or defer. It preserves the Git fixture limitations, evidence for file discovery and conditions for reconsidering each recommendation. Invocation frequency and savings remain unknown.
+
+The [milestone receipt](receipts/milestones/audit.json) records acceptance at `44f6ae05` after the design comparisons were clarified. Closeout succeeded at `a588f0de` before archival. Use that revision and the original directory `brain/plans/58-skill-cli-audit/` to inspect execution state. The audit made no skill changes and left related work open.

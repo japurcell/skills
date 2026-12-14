@@ -6,7 +6,7 @@
 
 ## Repository maintenance
 
-58. [x] Audit frequently used prose-heavy skills (such as `code-review`, `code-review-biaxis`, `handoff`, and `reflect`) using `extract-skill-cli` to identify repeatable, input-determined mechanics (such as diff/ref pinning, trace parsing, or file/state validation) worth moving into self-contained stdlib CLIs so `SKILL.md` keeps only engineering judgment. [ExecPlan](../plans/58-skill-cli-audit/plan.md) Completed 2026-12-14: published the indexed audit, its inventory and decisions, and recommendations for what to extract, reuse, extend or keep. [Audit report](../audits/2026-12-14-skill-cli.md)
+58. [x] Audit frequently used prose-heavy skills (such as `code-review`, `code-review-biaxis`, `handoff`, and `reflect`) using `extract-skill-cli` to identify repeatable, input-determined mechanics (such as diff/ref pinning, trace parsing, or file/state validation) worth moving into self-contained stdlib CLIs so `SKILL.md` keeps only engineering judgment. [ExecPlan](plans/58-skill-cli-audit/plan.md) Completed 2026-12-14: published the indexed audit, its inventory and decisions, and recommendations for what to extract, reuse, extend or keep. [Audit report](../audits/2026-12-14-skill-cli.md)
 
 49. [x] Address all six `papercuts` review findings: follow project backlog guidance, honor task write restrictions, coordinate concurrent backlog updates, correct first-use fixture scope, obtain passing native first-use evidence with actual hooks, and safely recover interrupted settings writes. Preserve existing backlog formats and global resolver behavior. [ExecPlan](plans/49-papercuts-review-fixes/plan.md) - Completed with all five tasks and three acceptance milestones passing; archived with native and installed evidence.
 
