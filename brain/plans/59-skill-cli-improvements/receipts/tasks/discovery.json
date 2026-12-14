@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "discovery",
+  "base_sha": "d1d43d79fe9e7f203246086b6a6f08a6646d6455",
+  "tested_sha": "c17a335678063a915cecdc47c44ea500bc57a0b3",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/59-skill-cli/discovery.md"
+  ],
+  "checks": [
+    {
+      "id": "record",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+        "discovery",
+        "optional",
+        "skills/default/agents-md-install/SKILL.md",
+        "skills/default/agents-md-install/evals/evals.json",
+        "skills/default/agents-md-install/scripts/inventory.py",
+        "skills/default/agents-md-install/evals/test_inventory.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "discovery deferred",
+      "log_path": null
+    },
+    {
+      "id": "conditional",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+        "brain/audits/59-skill-cli/discovery.md",
+        "skills/default/agents-md-install/evals/test_inventory.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Review deferral evidence before accepting",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T20:23:02Z"
+}
