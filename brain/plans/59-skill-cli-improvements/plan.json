@@ -1,0 +1,868 @@
+{
+  "schema_version": 1,
+  "slug": "59-skill-cli-improvements",
+  "title": "Catch review range, routing and todo errors before agents act",
+  "milestones": [
+    {
+      "id": "candidates",
+      "title": "Verify required changes and four conditional decisions together",
+      "prerequisites": [],
+      "required_checks": [
+        {
+          "id": "decisions",
+          "runner": "local",
+          "cwd": ".",
+          "timeout_seconds": 60,
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json,re,subprocess,sys\nfrom pathlib import Path\nroot=Path('brain/plans/59-skill-cli-improvements')\ndef git(*args):\n return subprocess.check_output(['git',*args])\ndef ids(rev,path):\n rows=json.loads(git('show',rev+':'+path))['evals']\n keys={str(r['id']) for r in rows}\n if len(keys)!=len(rows): sys.exit('Duplicate eval ID in '+path)\n return keys\ntasks=json.loads((root/'plan.json').read_text())['tasks'][:-1]\nif sys.argv[1:]:\n tasks=[t for t in tasks if [t['id']]==sys.argv[1:]]\n if len(tasks)!=1: sys.exit('Unknown candidate')\nfor task in tasks:\n name=task['id']\n note=task['outputs'][0]\n receipt=json.loads((root/'receipts/tasks'/(name+'.json')).read_text())\n base,tested=receipt['base_sha'],receipt['tested_sha']\n raw=git('show',tested+':'+note)\n if raw!=Path(note).read_bytes(): sys.exit('Decision changed since handback: '+name)\n body=raw.decode()\n tag=re.findall(r'^Outcome: (.+)$',body,re.M)\n changed=set(git('diff','--name-only','--no-renames',base,tested).decode().splitlines())\n if tag==['deferred'] and name in ('assignment','discovery','council','manifests'):\n  if changed!={note}: sys.exit('Deferred task changed other files: '+name)\n elif tag==['shipped']:\n  required={f for f in task['write_scope'] if '*' not in f and not f.endswith('/README.md')}\n  if not required<=changed: sys.exit('Missing changes: '+str(required-changed))\n  for f in required:\n   if not Path(f).is_file() or not Path(f).stat().st_size: sys.exit('Missing file: '+f)\n  ev=next(f for f in required if f.endswith('/evals/evals.json'))\n  before,after=ids(base,ev),ids(tested,ev)\n  cases=set(re.findall(r'^Scenario: (\\S+)$',body,re.M))\n  if not before<after or cases!=after-before or not after<=ids('HEAD',ev): sys.exit('Check new and retained scenarios: '+name)\n  for field in ['Prompt','Fixture','Old trace','New trace']:\n   if len(re.findall('^'+field+' SHA256: [0-9a-f]{64}$',body,re.M))!=1: sys.exit('Missing evidence digest: '+field)\n  if 'Base: '+base not in body.splitlines(): sys.exit('Wrong base: '+name)\n else: sys.exit('Invalid decision: '+name)\n print(name,tag[0])"
+          ]
+        },
+        {
+          "id": "git-workflow",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "schema",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/tooling/test_execplan_schema_parity.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "router",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "todo-cli",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/brain-install/tests/test_todo.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "portable",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "skills/default/brain-install/tests",
+            "-p",
+            "test_*.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "core-proof",
+          "runner": "manual",
+          "description": "Verify original files against recorded hashes and inspect actual old failures, paired passes, call order and pinned IDs, no-commit behavior, router policy parity, todo read-only results and isolated copies for the three required tasks."
+        },
+        {
+          "id": "discovery-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+            "brain/audits/59-skill-cli/discovery.md",
+            "skills/default/agents-md-install/evals/test_inventory.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "council-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+            "brain/audits/59-skill-cli/council.md",
+            "skills/default/council/evals/test_attempt_evidence.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "gate-proof",
+          "runner": "manual",
+          "description": "Check frozen comparisons and actual eligible host or provider evidence for each conditional decision. Verify every shipped pair against retained artifacts and the integrated bundle. Reject missing call arguments, inconclusive runs and undocumented deferrals."
+        },
+        {
+          "id": "hook-freshness",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/generate-hooks.py",
+            "--check"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "brain-hooks",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/hooks/test-brain-hooks.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ]
+    },
+    {
+      "id": "accept",
+      "title": "Confirm integrated results and publish",
+      "prerequisites": [
+        "candidates"
+      ],
+      "required_checks": [
+        {
+          "id": "decisions",
+          "runner": "local",
+          "cwd": ".",
+          "timeout_seconds": 60,
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json,re,subprocess,sys\nfrom pathlib import Path\nroot=Path('brain/plans/59-skill-cli-improvements')\ndef git(*args):\n return subprocess.check_output(['git',*args])\ndef ids(rev,path):\n rows=json.loads(git('show',rev+':'+path))['evals']\n keys={str(r['id']) for r in rows}\n if len(keys)!=len(rows): sys.exit('Duplicate eval ID in '+path)\n return keys\ntasks=json.loads((root/'plan.json').read_text())['tasks'][:-1]\nif sys.argv[1:]:\n tasks=[t for t in tasks if [t['id']]==sys.argv[1:]]\n if len(tasks)!=1: sys.exit('Unknown candidate')\nfor task in tasks:\n name=task['id']\n note=task['outputs'][0]\n receipt=json.loads((root/'receipts/tasks'/(name+'.json')).read_text())\n base,tested=receipt['base_sha'],receipt['tested_sha']\n raw=git('show',tested+':'+note)\n if raw!=Path(note).read_bytes(): sys.exit('Decision changed since handback: '+name)\n body=raw.decode()\n tag=re.findall(r'^Outcome: (.+)$',body,re.M)\n changed=set(git('diff','--name-only','--no-renames',base,tested).decode().splitlines())\n if tag==['deferred'] and name in ('assignment','discovery','council','manifests'):\n  if changed!={note}: sys.exit('Deferred task changed other files: '+name)\n elif tag==['shipped']:\n  required={f for f in task['write_scope'] if '*' not in f and not f.endswith('/README.md')}\n  if not required<=changed: sys.exit('Missing changes: '+str(required-changed))\n  for f in required:\n   if not Path(f).is_file() or not Path(f).stat().st_size: sys.exit('Missing file: '+f)\n  ev=next(f for f in required if f.endswith('/evals/evals.json'))\n  before,after=ids(base,ev),ids(tested,ev)\n  cases=set(re.findall(r'^Scenario: (\\S+)$',body,re.M))\n  if not before<after or cases!=after-before or not after<=ids('HEAD',ev): sys.exit('Check new and retained scenarios: '+name)\n  for field in ['Prompt','Fixture','Old trace','New trace']:\n   if len(re.findall('^'+field+' SHA256: [0-9a-f]{64}$',body,re.M))!=1: sys.exit('Missing evidence digest: '+field)\n  if 'Base: '+base not in body.splitlines(): sys.exit('Wrong base: '+name)\n else: sys.exit('Invalid decision: '+name)\n print(name,tag[0])"
+          ]
+        },
+        {
+          "id": "links",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "from pathlib import Path as P\nimport sys,re\nroot=P('brain/audits/59-skill-cli/')\ndef link(src,dst):\n if not dst.is_file() or not any((src.parent/x).resolve()==dst.resolve() for x in re.findall(r'\\]\\(<?([^<> )]+)>?\\)',src.read_text())): sys.exit('Missing link from '+str(src)+' to '+str(dst))\nlink(P('brain/index.md'),root.parent/'index.md')\nlink(root.parent/'index.md',root/'index.md')\nfor n in 'range routing todos assignment discovery council manifests'.split(): link(root/'index.md',root/(n+'.md'))\nrows=re.findall(r'^59[.] .*',P('brain/archive/todos.md').read_text(),re.M)\nif len(rows)!=1 or not rows[0].startswith('59. [x] ') or '(../audits/59-skill-cli/index.md)' not in rows[0] or re.search(r'^59[.] ',P('brain/todos.md').read_text(),re.M): sys.exit('Check todo 59')\nprint('All seven decisions reachable')"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cwd": ".",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "timeout_seconds": 600
+        },
+        {
+          "id": "git-workflow",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "schema",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/tooling/test_execplan_schema_parity.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "router",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "portable",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "skills/default/brain-install/tests",
+            "-p",
+            "test_*.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "parity",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/brain-install/tests/test_install.py",
+            "RepositoryParityTests",
+            "-v"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "discovery-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+            "brain/audits/59-skill-cli/discovery.md",
+            "skills/default/agents-md-install/evals/test_inventory.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "council-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+            "brain/audits/59-skill-cli/council.md",
+            "skills/default/council/evals/test_attempt_evidence.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "final-proof",
+          "runner": "manual",
+          "description": "Review all seven outcomes, verify each shipped workflow in isolation at this revision, confirm the guidance and acceptance evidence agree, and compare both todo files to the baseline for unrelated changes."
+        },
+        {
+          "id": "hook-freshness",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/generate-hooks.py",
+            "--check"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "brain-hooks",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/hooks/test-brain-hooks.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "range",
+      "title": "Preserve the initial review range on the selected branch",
+      "milestone": "candidates",
+      "prerequisites": [],
+      "write_scope": [
+        "brain/audits/59-skill-cli/range.md",
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/scripts/implement.py",
+        "skills/default/execplan-implement/evals/test_implement.py",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/range.md",
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/scripts/implement.py",
+        "skills/default/execplan-implement/evals/test_implement.py",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "range",
+            "required",
+            "skills/default/execplan-implement/SKILL.md",
+            "skills/default/execplan-implement/evals/evals.json",
+            "skills/default/execplan-implement/scripts/implement.py",
+            "skills/default/execplan-implement/evals/test_implement.py",
+            "skills/default/execplan-implement/evals/README.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "git-workflow",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "schema",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/tooling/test_execplan_schema_parity.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/range.md",
+      "stop_condition": "Stop after the intended old failure, passing replay, owner tests, relocated proof and recorded evidence."
+    },
+    {
+      "id": "routing",
+      "title": "Explain catalog rejection without changing model choice",
+      "milestone": "candidates",
+      "prerequisites": [],
+      "write_scope": [
+        "brain/audits/59-skill-cli/routing.md",
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/routing.md",
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "routing",
+            "required",
+            "skills/default/subagent-model-router/SKILL.md",
+            "skills/default/subagent-model-router/evals/evals.json",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "router",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/routing.md",
+      "stop_condition": "Stop after the intended old failure, passing replay, owner tests, relocated proof and recorded evidence."
+    },
+    {
+      "id": "todos",
+      "title": "Report ambiguous todo IDs and unsafe markers",
+      "milestone": "candidates",
+      "prerequisites": [],
+      "write_scope": [
+        "brain/audits/59-skill-cli/todos.md",
+        "skills/default/brain-install/evals/evals.json",
+        "skills/default/brain-install/tests/test_todo.py",
+        ".agents/skills/todo/SKILL.md",
+        ".agents/skills/todo/scripts/check_todos.py",
+        "skills/default/brain-install/assets/skills/todo/SKILL.md",
+        "skills/default/brain-install/assets/skills/todo/scripts/check_todos.py"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/todos.md",
+        "skills/default/brain-install/evals/evals.json",
+        "skills/default/brain-install/tests/test_todo.py",
+        ".agents/skills/todo/SKILL.md",
+        ".agents/skills/todo/scripts/check_todos.py",
+        "skills/default/brain-install/assets/skills/todo/SKILL.md",
+        "skills/default/brain-install/assets/skills/todo/scripts/check_todos.py"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "todos",
+            "required",
+            "skills/default/brain-install/evals/evals.json",
+            "skills/default/brain-install/tests/test_todo.py",
+            ".agents/skills/todo/SKILL.md",
+            ".agents/skills/todo/scripts/check_todos.py",
+            "skills/default/brain-install/assets/skills/todo/SKILL.md",
+            "skills/default/brain-install/assets/skills/todo/scripts/check_todos.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "todo-cli",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/brain-install/tests/test_todo.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "portable",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "skills/default/brain-install/tests",
+            "-p",
+            "test_*.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "parity",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/brain-install/tests/test_install.py",
+            "RepositoryParityTests",
+            "-v"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/todos.md",
+      "stop_condition": "Stop after the intended old failure, passing replay, owner tests, relocated proof and recorded evidence."
+    },
+    {
+      "id": "assignment",
+      "title": "Test whether dispatch can require a valid assignment",
+      "milestone": "candidates",
+      "prerequisites": [
+        "range",
+        "routing",
+        "todos"
+      ],
+      "write_scope": [
+        "brain/audits/59-skill-cli/assignment.md",
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/scripts/implement.py",
+        "skills/default/execplan-implement/evals/test_implement.py",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/assignment.md"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "assignment",
+            "optional",
+            "skills/default/execplan-implement/SKILL.md",
+            "skills/default/execplan-implement/evals/evals.json",
+            "skills/default/execplan-implement/scripts/implement.py",
+            "skills/default/execplan-implement/evals/test_implement.py",
+            "skills/default/execplan-implement/evals/README.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "git-workflow",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "schema",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/tooling/test_execplan_schema_parity.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/assignment.md",
+      "stop_condition": "Stop with the measured decision. Ship only after the stated gate and verification pass. A deferral changes only the note."
+    },
+    {
+      "id": "discovery",
+      "title": "Test instruction discovery against direct filesystem checks",
+      "milestone": "candidates",
+      "prerequisites": [
+        "range",
+        "routing",
+        "todos"
+      ],
+      "write_scope": [
+        "brain/audits/59-skill-cli/discovery.md",
+        "skills/default/agents-md-install/SKILL.md",
+        "skills/default/agents-md-install/evals/evals.json",
+        "skills/default/agents-md-install/scripts/inventory.py",
+        "skills/default/agents-md-install/evals/test_inventory.py"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/discovery.md"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "discovery",
+            "optional",
+            "skills/default/agents-md-install/SKILL.md",
+            "skills/default/agents-md-install/evals/evals.json",
+            "skills/default/agents-md-install/scripts/inventory.py",
+            "skills/default/agents-md-install/evals/test_inventory.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "conditional",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+            "brain/audits/59-skill-cli/discovery.md",
+            "skills/default/agents-md-install/evals/test_inventory.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/discovery.md",
+      "stop_condition": "Stop with the measured decision. Ship only after the stated gate and verification pass. A deferral changes only the note."
+    },
+    {
+      "id": "council",
+      "title": "Check whether real provider evidence supports attribution",
+      "milestone": "candidates",
+      "prerequisites": [
+        "range",
+        "routing",
+        "todos"
+      ],
+      "write_scope": [
+        "brain/audits/59-skill-cli/council.md",
+        "skills/default/council/SKILL.md",
+        "skills/default/council/evals/evals.json",
+        "skills/default/council/scripts/attempt_evidence.py",
+        "skills/default/council/evals/test_attempt_evidence.py",
+        "skills/default/council/evals/fixtures/attempts/**"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/council.md"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "council",
+            "optional",
+            "skills/default/council/SKILL.md",
+            "skills/default/council/evals/evals.json",
+            "skills/default/council/scripts/attempt_evidence.py",
+            "skills/default/council/evals/test_attempt_evidence.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "conditional",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+            "brain/audits/59-skill-cli/council.md",
+            "skills/default/council/evals/test_attempt_evidence.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/council.md",
+      "stop_condition": "Stop with the measured decision. Ship only after the stated gate and verification pass. A deferral changes only the note."
+    },
+    {
+      "id": "manifests",
+      "title": "Verify direct consumption of ordered manifests",
+      "milestone": "candidates",
+      "prerequisites": [
+        "range",
+        "routing",
+        "todos"
+      ],
+      "write_scope": [
+        "brain/audits/59-skill-cli/manifests.md",
+        "skills/default/brain-install/evals/evals.json",
+        "skills/default/brain-install/tests/test_skill_workflows.py",
+        ".agents/skills/ruminate/SKILL.md",
+        "skills/default/brain-install/assets/skills/ruminate/SKILL.md"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/manifests.md"
+      ],
+      "required_checks": [
+        {
+          "id": "record",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+            "manifests",
+            "optional",
+            "skills/default/brain-install/evals/evals.json",
+            "skills/default/brain-install/tests/test_skill_workflows.py",
+            ".agents/skills/ruminate/SKILL.md",
+            "skills/default/brain-install/assets/skills/ruminate/SKILL.md"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "portable",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "skills/default/brain-install/tests",
+            "-p",
+            "test_*.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "parity",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/brain-install/tests/test_install.py",
+            "RepositoryParityTests",
+            "-v"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "brief_file": "tasks/manifests.md",
+      "stop_condition": "Stop with the measured decision. Ship only after the stated gate and verification pass. A deferral changes only the note."
+    },
+    {
+      "id": "publish",
+      "title": "Register shipped suites, index the outcomes and archive todo 59",
+      "milestone": "accept",
+      "prerequisites": [
+        "range",
+        "routing",
+        "todos",
+        "assignment",
+        "discovery",
+        "council",
+        "manifests"
+      ],
+      "write_scope": [
+        "brain/audits/59-skill-cli/index.md",
+        "brain/audits/index.md",
+        "brain/todos.md",
+        "brain/archive/todos.md",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "brain/audits/59-skill-cli/index.md",
+        "brain/audits/index.md",
+        "brain/todos.md",
+        "brain/archive/todos.md"
+      ],
+      "required_checks": [
+        {
+          "id": "links",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "from pathlib import Path as P\nimport sys,re\nroot=P('brain/audits/59-skill-cli/')\ndef link(src,dst):\n if not dst.is_file() or not any((src.parent/x).resolve()==dst.resolve() for x in re.findall(r'\\]\\(<?([^<> )]+)>?\\)',src.read_text())): sys.exit('Missing link from '+str(src)+' to '+str(dst))\nlink(P('brain/index.md'),root.parent/'index.md')\nlink(root.parent/'index.md',root/'index.md')\nfor n in 'range routing todos assignment discovery council manifests'.split(): link(root/'index.md',root/(n+'.md'))\nrows=re.findall(r'^59[.] .*',P('brain/archive/todos.md').read_text(),re.M)\nif len(rows)!=1 or not rows[0].startswith('59. [x] ') or '(../audits/59-skill-cli/index.md)' not in rows[0] or re.search(r'^59[.] ',P('brain/todos.md').read_text(),re.M): sys.exit('Check todo 59')\nprint('All seven decisions reachable')"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cwd": ".",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-02",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "stop_condition": "All seven decisions are reachable. Only todo 59 moved."
+    }
+  ],
+  "replacement": null
+}

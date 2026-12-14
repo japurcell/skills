@@ -1,6 +1,6 @@
 # Todos
 
-<!-- next-id: 59 -->
+<!-- next-id: 60 -->
 <!-- Merge collision: origin/main keeps IDs 33/34; topic IDs 33/34 from c7a6261a are now 36/37. -->
 <!-- Stash reconciliation: earliest 46-49 retained (49 completed); unpublished refreshed 46-49 allocated 50-53; concurrent stash 3-6 item 46 allocated 54-57. -->
 <!-- completed todos live in archive/todos.md -->
@@ -16,6 +16,8 @@
 - Rewrite or prune rather than append duplicates. Link authoritative files or commands instead of copying their facts; keep entries concise and useful across sessions."
 
 45. [ ] Add Antigravity CLI support.
+
+59. [ ] Implement review baseline checks, routing diagnostics and read-only todo validation. Evaluate and implement the four remaining skill improvements where evidence supports them. [ExecPlan](plans/59-skill-cli-improvements/plan.md)
 
 ## Investigations
 
