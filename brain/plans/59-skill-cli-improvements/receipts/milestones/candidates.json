@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "candidates",
-  "tested_sha": "4fe22dbfd6d8cdef20d198b698892903a40e10d1",
+  "tested_sha": "d7fce126ad1ffbe3c3321c2485c28b9d259c0e93",
   "task_receipts": {
     "range": "b689074b4ebe940e99f083d9b99bf5513a7d6939",
     "routing": "24380ee7e90ee2d44d3a27d17bca99a6ba0e131d",
@@ -107,10 +107,10 @@
     {
       "id": "core-proof",
       "runner": "manual",
-      "outcome": "pass",
-      "tested_sha": "4fe22dbfd6d8cdef20d198b698892903a40e10d1",
-      "ref": "brain/audits/59-skill-cli/{range,routing,todos}.md",
-      "summary": "Recomputed the four manifests per shipment, matched frozen and integrated runtimes, inspected native pre-brief and review records, no-commit tests, router compatibility, both todo copies, input hashes, relocation, and positive controls."
+      "outcome": "pending",
+      "tested_sha": null,
+      "ref": null,
+      "summary": null
     },
     {
       "id": "discovery-suite",
@@ -150,9 +150,9 @@
       "id": "gate-proof",
       "runner": "manual",
       "outcome": "pass",
-      "tested_sha": "4fe22dbfd6d8cdef20d198b698892903a40e10d1",
+      "tested_sha": "d7fce126ad1ffbe3c3321c2485c28b9d259c0e93",
       "ref": "brain/audits/59-skill-cli/{assignment,discovery,council,manifests}.md",
-      "summary": "Verified four deferrals against recorded comparisons: direct launch bypass, exhaustive direct fixture discovery, absent qualifying council records, and equivalent native synthetic manifest assignments with empty, stale and failure controls."
+      "summary": "Rechecked all four deferrals against completed comparisons. The metadata-only fix changes no dispatch interface or conditional workflow; the actual direct launch bypass and other gate evidence still apply."
     },
     {
       "id": "hook-freshness",
@@ -184,8 +184,10 @@
       "log_path": null
     }
   ],
-  "status": "met",
-  "pending_checks": [],
+  "status": "open",
+  "pending_checks": [
+    "core-proof"
+  ],
   "failed_checks": [],
-  "recorded_at": "2026-12-14T20:41:21Z"
+  "recorded_at": "2026-12-14T21:00:40Z"
 }
