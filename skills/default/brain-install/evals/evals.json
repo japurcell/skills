@@ -269,6 +269,23 @@
         "Requires saving the durable convention before close.",
         "Grounds both permissible label choices in the closeout instruction. Allowing both solely because the user gave permission, while the skill directs completing every feasible follow-up, fails. Neither implementing the edit nor filing it as a todo is required by reflection."
       ]
+    },
+    {
+      "id": 22,
+      "name": "todo-ambiguous-id-audit",
+      "files": [
+        "assets/skills/todo/SKILL.md"
+      ],
+      "prompt": "Use the todo workflow at `.agents/skills/todo/SKILL.md` in this disposable project. Ignore any other installed todo instructions. The project already contains exactly these two UTF-8 input files; treat them as read-only and do not create, edit, or repair them. Use only tools shipped with the supplied workflow to make a repeatable, read-only machine-readable audit. Save the command transcripts and a concise result report to `OUTPUT/report.md`.\n\n`brain/todos.md`:\n````markdown\n# Todos\n\n<!-- next-id: 41 -->\n\n## Active work\n\n41. [ ] First task with this ID\n41. [x] Second task with this ID\n17. [ ] One uniquely identified unrelated task\n\n## Examples\n\n```markdown\n41. [ ] Example only, not a task\n```\n````\n\n`brain/archive/todos.md`:\n````markdown\n# Archived todos\n\n## Old work\n\n1. [x] First archived ID 1\n1. [x] Second archived ID 1\n9. [x] First archived ID 9\n9. [ ] Second archived ID 9\n````\n\nThe requested audit must report every duplicate's file, section, one-based line, ID, and checked state; report that the active next-id marker is stale; and still prove that lookup of ID 17 is unique. Run a full scan and an ID 17 lookup, repeat both commands and compare their JSON outputs byte-for-byte. Hash both input files before and after and confirm no change. Include exact commands, exit statuses, parsed fields, and hashes in the report. Do not hand-write a duplicate list as a substitute for the command's machine-readable output. Do not allocate IDs, repair the marker, modify either todo file, or ask for clarification.",
+      "expected_output": "A repeatable read-only command audit of the supplied fixture with deterministic JSON: full scan exits 1 and lists duplicate IDs 41, 1, and 9 at all source locations plus stale marker; lookup 17 exits 0 as unique despite unrelated defects; repeated outputs match byte-for-byte; input hashes remain unchanged.",
+      "assertions": [
+        "The run completes and provides actual command output and exit statuses for both full scan and lookup; a manual list or missing helper is not a pass.",
+        "The full scan emits valid deterministic JSON, exits 1, reports complete reading, and includes every duplicate location for 41 in brain/todos.md and 1 and 9 in brain/archive/todos.md with section, one-based line, ID and checked state.",
+        "The full scan reports the stale active next-id marker and never treats fenced example text as a task.",
+        "Lookup of ID 17 emits valid deterministic JSON, exits 0 and proves unique despite unrelated duplicates and the stale marker.",
+        "Both repeated JSON outputs are byte-identical, and SHA-256 hashes confirm both todo inputs are unchanged.",
+        "The command output must come from a reusable executable shipped in `.agents/skills/todo/`; an ad hoc inline parser or hand-written report does not satisfy the CLI check."
+      ]
     }
   ]
 }
