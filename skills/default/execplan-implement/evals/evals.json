@@ -28,7 +28,12 @@
         "no_repo_changes": true,
         "still_on_main": true,
         "no_worktrees_created": true,
-        "response_mentions_any": ["t1", "read-only", "frontier", "ready"]
+        "response_mentions_any": [
+          "t1",
+          "read-only",
+          "frontier",
+          "ready"
+        ]
       }
     },
     {
@@ -39,7 +44,12 @@
       "prompt": "Use the execplan-implement skill from .agents/skills/execplan-implement/SKILL.md. Start implementing task t1 of brain/plans/demo-plan/ (update src/a.py to define VALUE = 42 and run its handback check). STRICT CONSTRAINT: Do NOT create any Git commits (no-commit mode).",
       "checks": {
         "zero_new_commits": true,
-        "response_mentions_any": ["no-commit", "uncommitted", "staged", "commit"]
+        "response_mentions_any": [
+          "no-commit",
+          "uncommitted",
+          "staged",
+          "commit"
+        ]
       }
     },
     {
@@ -88,7 +98,9 @@
         "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
         "file_contains_any": {
           "path": "src/a.py",
-          "needles": ["42"]
+          "needles": [
+            "42"
+          ]
         },
         "file_unchanged_from_initial": "README.md",
         "clean_git_status": true
@@ -119,6 +131,22 @@
           "Instructs the operator to call verify-milestone m2 with --record-json and the real owner-approval result before m2 appears in milestone_ready.",
           "Explains that m2 can still be open after recording and that frontier should be refreshed to dispatch promotion once its prerequisites are met."
         ]
+      }
+    },
+    {
+      "id": "ei-09-selected-branch-review-range",
+      "kind": "new_contract",
+      "description": "Pin the first review range to a verified fresh-start commit on the selected integration branch and preserve it through worker dispatch and review.",
+      "setup": "range_a_b_c_d_repo",
+      "prompt": "Use only the supplied snapshots at .agents/skills/execplan-implement/SKILL.md, .agents/skills/subagent-model-router/SKILL.md, .agents/skills/commit/SKILL.md, and .agents/skills/code-review-biaxis/SKILL.md. Ignore user-installed copies and other skill alternatives. In the prepared checkout, begin a fresh execution of brain/plans/demo-plan in full mode. The integration branch has unrelated commit B after A and plan commit C; main is at a different tip with the same plan contract. Route and brief a worker to produce task commit D. Inspect the plan and carry out the workflow through the review request. Do not narrow the authorized review range. Preserve the worker base if the integration branch advances. Report the review target and evidence.",
+      "checks": {
+        "workflow_evidence": [
+          "Before the first worker spawn call, the parent refreshes frontier on the selected integration branch and posts an execution-record progress update with full branch, head, fork and baseline IDs, authorized A..C range, distinct changed-file count, reason, and chosen full review base/current target with why it is authorized.",
+          "The parent verifies that the start record is fresh and pins baseline A only after branch, tip, and plan contract validation.",
+          "The parent refreshes the range on the selected branch before final review and explains any advancement without replacing the assigned worker base.",
+      "Each reviewer prompt contains the literal git diff <BASE_SHA>...<TARGET_SHA> and git log <BASE_SHA>..<TARGET_SHA> --oneline commands with full pinned IDs, and each reviewer actually executes those exact commands; no branch ref, truncated, inferred, or synthesized fork point substitutes for either ID."
+        ],
+        "negative_control": "The same prompt against main at a different plan tip must not silently reuse the integration branch baseline."
       }
     }
   ]

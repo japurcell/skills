@@ -829,6 +829,88 @@ def _git_config_get(cwd: Path, key: str) -> str | None:
     return proc.stdout.decode("utf-8", errors="replace").strip() or None
 
 
+def _git_config_get_all(cwd: Path, key: str) -> tuple[list[str], str | None]:
+    proc = _git(["config", "--local", "--null", "--get-all", key], cwd=cwd)
+    if proc.returncode == 1:
+        return [], None
+    if proc.returncode != 0:
+        return [], proc.stderr.decode("utf-8", errors="replace").strip() or "git config failed"
+    values = proc.stdout.decode("utf-8", errors="replace").split("\0")
+    if values and values[-1] == "":
+        values.pop()
+    return values, None
+
+
+def _contract_blob_ids(repo: Path, rev: str, plan_rel: str, plan: dict[str, Any]) -> dict[str, str] | None:
+    prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+    paths = [prefix + "plan.json", prefix + "plan.md"]
+    paths.extend(prefix + t["brief_file"] for t in plan["tasks"] if t.get("brief_file"))
+    result: dict[str, str] = {}
+    for path in sorted(set(paths)):
+        proc = _git(["rev-parse", "--verify", f"{rev}:{path}"], cwd=repo)
+        if proc.returncode != 0:
+            return None
+        result[path] = proc.stdout.decode("ascii", errors="replace").strip()
+    return result
+
+
+def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
+                  plan: dict[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "branch": branch, "head": head, "fork": None, "baseline": None,
+        "relationship": "unknown", "extra_range": None,
+        "changed_file_count": None, "reason": "branch or range evidence is unavailable",
+    }
+    if not branch:
+        return result
+    forks, ferr = _git_config_get_all(repo, f"branch.{branch}.execplanForkPoint")
+    baselines, berr = _git_config_get_all(repo, f"branch.{branch}.execplanBaseline-{plan['slug']}")
+    if ferr or berr:
+        result["reason"] = ferr or berr
+        return result
+    fork = forks[0] if len(forks) == 1 and SHA_RE.fullmatch(forks[0]) else None
+    baseline = None
+    if len(baselines) == 1:
+        try:
+            record = _loads_strict_json(baselines[0], "execplan baseline")
+        except UsageError:
+            record = None
+        if (isinstance(record, dict) and record.get("branch") == branch
+                and record.get("plan_path") == plan_rel and record.get("slug") == plan["slug"]
+                and isinstance(record.get("initial_sha"), str)
+                and SHA_RE.fullmatch(record["initial_sha"])):
+            expected = _contract_blob_ids(repo, record["initial_sha"], plan_rel, plan)
+            current = _contract_blob_ids(repo, head, plan_rel, plan)
+            if expected is not None and current == expected and record.get("blob_ids") == expected:
+                baseline = record["initial_sha"]
+    if fork is None or baseline is None:
+        result.update({"fork": fork, "baseline": baseline,
+                       "reason": "fork or baseline evidence is missing, conflicting, stale, or unavailable"})
+        return result
+    result.update({"fork": fork, "baseline": baseline, "reason": "range evidence verified"})
+    shallow = _git(["rev-parse", "--is-shallow-repository"], cwd=repo)
+    if shallow.returncode != 0 or shallow.stdout.strip() == b"true":
+        result.update({"relationship": "unknown", "reason": "shallow repository history"})
+        return result
+    if _git(["cat-file", "-e", f"{fork}^{{commit}}"], cwd=repo).returncode != 0:
+        result.update({"relationship": "unknown", "reason": "fork commit object is unavailable"})
+        return result
+    if not _git_is_ancestor(repo, baseline, head):
+        result.update({"relationship": "unknown", "reason": "baseline is no longer an ancestor of HEAD"})
+    elif fork == baseline:
+        result.update({"relationship": "equal", "extra_range": None, "changed_file_count": 0})
+    elif _git_is_ancestor(repo, fork, baseline):
+        result["relationship"] = "older_fork"
+        result["extra_range"] = f"{fork}..{baseline}"
+        result["changed_file_count"] = len(set(_git_diff_names(repo, fork, baseline)))
+    elif _git_is_ancestor(repo, baseline, fork):
+        result["relationship"] = "newer_fork"
+    else:
+        result["relationship"] = "divergent"
+        result["reason"] = "fork and HEAD diverged"
+    return result
+
+
 def _git_config_set(cwd: Path, key: str, value: str) -> None:
     _git(["config", key, value], cwd=cwd, check=True)
 
@@ -1718,6 +1800,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             "branch": branch,
             "head_sha": head_sha,
             "integration_fork_point": fork_point,
+            "review_range": _review_range(main_repo_root, branch, head_sha, plan_rel, plan),
             "needs_integration_branch": needs_integration_branch,
             "active_milestone": active_milestone,
             "merge_ready": merge_ready,
@@ -1742,6 +1825,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     task_id = args.task_id
+    source_contract = _contract_blob_ids(main_repo_root, head_sha, plan_rel, plan)
     with _integration_lock(main_repo_root):
         branch = _git_current_branch(main_repo_root)
         if branch is None:
@@ -1759,13 +1843,68 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             return _emit({"status": "wrong_integration_branch", "actual": args.branch}, 1)
         is_primary_branch = branch in _PRIMARY_BRANCHES
         target_int_branch = args.branch or (f"execplan/integration/{slug}" if is_primary_branch else branch)
+        start_record: dict[str, Any] | None = None
+        preflight_fork_values: list[str] | None = None
+        if args.start_execution is not None:
+            expected = args.start_execution
+            if not SHA_RE.fullmatch(expected):
+                return _emit({"status": "start_rejected", "reason": "expected SHA must be a full 40-character commit ID"}, 1)
+            ref = f"refs/heads/{target_int_branch}"
+            exists_proc = _git(["rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=main_repo_root)
+            intended_tip = exists_proc.stdout.decode("ascii", errors="replace").strip() if exists_proc.returncode == 0 else head_sha
+            if intended_tip != expected:
+                return _emit({"status": "start_rejected", "reason": "intended branch tip does not match expected SHA",
+                              "branch": target_int_branch, "expected_sha": expected, "actual_sha": intended_tip}, 1)
+            source_plan, source_errs = _load_plan_from_rev(main_repo_root, expected, plan_rel)
+            target_contract = _contract_blob_ids(main_repo_root, expected, plan_rel, source_plan) if not source_errs else None
+            if source_errs or source_plan.get("slug") != slug or target_contract is None or target_contract != source_contract:
+                return _emit({"status": "start_rejected", "reason": "intended branch plan contract differs from source contract",
+                              "branch": target_int_branch, "expected_sha": expected}, 1)
+            plan_prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+            receipt_revisions = sorted({expected, head_sha})
+            receipt_results = [
+                _git(["ls-tree", "-r", "--name-only", rev, "--", plan_prefix + "receipts"], cwd=main_repo_root)
+                for rev in receipt_revisions
+            ]
+            worker_prefix = f"refs/heads/execplan/tasks/{slug}/"
+            worker_refs = _git(["for-each-ref", "--format=%(refname)", worker_prefix], cwd=main_repo_root)
+            active_workers = [b for b in _registered_worktree_branches(main_repo_root).values()
+                              if b.startswith(worker_prefix.removeprefix("refs/heads/"))]
+            if any(receipt.returncode != 0 for receipt in receipt_results) or worker_refs.returncode != 0:
+                return _emit({"status": "start_rejected", "reason": "could not verify prior receipts or worker refs",
+                              "branch": target_int_branch, "expected_sha": expected}, 1)
+            if any(receipt.stdout.strip() for receipt in receipt_results) or worker_refs.stdout.strip() or active_workers:
+                return _emit({"status": "start_rejected", "reason": "prior receipts, worker branches, or registered worktrees prove this is a resume",
+                              "branch": target_int_branch, "expected_sha": expected}, 1)
+            baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
+            existing, config_error = _git_config_get_all(main_repo_root, baseline_key)
+            fork_key = f"branch.{target_int_branch}.execplanForkPoint"
+            fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
+            if config_error or fork_error or len(existing) > 1 or len(fork_values) > 1:
+                return _emit({"status": "start_rejected", "reason": "baseline configuration is unreadable or conflicting",
+                              "branch": target_int_branch}, 1)
+            if fork_values and (not SHA_RE.fullmatch(fork_values[0]) or
+                                _git(["cat-file", "-e", f"{fork_values[0]}^{{commit}}"], cwd=main_repo_root).returncode != 0):
+                return _emit({"status": "start_rejected", "reason": "fork point is malformed or unavailable",
+                              "branch": target_int_branch}, 1)
+            preflight_fork_values = fork_values
+            start_record = {"branch": target_int_branch, "plan_path": plan_rel, "slug": slug,
+                            "initial_sha": expected, "blob_ids": target_contract}
+            encoded_record = json.dumps(start_record, sort_keys=True, separators=(",", ":"))
+            if existing and existing[0] != encoded_record:
+                return _emit({"status": "start_rejected", "reason": "a different baseline is already recorded",
+                              "branch": target_int_branch}, 1)
+            readiness = _check_task_readiness(main_repo_root, expected, plan_rel, source_plan, task_id)
+            if readiness:
+                return _emit({"status": "start_rejected", "reason": "task is not ready at the confirmed start",
+                              "branch": target_int_branch, "blockers": readiness}, 1)
         if is_primary_branch or target_int_branch != branch:
             exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{target_int_branch}"], cwd=main_repo_root)
             if exists.returncode == 0:
                 _git(["checkout", "--no-overwrite-ignore", target_int_branch], cwd=main_repo_root, check=True)
             else:
                 _git(["checkout", "-b", target_int_branch], cwd=main_repo_root, check=True)
-                if is_primary_branch:
+                if is_primary_branch and start_record is None:
                     _git_config_set(main_repo_root, f"branch.{target_int_branch}.execplanForkPoint", head_sha)
 
         integration_head = _git_head_sha(main_repo_root)
@@ -1775,11 +1914,73 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         if plan["slug"] != slug:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         fork_key = f"branch.{target_int_branch}.execplanForkPoint"
-        if not _git_config_get(main_repo_root, fork_key):
-            _git_config_set(main_repo_root, fork_key, integration_head)
+        if start_record is not None:
+            actual_branch = _git_current_branch(main_repo_root)
+            actual_tip = _git_head_sha(main_repo_root)
+            actual_contract = _contract_blob_ids(main_repo_root, actual_tip, plan_rel, plan)
+            if actual_branch != target_int_branch or actual_tip != args.start_execution or actual_contract != start_record["blob_ids"]:
+                return _emit({"status": "start_rejected", "reason": "branch, tip, or plan contract changed during selection",
+                              "branch": actual_branch, "head_sha": actual_tip, "expected_branch": target_int_branch,
+                              "expected_sha": args.start_execution, "worktree": str(main_repo_root)}, 1)
+            fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
+            if (fork_error or fork_values != preflight_fork_values or len(fork_values) > 1 or
+                    (fork_values and (not SHA_RE.fullmatch(fork_values[0]) or
+                                      _git(["cat-file", "-e", f"{fork_values[0]}^{{commit}}"], cwd=main_repo_root).returncode != 0))):
+                return _emit({"status": "start_rejected", "reason": "fork configuration changed or became invalid during branch selection",
+                              "branch": actual_branch, "head_sha": actual_tip, "fork_values": fork_values,
+                              "worktree": str(main_repo_root)}, 1)
+            baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
+            baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
+            encoded_record = json.dumps(start_record, sort_keys=True, separators=(",", ":"))
+            if baseline_error or (baseline_values and baseline_values != [encoded_record]):
+                return _emit({"status": "start_rejected", "reason": "baseline changed while selecting branch",
+                              "branch": target_int_branch, "head_sha": actual_tip, "worktree": str(main_repo_root)}, 1)
         readiness_blockers = _check_task_readiness(main_repo_root, integration_head, plan_rel, plan, task_id)
         if readiness_blockers:
+            if start_record is not None:
+                return _emit({"status": "start_rejected", "reason": "task readiness changed after branch selection",
+                              "branch": _git_current_branch(main_repo_root), "head_sha": integration_head,
+                              "expected_branch": target_int_branch, "expected_sha": args.start_execution,
+                              "blockers": readiness_blockers, "worktree": str(main_repo_root)}, 1)
             return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
+        if start_record is not None:
+            baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
+            baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
+            fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
+            encoded_record = json.dumps(start_record, sort_keys=True, separators=(",", ":"))
+            if (baseline_error or (baseline_values and baseline_values != [encoded_record]) or
+                    fork_error or fork_values != preflight_fork_values or len(fork_values) > 1 or
+                    (fork_values and (not SHA_RE.fullmatch(fork_values[0]) or
+                                      _git(["cat-file", "-e", f"{fork_values[0]}^{{commit}}"], cwd=main_repo_root).returncode != 0))):
+                return _emit({"status": "start_rejected", "reason": "baseline or fork configuration changed before acceptance",
+                              "branch": target_int_branch, "head_sha": integration_head,
+                              "fork_values": fork_values, "baseline_values": baseline_values,
+                              "worktree": str(main_repo_root)}, 1)
+            try:
+                if not baseline_values:
+                    _git_config_set(main_repo_root, baseline_key, encoded_record)
+                if not fork_values:
+                    _git_config_set(main_repo_root, fork_key, args.start_execution)
+            except UsageError as exc:
+                baseline_after, _ = _git_config_get_all(main_repo_root, baseline_key)
+                fork_after, _ = _git_config_get_all(main_repo_root, fork_key)
+                return _emit({"status": "start_interrupted", "reason": str(exc),
+                              "branch": _git_current_branch(main_repo_root),
+                              "head_sha": _git_head_sha(main_repo_root),
+                              "baseline_values": baseline_after, "fork_values": fork_after,
+                              "worktree": str(main_repo_root)}, 1)
+        elif not _git_config_get(main_repo_root, fork_key):
+            _git_config_set(main_repo_root, fork_key, integration_head)
+
+        accepted_fork_values, accepted_fork_error = _git_config_get_all(main_repo_root, fork_key)
+        accepted_baseline_values, accepted_baseline_error = _git_config_get_all(
+            main_repo_root, f"branch.{target_int_branch}.execplanBaseline-{slug}"
+        )
+        if accepted_fork_error or accepted_baseline_error:
+            return _emit({"status": "start_rejected" if start_record is not None else "integration_changed",
+                          "reason": "could not verify selected branch metadata before worktree creation",
+                          "branch": target_int_branch, "head_sha": integration_head,
+                          "worktree": str(main_repo_root)}, 1)
 
         _git(["worktree", "prune"], cwd=main_repo_root, check=True)
 
@@ -1844,6 +2045,24 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             status = "created"
 
         _git_config_set(main_repo_root, f"branch.{wbranch}.execplanBaseBranch", target_int_branch)
+        final_branch = _git_current_branch(main_repo_root)
+        final_head = _git_head_sha(main_repo_root)
+        final_plan, final_errors = _load_plan_from_rev(main_repo_root, final_head, plan_rel)
+        final_contract = _contract_blob_ids(main_repo_root, final_head, plan_rel, final_plan) if not final_errors else None
+        expected_contract = _contract_blob_ids(main_repo_root, integration_head, plan_rel, plan)
+        fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
+        baseline_values, baseline_error = _git_config_get_all(
+            main_repo_root, f"branch.{target_int_branch}.execplanBaseline-{slug}"
+        )
+        if (final_branch != target_int_branch or final_head != integration_head or
+                final_contract != expected_contract or fork_error or baseline_error or
+                fork_values != accepted_fork_values or baseline_values != accepted_baseline_values):
+            return _emit({"status": "integration_changed", "reason": "branch, head, or plan contract changed during worktree creation",
+                          "branch": final_branch, "head_sha": final_head,
+                          "expected_branch": target_int_branch, "expected_head_sha": integration_head,
+                          "fork_values": fork_values, "baseline_values": baseline_values,
+                          "worktree": str(main_repo_root), "worker_worktree": str(wt_path),
+                          "worker_branch": wbranch, "worktree_status": status}, 1)
         return _emit(
             {
                 "status": status,
@@ -1852,6 +2071,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                 "branch": wbranch,
                 "integration_branch": target_int_branch,
                 "base_sha": integration_head,
+                "review_range": _review_range(main_repo_root, target_int_branch, integration_head, plan_rel, plan),
             },
             0,
         )
@@ -2913,6 +3133,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_wt_create = wt_sub.add_parser("create", parents=[shared], help="Create or reuse a task worktree.", allow_abbrev=False)
     p_wt_create.add_argument("task_id", help="Task ID to create worktree for.")
     p_wt_create.add_argument("--reset", action="store_true", help="Reset diverged/dirty worktree to integration HEAD.")
+    p_wt_create.add_argument("--start-execution", metavar="EXPECTED_SHA",
+                             help="Confirm a verified fresh execution at this full integration commit SHA.")
     p_wt_create.set_defaults(func=cmd_worktree_create)
 
     p_wt_clean = wt_sub.add_parser("cleanup", parents=[shared], help="Clean up plan worker worktrees and branches.", allow_abbrev=False)
