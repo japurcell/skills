@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from importlib.util import module_from_spec, spec_from_file_location
 from datetime import date
 from pathlib import Path
 
@@ -83,6 +84,19 @@ class RouterCliTests(unittest.TestCase):
                 self.assertIsNone(result["model"])
                 self.assertEqual(result["fallback"], "none")
 
+    def test_load_catalog_preserves_filtered_three_value_interface(self):
+        spec = spec_from_file_location("router_for_interface_test", SKILL / "scripts" / "route.py")
+        router = module_from_spec(spec)
+        spec.loader.exec_module(router)
+        candidates, rates, defaults = router.load_catalog([])
+        self.assertTrue(candidates)
+        self.assertIsInstance(rates, dict)
+        self.assertIsInstance(defaults, list)
+        self.assertFalse(any("argon" in row["model"] or "astra" in row["model"]
+                             or "fable" in row["model"] for row in candidates))
+        explicit, _, _ = router.load_catalog(["gpt-6.2-astra"])
+        self.assertTrue(any(row["model"] == "gpt-6.2-astra" for row in explicit))
+
     def test_costly_families_require_user_named_models(self):
         task = {"work": "coding", "selected_tier": "Premium"}
         result = decision({"task": task, "constraints": {"efforts": ["medium"]}})
@@ -101,6 +115,127 @@ class RouterCliTests(unittest.TestCase):
         self.assertFalse(output["route_available"])
         self.assertIsNone(output["model"])
         self.assertIsNone(output["reasoning_effort"])
+
+    def test_unavailable_route_diagnostics_distinguish_catalog_causes(self):
+        known = json.loads(run_cli("--work", "review", "--review", "security",
+                                   "--model", "gpt-6-luna").stdout)
+        unknown = json.loads(run_cli("--work", "review", "--review", "security",
+                                     "--model", "abc-nonexistent").stdout)
+        for output in (known, unknown):
+            self.assertFalse(output["route_available"])
+            self.assertEqual(output["floor"], "Premium")
+            self.assertIsNone(output["model"])
+            self.assertIsNone(output["tier"])
+            self.assertEqual(output["reason"],
+                             "security review floor; no catalog configuration meets the floor and constraints")
+            self.assertEqual(output["diagnostics"]["effective_minimum"], "Premium")
+        known_rejection = known["diagnostics"]["rejections"][0]
+        self.assertEqual(known_rejection["model"], "gpt-6-luna")
+        self.assertEqual(known_rejection["codes"], ["below_minimum"])
+        self.assertEqual(known_rejection["tiers"], ["Fast", "Standard"])
+        self.assertEqual(known_rejection["efforts"], [])
+        unknown_rejection = unknown["diagnostics"]["rejections"][0]
+        self.assertEqual(unknown_rejection,
+                         {"model": "abc-nonexistent", "codes": ["not_in_catalog"],
+                          "tiers": [], "efforts": []})
+        control = json.loads(run_cli("--work", "bounded", "--model", "gpt-6-luna").stdout)
+        self.assertTrue(control["route_available"])
+        self.assertEqual(control["model"], "gpt-6-luna")
+        self.assertNotIn("diagnostics", control)
+
+    def test_diagnostics_preserve_first_seen_ids_and_aggregate_rows(self):
+        result = decision({"task": {"work": "review", "review": "security"},
+                           "constraints": {"models": ["gpt-6-luna", "abc-nonexistent",
+                                                          "gpt-6-luna", "gpt-6.2-sol"],
+                                           "efforts": ["low"]}})
+        rejections = result["diagnostics"]["rejections"]
+        self.assertEqual([item["model"] for item in rejections],
+                         ["gpt-6-luna", "abc-nonexistent", "gpt-6.2-sol"])
+        self.assertEqual(rejections[0]["codes"], ["below_minimum"])
+        self.assertEqual(rejections[0]["tiers"], ["Fast", "Standard"])
+        self.assertEqual(rejections[1]["codes"], ["not_in_catalog"])
+        self.assertEqual(rejections[2]["codes"], ["below_minimum", "effort_mismatch"])
+        self.assertEqual(rejections[2]["tiers"], ["Standard", "Premium"])
+        self.assertEqual(rejections[2]["efforts"], ["high"])
+
+    def test_policy_exclusions_and_explicit_only_allowlist_diagnostics(self):
+        forbidden = decision({"task": {"work": "bounded"},
+                              "constraints": {"models": ["gemini-4-argon"]}})
+        rejection = forbidden["diagnostics"]["rejections"][0]
+        self.assertEqual(rejection["codes"], ["policy_excluded"])
+        self.assertEqual(rejection["tiers"], ["Standard"])
+        self.assertEqual(rejection["efforts"], ["medium"])
+        absent_forbidden = decision({"task": {"work": "bounded"},
+                                     "constraints": {"models": ["gemini-999-argon"]}})
+        self.assertEqual(absent_forbidden["diagnostics"]["rejections"][0]["codes"],
+                         ["policy_excluded"])
+        explicit = decision({"task": {"work": "review", "review": "security"},
+                             "constraints": {"models": ["gpt-6.2-astra"]}})
+        self.assertTrue(explicit["route_available"])
+        self.assertEqual(explicit["model"], "gpt-6.2-astra")
+        aggregate = decision({"task": {"work": "review", "review": "security"},
+                              "constraints": {"efforts": ["low"]}})
+        self.assertEqual(aggregate["diagnostics"]["rejections"], [
+            {"model": None, "codes": ["effort_mismatch"],
+             "tiers": ["Premium"], "efforts": ["medium", "high"]}
+        ])
+
+    def test_planning_pool_and_escalated_minimum_diagnostics(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            skill = Path(temporary) / "skill"
+            shutil.copytree(SKILL, skill)
+            path = skill / "reference" / "catalog.json"
+            data = json.loads(path.read_text())
+            planning = next(item for item in data["task_defaults"] if item["name"] == "Planning")
+            planning["starting"] = {"model": "not-a-candidate", "effort": "medium"}
+            planning["alternatives"] = []
+            path.write_text(json.dumps(data))
+            result = run_cli("--work", "planning", script=skill / "scripts" / "route.py")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(result.stdout)
+            self.assertEqual(output["diagnostics"]["rejections"][0]["codes"],
+                             ["outside_planning_pool"])
+
+        escalated = decision({"task": {"work": "bounded", "failure": {"reasoning_gap": True}},
+                              "constraints": {"models": ["gpt-6-luna"], "efforts": ["medium"]}})
+        self.assertEqual(escalated["diagnostics"]["effective_minimum"], "Standard")
+        self.assertEqual(escalated["diagnostics"]["rejections"][0]["codes"],
+                         ["below_minimum", "effort_mismatch"])
+        self.assertEqual(escalated["diagnostics"]["rejections"][0]["efforts"],
+                         ["high", "xhigh", "max", "ultra"])
+
+    def test_valid_unsupported_effort_is_diagnosed_and_invalid_effort_is_error(self):
+        unsupported = run_cli("--work", "standard", "--selected-tier", "Premium",
+                              "--model", "gpt-6.2-sol", "--effort", "medium")
+        self.assertEqual(unsupported.returncode, 0, unsupported.stderr)
+        output = json.loads(unsupported.stdout)
+        self.assertEqual(output["diagnostics"]["rejections"][0]["codes"],
+                         ["below_minimum", "effort_mismatch"])
+        self.assertEqual(output["diagnostics"]["rejections"][0]["efforts"], ["high"])
+        invalid = run_route({"constraints": {"efforts": ["invented"]}})
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, "")
+        self.assertIn("constraints.efforts", invalid.stderr)
+
+    def test_empty_allowlist_and_fully_policy_filtered_pool_diagnostics(self):
+        empty = decision({"task": {"work": "standard"}, "constraints": {"models": []}})
+        self.assertEqual(empty["diagnostics"]["rejections"], [
+            {"model": None, "codes": ["not_in_catalog"], "tiers": [], "efforts": []}
+        ])
+        with tempfile.TemporaryDirectory() as temporary:
+            skill = Path(temporary) / "skill"
+            shutil.copytree(SKILL, skill)
+            path = skill / "reference" / "catalog.json"
+            data = json.loads(path.read_text())
+            data["routing_policy"]["never_route"] = ["*"]
+            path.write_text(json.dumps(data))
+            result = run_cli("--work", "standard", script=skill / "scripts" / "route.py")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        aggregate = json.loads(result.stdout)["diagnostics"]["rejections"][0]
+        self.assertIsNone(aggregate["model"])
+        self.assertEqual(aggregate["codes"], ["policy_excluded"])
+        self.assertEqual(aggregate["tiers"], ["Fast", "Standard", "Premium"])
+        self.assertTrue(aggregate["efforts"])
 
     def test_effort_policy_json_cli_parity_and_help(self):
         request = {"task": {"work": "coding", "risks": {"unusually_difficult": True}}}
@@ -368,7 +503,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertEqual(json.loads(result.stdout), expected)
 
     def test_repeated_model_and_effort_flags_replace_json_lists(self):
-        request = {"constraints": {"models": ["model-not-in-catalog"], "efforts": ["invalid"]}}
+        request = {"constraints": {"models": ["model-not-in-catalog"], "efforts": ["ultra"]}}
         result = run_cli("--input", "-", "--model", "gpt-6.1-terra", "--model", "gpt-6-astra",
                          "--effort", "medium", input_text=json.dumps(request))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -457,7 +592,8 @@ class RouterCliTests(unittest.TestCase):
                      "JSON request", "override", "availability", "Copilot",
                      "security_sensitive (security)", "important_review_miss", "context_does_not_fit",
                      "low, medium, high, xhigh, max, ultra", "rate threshold uses their sum",
-                     "Planning uses its catalog pool"):
+                     "Planning uses its catalog pool", "diagnostics", "effective minimum",
+                     "do not", "grant dispatch permission"):
             self.assertIn(text, result.stdout)
 
 

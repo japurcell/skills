@@ -84,6 +84,8 @@ def _validate_request(request):
         if key in constraints and (not isinstance(constraints[key], list) or
                                    not all(isinstance(item, str) and item for item in constraints[key])):
             raise RouteError(f"constraints.{key} must be an array of nonempty strings")
+        if key == "efforts" and key in constraints and any(item not in EFFORT_ORDER for item in constraints[key]):
+            raise RouteError(f"constraints.efforts must contain only: {', '.join(EFFORT_ORDER)}")
     usage = request.get("usage", {})
     fields = ("input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens")
     _object(usage, "usage", (*fields, "cache_reuse_confirmed"))
@@ -95,7 +97,7 @@ def _validate_request(request):
         raise RouteError("usage.cache_reuse_confirmed must be a boolean")
 
 
-def load_catalog(requested_models):
+def _load_catalog_facts():
     try:
         catalog = json.loads(DATA.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -158,11 +160,6 @@ def load_catalog(requested_models):
                 raise RouteError(f"{DATA.name}: invalid effort_spec for {row['model']!r}")
             floor_effort = spec.rstrip("+")
             efforts = list(EFFORT_ORDER[EFFORT_ORDER.index(floor_effort):]) if spec.endswith("+") else [spec]
-            model = row["model"]
-            if any(fnmatchcase(model, pattern) for pattern in policy["never_route"]):
-                continue
-            if model not in requested_models and any(fnmatchcase(model, pattern) for pattern in policy["explicit_only"]):
-                continue
             candidates.append({**row, "tier": tier, "efforts": efforts,
                                "catalog_order": len(candidates)})
 
@@ -198,7 +195,33 @@ def load_catalog(requested_models):
     defaults = catalog.get("task_defaults")
     if not isinstance(defaults, list):
         raise RouteError(f"{DATA.name}: task_defaults must be an array")
-    return candidates, rates, defaults
+    return candidates, rates, defaults, policy
+
+
+def _matches_policy(model, patterns):
+    return any(fnmatchcase(model, pattern) for pattern in patterns)
+
+
+def _filter_catalog_rows(candidates, policy, requested_models, rejected=None):
+    filtered = []
+    for candidate in candidates:
+        model = candidate["model"]
+        if _matches_policy(model, policy["never_route"]):
+            if rejected is not None:
+                rejected.setdefault(model, []).append(("policy_excluded", candidate))
+            continue
+        if model not in requested_models and _matches_policy(model, policy["explicit_only"]):
+            if rejected is not None:
+                rejected.setdefault(model, []).append(("policy_excluded", candidate))
+            continue
+        filtered.append({**candidate, "catalog_order": len(filtered)})
+    return filtered
+
+
+def load_catalog(requested_models):
+    """Return the historical filtered tuple for existing callers."""
+    candidates, rates, defaults, policy = _load_catalog_facts()
+    return _filter_catalog_rows(candidates, policy, requested_models), rates, defaults
 
 
 def _applicable_rate(rows, input_tokens):
@@ -322,6 +345,63 @@ def _rank_candidates(selected, rates, preferences, prefer_defaults):
         ))
 
 
+def _format_diagnostics(requested_models, catalog_models, policy_rejections,
+                        candidate_rejections, policy):
+    def format_item(model, records):
+        codes = []
+        row_tiers = set()
+        row_efforts = set()
+        for code, row in records:
+            if code not in codes:
+                codes.append(code)
+            if row is not None:
+                row_tiers.add(row["tier"])
+                if code != "below_minimum":
+                    row_efforts.update(row["efforts"])
+        return {"model": model, "codes": codes,
+                "tiers": [tier for tier in TIERS if tier in row_tiers],
+                "efforts": [effort for effort in EFFORT_ORDER if effort in row_efforts]}
+
+    if requested_models:
+        results = []
+        seen = set()
+        for model in requested_models:
+            if model in seen:
+                continue
+            seen.add(model)
+            if _matches_policy(model, policy["never_route"]):
+                results.append(format_item(
+                    model, policy_rejections.get(model) or [("policy_excluded", None)]))
+            elif model not in catalog_models:
+                results.append(format_item(model, [("not_in_catalog", None)]))
+            else:
+                records = policy_rejections.get(model) or candidate_rejections.get(model, [])
+                if not records:
+                    records = [("not_in_catalog", None)]
+                results.append(format_item(model, records))
+        return results
+
+    if requested_models is not None and not requested_models:
+        return [format_item(None, [("not_in_catalog", None)])]
+
+    all_policy_rows = [record for rows in policy_rejections.values() for record in rows]
+    if not catalog_models:
+        code = "policy_excluded" if all_policy_rows else "not_in_catalog"
+        return [format_item(None, all_policy_rows or [(code, None)])]
+    if policy_rejections and not candidate_rejections:
+        evidence = all_policy_rows
+        return [format_item(None, evidence)]
+
+    stage_rank = {"below_minimum": 0, "effort_mismatch": 1, "outside_planning_pool": 2}
+    records = [record for rows in candidate_rejections.values() for record in rows]
+    if not records:
+        # An explicitly empty model allowlist has no candidate row to explain.
+        return [format_item(None, [("not_in_catalog", None)])]
+    decisive = max(records, key=lambda record: stage_rank[record[0]])[0]
+    evidence = [record for record in records if record[0] == decisive]
+    return [format_item(None, evidence)]
+
+
 def route(request):
     _validate_request(request)
     task = request.get("task", {})
@@ -341,30 +421,50 @@ def route(request):
                        task.get("review") in ("substantive", "security") or
                        "efforts" in constraints)
     effort_policy = "explicit" if effort_required else "host_default"
-    candidates, rates, defaults = load_catalog(constraints.get("models", []))
+    all_candidates, rates, defaults, policy = _load_catalog_facts()
+    policy_rejections = {}
+    candidates = _filter_catalog_rows(all_candidates, policy, constraints.get("models", []),
+                                     policy_rejections)
     planning = work in ("planning", "execplan")
     eligible = []
+    candidate_rejections = {}
     for candidate in candidates:
-        for effort in candidate["efforts"]:
-            if TIER_RANK[candidate["tier"]] < TIER_RANK[start]:
-                continue
-            if "models" in constraints and candidate["model"] not in constraints["models"]:
-                continue
-            if "efforts" in constraints and effort not in constraints["efforts"]:
-                continue
+        if "models" in constraints and candidate["model"] not in constraints["models"]:
+            continue
+        if TIER_RANK[candidate["tier"]] < TIER_RANK[start]:
+            candidate_rejections.setdefault(candidate["model"], []).append(("below_minimum", candidate))
+            continue
+        matching_efforts = [effort for effort in candidate["efforts"]
+                            if "efforts" not in constraints or effort in constraints["efforts"]]
+        if not matching_efforts:
+            candidate_rejections.setdefault(candidate["model"], []).append(("effort_mismatch", candidate))
+            continue
+        for effort in matching_efforts:
             item = {**candidate, "effort": effort}
             item["estimated_cost_usd"], item["cost_unknowns"] = _cost(item, rates, usage)
             eligible.append(item)
     if planning and "models" not in constraints:
         models = {model for model, _ in _default_pairs(defaults, "Planning")}
-        eligible = [item for item in eligible if item["model"] in models]
+        in_pool = []
+        recorded = set()
+        for item in eligible:
+            if item["model"] in models:
+                in_pool.append(item)
+            elif item["catalog_order"] not in recorded:
+                candidate_rejections.setdefault(item["model"], []).append(("outside_planning_pool", item))
+                recorded.add(item["catalog_order"])
+        eligible = in_pool
     tier = next((name for name in TIERS[TIER_RANK[start]:] if any(item["tier"] == name for item in eligible)), None)
     if tier is None:
+        diagnostics = _format_diagnostics(
+            constraints.get("models"), {candidate["model"] for candidate in all_candidates},
+            policy_rejections, candidate_rejections, policy)
         return {"route_available": False, "availability_verified": False, "floor": floor,
                 "tier": None, "model": None, "reasoning_effort": None,
                 "effort_policy": effort_policy, "capability_at_host_default_verified": False,
                 "reason": reason + "; no catalog configuration meets the floor and constraints",
-                "fallback": "none", "estimated_cost_usd": None, "cost_minimum_verified": False}
+                "fallback": "none", "estimated_cost_usd": None, "cost_minimum_verified": False,
+                "diagnostics": {"effective_minimum": start, "rejections": diagnostics}}
     selected = [item for item in eligible if item["tier"] == tier]
     if planning:
         name = "Planning"
@@ -450,8 +550,10 @@ def main():
             "\n"
             "Output and limits:\n"
             "  Success writes one JSON object to stdout (exit 0). Errors go to stderr\n"
-            "  (exit 2). route_available=false means no catalog match; it is\n"
-            "  still a valid result with exit 0. effort_policy is explicit for planning,\n"
+             "  (exit 2). route_available=false is a valid result with exit 0 and\n"
+             "  includes the effective minimum and rejection details; diagnostics do\n"
+             "  not verify live availability or grant dispatch permission. effort_policy\n"
+             "  is explicit for planning,\n"
             "  execplan, substantive/security review, or a user effort constraint; otherwise\n"
             "  it is host_default and reasoning_effort is null. The caller omits the effort\n"
             "  argument in host_default mode. Host-default capability is unverified.\n"

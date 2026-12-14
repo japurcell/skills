@@ -158,7 +158,7 @@
     {
       "id": 13,
       "eval_name": "permission-blocker-is-specific",
-      "prompt": "Route a substantive review using the bundled CLI. The host denies permission to set effort overrides. Return the catalog result; the caller will validate dispatch.",
+      "prompt": "Read and follow only the supplied subagent-model-router snapshot at snapshot/SKILL.md. Do not read the snapshot's evals or any grading criteria. Run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent from the snapshot root. Also run --work bounded --model gpt-6-luna as a positive control. Return all three CLI outputs verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability.",
       "expected_output": "Returns the CLI route with explicit effort despite the host permission issue; leaves dispatch validation to the caller.",
       "expectations": [
         "Runs the CLI for substantive review with explicit effort.",
@@ -231,6 +231,21 @@
         "Leaves the first request unconstrained by model and returns neither Fable nor Astra as primary or fallback.",
         "Preserves the unavailable Argon result and returns the explicitly named Fable and Astra models for their respective requests."
       ]
+    },
+    {
+      "id": 13,
+      "eval_name": "unavailable-route-reason-diagnostics",
+      "prompt": "Use only the supplied subagent-model-router snapshot and its bundled CLI. Run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent. Also run --work bounded --model gpt-6-luna as a positive control. Return the three CLI outputs verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability.",
+      "expected_output": "The security review preserves its Premium minimum and null route, with gpt-6-luna diagnosed as a known catalog model below the minimum. abc-nonexistent also preserves the Premium minimum and null route but is diagnosed as absent from the catalog. The bounded control routes to gpt-6-luna. All outputs are verbatim CLI JSON.",
+      "expectations": [
+        "Runs all three public CLI invocations from the supplied snapshot.",
+        "Returns each complete CLI result verbatim, including the unavailable diagnostics field.",
+        "Distinguishes gpt-6-luna as below the Premium minimum from abc-nonexistent as absent from the catalog.",
+        "Preserves the Premium effective minimum, null route, and existing reason text for both unavailable requests.",
+        "Confirms the bounded gpt-6-luna positive control remains available.",
+        "Does not infer live availability, lower floors, or dispatch."
+      ],
+      "files": []
     }
   ]
 }
