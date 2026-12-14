@@ -5,3 +5,5 @@
 
 - [Test suite audit, todo 36](2026-11-18-test-suite.md)
 - [Legacy guidance preservation: clause coverage, restored owners, and remaining runtime limits](2026-10-21-legacy-guidance.md)
+
+- [Skill CLI audit, todo 58](2026-12-14-skill-cli.md)
