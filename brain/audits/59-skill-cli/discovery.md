@@ -12,7 +12,7 @@ Failed condition: The direct filesystem procedure did not miss an independently 
 
 Reopen: Repeat the comparison on a fresh fixture if a direct-workflow run misses a frozen in-scope rule or a shared target. A Git listing difference alone is insufficient.
 
-Reproduce: Frozen path and identity snapshots plus full machine-readable results are under `/tmp/skill-discovery-final2-ych_8do_/` (`audit-frozen.json`, `update-frozen.json`, and `comparison.json`). The copies are under the same private temp root. The required live baseline attempt was not used: Codex CLI's in-sandbox app-server initialization failed, and the escalated retry was rejected by automatic review because it would send private repository skill and fixture contents to an external model service. No retry or workaround was attempted. This task only considered a source change if the local comparison established an omission.
+Reproduce: Run `python3 /tmp/skill-discovery-final2-ych_8do_/recheck.py /tmp/skill-discovery-final2-ych_8do_` to compare both retained fixture copies against their frozen expected path, identity and symlink sets. It prints exact Git and direct-walk set differences and exits nonzero if a direct set, identity, alias or link check changes. The snapshots are `audit-frozen.json` and `update-frozen.json`; full original output is `comparison.json`. An optional live baseline attempt was excluded from the decision: Codex CLI's in-sandbox app-server initialization failed, and the escalated retry was rejected by automatic review because it would send private repository skill and fixture contents to an external model service. No retry or workaround was attempted.
 
 ## Decision
 
