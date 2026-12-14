@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "decisions",
+  "base_sha": "3b1c93b1baa6059e0b0ecc210551522d9a2406ef",
+  "tested_sha": "1e34eb43bcda661ba3546eabd73fbc679b96d16c",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/2026-12-14-skill-cli.md"
+  ],
+  "checks": [
+    {
+      "id": "cases",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-c",
+        "from pathlib import Path as P\nimport re\ns=P('brain/audits/2026-12-14-skill-cli.md').read_text()\nnames='code-review code-review-biaxis execplan-implement council agents-md-install accomplishment-report handoff reflect ruminate verify-skills commit todo'.split()\nsections=re.split(r'(?m)^### ',s)[1:]\nfor n in names:\n matches=[x for x in sections if x.splitlines()[0].strip()==n]\n if len(matches)!=1 or len(re.findall(r'(?m)^(?:Extract|Extend|Reuse|Keep|Defer)\\b',matches[0]))!=1: raise SystemExit('Check decision for '+n)\nprint('Required decisions present')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Required decisions present",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T15:06:10Z"
+}
