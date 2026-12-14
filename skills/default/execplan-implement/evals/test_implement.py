@@ -455,10 +455,10 @@ class TestImplementCLI(unittest.TestCase):
         spec.loader.exec_module(module)
         original = module._git_config_set
 
-        def fail_fork(cwd: Path, key: str, value: str) -> None:
+        def fail_fork(cwd: Path, key: str, value: str, *, append: bool = False) -> None:
             if key.endswith("execplanForkPoint"):
                 raise module.UsageError("injected interrupted fork write")
-            original(cwd, key, value)
+            original(cwd, key, value, append=append)
 
         argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
                 "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
@@ -493,9 +493,9 @@ class TestImplementCLI(unittest.TestCase):
         original = module._git_config_set
         moved = False
 
-        def move_after_fork(cwd: Path, key: str, value: str) -> None:
+        def move_after_fork(cwd: Path, key: str, value: str, *, append: bool = False) -> None:
             nonlocal moved
-            original(cwd, key, value)
+            original(cwd, key, value, append=append)
             if key.endswith("execplanForkPoint") and not moved:
                 module._git(["update-ref", "refs/heads/execplan/integration/demo-plan", main_tip], cwd=cwd, check=True)
                 moved = True
@@ -518,6 +518,46 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(result["worker_branch"], "execplan/tasks/demo-plan/t1")
         self.assertTrue(Path(result["worker_worktree"]).is_dir())
 
+
+    def test_fresh_start_preserves_metadata_written_by_another_process(self):
+        for suffix, foreign in (
+            ("execplanBaseline-demo-plan", '{"owner":"another process"}'),
+            ("execplanForkPoint", "f" * 40),
+        ):
+            with self.subTest(key=suffix):
+                repo, _fork, baseline, _main_tip = self.make_range_repo()
+                prefix = "branch.execplan/integration/demo-plan."
+                git(repo, "config", "--local", "--unset-all", prefix + "execplanForkPoint")
+                spec = importlib.util.spec_from_file_location("execplan_implement_concurrent_metadata", CLI)
+                self.assertIsNotNone(spec)
+                module = importlib.util.module_from_spec(spec)
+                sys.modules[spec.name] = module
+                spec.loader.exec_module(module)
+                original = module._git_config_set
+
+                def inject_concurrent_value(cwd: Path, key: str, value: str, **kwargs) -> None:
+                    if key == prefix + suffix:
+                        git(cwd, "config", "--local", "--add", key, foreign)
+                    original(cwd, key, value, **kwargs)
+
+                argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+                        "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
+                output = io.StringIO()
+                original_cwd = Path.cwd()
+                try:
+                    os.chdir(repo)
+                    with mock.patch.object(module, "_git_config_set", side_effect=inject_concurrent_value), contextlib.redirect_stdout(output):
+                        rc = module.main(argv)
+                finally:
+                    os.chdir(original_cwd)
+
+                self.assertIn(foreign, git(repo, "config", "--local", "--get-all", prefix + suffix).splitlines())
+                self.assertEqual(rc, 1)
+                result = json.loads(output.getvalue())
+                self.assertEqual(result["status"], "start_interrupted")
+                field = "baseline_values" if suffix.startswith("execplanBaseline") else "fork_values"
+                self.assertIn(foreign, result[field])
+                self.assertFalse((repo.parent / f"{repo.name}.worktrees").exists())
 
     def test_frontier_range_is_read_only_and_classifies_rewrite_or_missing_history(self):
         repo, fork, baseline, _main_tip = self.make_range_repo()

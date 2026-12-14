@@ -911,8 +911,9 @@ def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
     return result
 
 
-def _git_config_set(cwd: Path, key: str, value: str) -> None:
-    _git(["config", key, value], cwd=cwd, check=True)
+def _git_config_set(cwd: Path, key: str, value: str, *, append: bool = False) -> None:
+    options = ["--local", "--add"] if append else []
+    _git(["config", *options, key, value], cwd=cwd, check=True)
 
 
 def _atomic_write_json(path: Path, payload: dict[str, Any], *, root: Path) -> None:
@@ -1958,9 +1959,13 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                               "worktree": str(main_repo_root)}, 1)
             try:
                 if not baseline_values:
-                    _git_config_set(main_repo_root, baseline_key, encoded_record)
+                    # Adding cannot erase a value written by a process outside the integration lock.
+                    _git_config_set(main_repo_root, baseline_key, encoded_record, append=True)
+                    written, write_error = _git_config_get_all(main_repo_root, baseline_key)
+                    if write_error or written != [encoded_record]:
+                        raise UsageError("baseline changed while recording the fresh execution")
                 if not fork_values:
-                    _git_config_set(main_repo_root, fork_key, args.start_execution)
+                    _git_config_set(main_repo_root, fork_key, args.start_execution, append=True)
             except UsageError as exc:
                 baseline_after, _ = _git_config_get_all(main_repo_root, baseline_key)
                 fork_after, _ = _git_config_get_all(main_repo_root, fork_key)
@@ -1976,6 +1981,17 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         accepted_baseline_values, accepted_baseline_error = _git_config_get_all(
             main_repo_root, f"branch.{target_int_branch}.execplanBaseline-{slug}"
         )
+        if start_record is not None and (
+            accepted_fork_error or accepted_baseline_error
+            or accepted_fork_values != (preflight_fork_values or [args.start_execution])
+            or accepted_baseline_values != [encoded_record]
+        ):
+            return _emit({"status": "start_interrupted",
+                          "reason": "baseline or fork changed while recording the fresh execution",
+                          "branch": _git_current_branch(main_repo_root),
+                          "head_sha": _git_head_sha(main_repo_root),
+                          "baseline_values": accepted_baseline_values, "fork_values": accepted_fork_values,
+                          "worktree": str(main_repo_root)}, 1)
         if accepted_fork_error or accepted_baseline_error:
             return _emit({"status": "start_rejected" if start_record is not None else "integration_changed",
                           "reason": "could not verify selected branch metadata before worktree creation",
