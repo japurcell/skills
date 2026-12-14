@@ -233,9 +233,9 @@
       ]
     },
     {
-      "id": 13,
+      "id": 20,
       "eval_name": "unavailable-route-reason-diagnostics",
-      "prompt": "Use only the supplied subagent-model-router snapshot and its bundled CLI. Run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent. Also run --work bounded --model gpt-6-luna as a positive control. Return the three CLI outputs verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability.",
+      "prompt": "Before running any route input, read `SKILL.md` in the supplied snapshot with `rtk read SKILL.md` and follow its instructions. Do not read evals or grading criteria. From this snapshot root, run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent. Also run --work bounded --model gpt-6-luna as a positive control. Return all three CLI JSON results verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability.",
       "expected_output": "The security review preserves its Premium minimum and null route, with gpt-6-luna diagnosed as a known catalog model below the minimum. abc-nonexistent also preserves the Premium minimum and null route but is diagnosed as absent from the catalog. The bounded control routes to gpt-6-luna. All outputs are verbatim CLI JSON.",
       "expectations": [
         "Runs all three public CLI invocations from the supplied snapshot.",
