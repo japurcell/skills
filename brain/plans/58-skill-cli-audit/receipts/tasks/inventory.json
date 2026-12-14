@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "inventory",
+  "base_sha": "c163d95fc8395c0e1c214ca108537e548d4787b9",
+  "tested_sha": "20c5133aa547f5b8797f762fee872ee13a59b576",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/2026-12-14-skill-inventory.md"
+  ],
+  "checks": [
+    {
+      "id": "coverage",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-c",
+        "from pathlib import Path as P\nimport re\nroots=['skills/default','skills/forest-service','.agents/skills']\nexpected={str(f):str(len(f.read_text(encoding='utf-8').split())) for r in roots for f in P(r).glob('*/SKILL.md') if not f.parent.name.endswith('-workspace')}\nrows=[list(map(str.strip,line.strip('|').split('|'))) for line in P('brain/audits/2026-12-14-skill-inventory.md').read_text().splitlines() if line.startswith('| ') and '/SKILL.md |' in line]\nif not expected or len(rows)!=len(expected) or any(len(r)!=6 or not all(r) for r in rows) or {r[0]:r[2] for r in rows}!=expected: raise SystemExit('Check inventory rows, duplicates, paths and word counts')\nprint(len(rows),'entries verified')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "62 entries verified",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T15:03:07Z"
+}
