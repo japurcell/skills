@@ -1,3 +1,0 @@
-# Guide
-
-Original guide.
