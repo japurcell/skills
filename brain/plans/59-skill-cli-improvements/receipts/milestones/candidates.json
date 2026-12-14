@@ -1,0 +1,191 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "candidates",
+  "tested_sha": "4fe22dbfd6d8cdef20d198b698892903a40e10d1",
+  "task_receipts": {
+    "range": "b689074b4ebe940e99f083d9b99bf5513a7d6939",
+    "routing": "24380ee7e90ee2d44d3a27d17bca99a6ba0e131d",
+    "todos": "ceca42f805882a1978f29026d89bfaabe8bc6cf1",
+    "assignment": "dbfb9f6a8e531b07e57b243f5752bd7f4c285ec0",
+    "discovery": "c17a335678063a915cecdc47c44ea500bc57a0b3",
+    "council": "56a2f1005fe71b85a76a24fcd27d45ce68828bcc",
+    "manifests": "a82d6316d49364db39f540778e37e0d934ddcff8"
+  },
+  "checks": [
+    {
+      "id": "decisions",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import json,re,subprocess,sys\nfrom pathlib import Path\nroot=Path('brain/plans/59-skill-cli-improvements')\ndef git(*args):\n return subprocess.check_output(['git',*args])\ndef ids(rev,path):\n rows=json.loads(git('show',rev+':'+path))['evals']\n keys={str(r['id']) for r in rows}\n if len(keys)!=len(rows): sys.exit('Duplicate eval ID in '+path)\n return keys\ntasks=json.loads((root/'plan.json').read_text())['tasks'][:-1]\nif sys.argv[1:]:\n tasks=[t for t in tasks if [t['id']]==sys.argv[1:]]\n if len(tasks)!=1: sys.exit('Unknown candidate')\nfor task in tasks:\n name=task['id']\n note=task['outputs'][0]\n receipt=json.loads((root/'receipts/tasks'/(name+'.json')).read_text())\n base,tested=receipt['base_sha'],receipt['tested_sha']\n raw=git('show',tested+':'+note)\n if raw!=Path(note).read_bytes(): sys.exit('Decision changed since handback: '+name)\n body=raw.decode()\n tag=re.findall(r'^Outcome: (.+)$',body,re.M)\n changed=set(git('diff','--name-only','--no-renames',base,tested).decode().splitlines())\n if tag==['deferred'] and name in ('assignment','discovery','council','manifests'):\n  if changed!={note}: sys.exit('Deferred task changed other files: '+name)\n elif tag==['shipped']:\n  required={f for f in task['write_scope'] if '*' not in f and not f.endswith('/README.md')}\n  if not required<=changed: sys.exit('Missing changes: '+str(required-changed))\n  for f in required:\n   if not Path(f).is_file() or not Path(f).stat().st_size: sys.exit('Missing file: '+f)\n  ev=next(f for f in required if f.endswith('/evals/evals.json'))\n  before,after=ids(base,ev),ids(tested,ev)\n  cases=set(re.findall(r'^Scenario: (\\S+)$',body,re.M))\n  if not before<after or cases!=after-before or not after<=ids('HEAD',ev): sys.exit('Check new and retained scenarios: '+name)\n  for field in ['Prompt','Fixture','Old trace','New trace']:\n   if len(re.findall('^'+field+' SHA256: [0-9a-f]{64}$',body,re.M))!=1: sys.exit('Missing evidence digest: '+field)\n  if 'Base: '+base not in body.splitlines(): sys.exit('Wrong base: '+name)\n else: sys.exit('Invalid decision: '+name)\n print(name,tag[0])"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "manifests deferred",
+      "log_path": null
+    },
+    {
+      "id": "git-workflow",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "schema",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/tooling/test_execplan_schema_parity.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "router",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "todo-cli",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/brain-install/tests/test_todo.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "portable",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "skills/default/brain-install/tests",
+        "-p",
+        "test_*.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK (skipped=4)",
+      "log_path": null
+    },
+    {
+      "id": "core-proof",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "4fe22dbfd6d8cdef20d198b698892903a40e10d1",
+      "ref": "brain/audits/59-skill-cli/{range,routing,todos}.md",
+      "summary": "Recomputed the four manifests per shipment, matched frozen and integrated runtimes, inspected native pre-brief and review records, no-commit tests, router compatibility, both todo copies, input hashes, relocation, and positive controls."
+    },
+    {
+      "id": "discovery-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+        "brain/audits/59-skill-cli/discovery.md",
+        "skills/default/agents-md-install/evals/test_inventory.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Review deferral evidence before accepting",
+      "log_path": null
+    },
+    {
+      "id": "council-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+        "brain/audits/59-skill-cli/council.md",
+        "skills/default/council/evals/test_attempt_evidence.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Review deferral evidence before accepting",
+      "log_path": null
+    },
+    {
+      "id": "gate-proof",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "4fe22dbfd6d8cdef20d198b698892903a40e10d1",
+      "ref": "brain/audits/59-skill-cli/{assignment,discovery,council,manifests}.md",
+      "summary": "Verified four deferrals against recorded comparisons: direct launch bypass, exhaustive direct fixture discovery, absent qualifying council records, and equivalent native synthetic manifest assignments with empty, stale and failure controls."
+    },
+    {
+      "id": "hook-freshness",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/generate-hooks.py",
+        "--check"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Generated hooks are current (16 files).",
+      "log_path": null
+    },
+    {
+      "id": "brain-hooks",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/hooks/test-brain-hooks.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK (skipped=1)",
+      "log_path": null
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-14T20:41:21Z"
+}
