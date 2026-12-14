@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "routing",
+  "base_sha": "0d1e0e7840990155f036f200cbf7814638ea5c3e",
+  "tested_sha": "24380ee7e90ee2d44d3a27d17bca99a6ba0e131d",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/59-skill-cli/routing.md",
+    "skills/default/subagent-model-router/SKILL.md",
+    "skills/default/subagent-model-router/evals/evals.json",
+    "skills/default/subagent-model-router/scripts/route.py",
+    "skills/default/subagent-model-router/scripts/test_route.py"
+  ],
+  "checks": [
+    {
+      "id": "record",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+        "routing",
+        "required",
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "routing shipped",
+      "log_path": null
+    },
+    {
+      "id": "router",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T18:45:55Z"
+}

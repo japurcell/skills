@@ -22,6 +22,8 @@ Enforce worker policy. Never dispatch Gemini Argon, Hydrogen or Carbon, even on 
 
 Blocked primary requires an eligible returned fallback or blocker. Preserve floor, effort policy, profile and explicit user effort. Missing controls block dispatch. Preserve unknowns.
 
+When `route_available` is false, return the complete CLI result verbatim, including `diagnostics.effective_minimum` and the ordered `diagnostics.rejections` when present. Rejection codes explain catalog filtering only; they do not verify live availability or authorize dispatch. Keep the existing floor and do not lower it or guess model IDs.
+
 Reuse useful context only with matching model and explicit effort or originally omitted default effort. Copilot `task.agent_type` selects profiles, `name` labels instances. Record overrides/fallbacks outside router JSON and worker prompts.
 
 ## Catalog maintenance
