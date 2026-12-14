@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "audit",
+  "tested_sha": "44f6ae05ca3781ca8ee953dbadc22002052407b0",
+  "task_receipts": {
+    "inventory": "20c5133aa547f5b8797f762fee872ee13a59b576",
+    "decisions": "1e34eb43bcda661ba3546eabd73fbc679b96d16c",
+    "publish": "6f410dc611ae2dac0d97dad05b9cb2e08998f78d"
+  },
+  "checks": [
+    {
+      "id": "coverage",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-c",
+        "from pathlib import Path as P\nimport re\nroots=['skills/default','skills/forest-service','.agents/skills']\nexpected={str(f):str(len(f.read_text(encoding='utf-8').split())) for r in roots for f in P(r).glob('*/SKILL.md') if not f.parent.name.endswith('-workspace')}\nrows=[list(map(str.strip,line.strip('|').split('|'))) for line in P('brain/audits/2026-12-14-skill-inventory.md').read_text().splitlines() if line.startswith('| ') and '/SKILL.md |' in line]\nif not expected or len(rows)!=len(expected) or any(len(r)!=6 or not all(r) for r in rows) or {r[0]:r[2] for r in rows}!=expected: raise SystemExit('Check inventory rows, duplicates, paths and word counts')\nprint(len(rows),'entries verified')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "62 entries verified",
+      "log_path": null
+    },
+    {
+      "id": "cases",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-c",
+        "from pathlib import Path as P\nimport re\ns=P('brain/audits/2026-12-14-skill-cli.md').read_text()\nnames='code-review code-review-biaxis execplan-implement council agents-md-install accomplishment-report handoff reflect ruminate verify-skills commit todo'.split()\nsections=re.split(r'(?m)^### ',s)[1:]\nfor n in names:\n matches=[x for x in sections if x.splitlines()[0].strip()==n]\n if len(matches)!=1 or len(re.findall(r'(?m)^(?:Extract|Extend|Reuse|Keep|Defer)\\b',matches[0]))!=1: raise SystemExit('Check decision for '+n)\nprint('Required decisions present')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Required decisions present",
+      "log_path": null
+    },
+    {
+      "id": "navigation",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-c",
+        "from pathlib import Path as P\nimport re\ndef link(src,dst):\n if not P(dst).is_file() or not any((P(src).parent/x).resolve()==P(dst).resolve() for x in re.findall(r'\\]\\(<?([^<> )]+)>?\\)',P(src).read_text())): raise SystemExit(src+' missing link to '+dst)\nlink('brain/index.md','brain/audits/index.md')\nlink('brain/audits/index.md','brain/audits/2026-12-14-skill-cli.md')\nlink('brain/audits/2026-12-14-skill-cli.md','brain/audits/2026-12-14-skill-inventory.md')\nrows=re.findall(r'(?m)^58[.] .*',P('brain/archive/todos.md').read_text())\nif re.search(r'(?m)^58[.] ',P('brain/todos.md').read_text()) or len(rows)!=1 or not rows[0].startswith('58. [x] ') or '(../audits/2026-12-14-skill-cli.md)' not in rows[0]: raise SystemExit('Check todo 58 and report link')\nprint('Audit reachable and todo archived')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Audit reachable and todo archived",
+      "log_path": null
+    },
+    {
+      "id": "evidence",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "44f6ae05ca3781ca8ee953dbadc22002052407b0",
+      "ref": "brain/audits/2026-12-14-skill-cli.md",
+      "summary": "Reviewed 12 decisions against sources and 62 inventory entries. Verified staged and unstaged fixture hunks and actual blob IDs, pinned ranges, 100000-line capture, file discovery and hardlinks. Checked alternatives, ownership and limits. Only #58 moved, no skill changed. Addressed split-command comparisons after spec review."
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-14T15:09:57Z"
+}
