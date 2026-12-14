@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "publish",
+  "base_sha": "05ca430220f70b8b2d73c02295f1ec95104b217e",
+  "tested_sha": "6f410dc611ae2dac0d97dad05b9cb2e08998f78d",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/index.md",
+    "brain/todos.md",
+    "brain/archive/todos.md"
+  ],
+  "checks": [
+    {
+      "id": "navigation",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-c",
+        "from pathlib import Path as P\nimport re\ndef link(src,dst):\n if not P(dst).is_file() or not any((P(src).parent/x).resolve()==P(dst).resolve() for x in re.findall(r'\\]\\(<?([^<> )]+)>?\\)',P(src).read_text())): raise SystemExit(src+' missing link to '+dst)\nlink('brain/index.md','brain/audits/index.md')\nlink('brain/audits/index.md','brain/audits/2026-12-14-skill-cli.md')\nlink('brain/audits/2026-12-14-skill-cli.md','brain/audits/2026-12-14-skill-inventory.md')\nrows=re.findall(r'(?m)^58[.] .*',P('brain/archive/todos.md').read_text())\nif re.search(r'(?m)^58[.] ',P('brain/todos.md').read_text()) or len(rows)!=1 or not rows[0].startswith('58. [x] ') or '(../audits/2026-12-14-skill-cli.md)' not in rows[0]: raise SystemExit('Check todo 58 and report link')\nprint('Audit reachable and todo archived')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Audit reachable and todo archived",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T15:08:18Z"
+}
