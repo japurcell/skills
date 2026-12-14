@@ -17,8 +17,6 @@
 
 45. [ ] Add Antigravity CLI support.
 
-59. [ ] Implement review baseline checks, routing diagnostics and read-only todo validation. Evaluate and implement the four remaining skill improvements where evidence supports them. [ExecPlan](plans/59-skill-cli-improvements/plan.md)
-
 ## Investigations
 
 46. [ ] Improve `execplan-implement` worker tracking and scheduling. An orchestrator dispatched a worker without recording a bounded assignment timeout, despite the skill requiring one, and serialized whole independent tasks when only their checks needed exclusive access to shared build assets. Add an explicit pre-dispatch tracking/check-in step with task ID, worker handle, pinned SHA, write scope and deadline, plus a procedure for coordinating exclusive test slots while allowing non-overlapping preparation in parallel. Validate that stalled workers get one status/ETA check and are confirmed stopped before takeover or cleanup.
