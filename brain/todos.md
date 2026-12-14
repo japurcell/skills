@@ -54,5 +54,3 @@
 41. [ ] Add Microsoft Work IQ integration to the `accomplishment-report` skill. Reference: [microsoft/work-iq](https://github.com/microsoft/work-iq).
 
 42. [ ] Research [TokenEconomizer](https://github.com/microsoft/TokenEconomizer).
-
-58. [ ] Audit frequently used prose-heavy skills (such as `code-review`, `code-review-biaxis`, `handoff`, and `reflect`) using `extract-skill-cli` to identify repeatable, input-determined mechanics (such as diff/ref pinning, trace parsing, or file/state validation) worth moving into self-contained stdlib CLIs so `SKILL.md` keeps only engineering judgment. [ExecPlan](plans/58-skill-cli-audit/plan.md)
