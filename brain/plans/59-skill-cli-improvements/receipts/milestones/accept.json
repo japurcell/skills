@@ -1,0 +1,208 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "accept",
+  "tested_sha": "4f63e8adb0f9776c2e076acd3ff0f85d16afe739",
+  "task_receipts": {
+    "publish": "f1ad91f47aa2a6da57114dcfed5c0511596b3c11"
+  },
+  "checks": [
+    {
+      "id": "decisions",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import json,re,subprocess,sys\nfrom pathlib import Path\nroot=Path('brain/plans/59-skill-cli-improvements')\ndef git(*args):\n return subprocess.check_output(['git',*args])\ndef ids(rev,path):\n rows=json.loads(git('show',rev+':'+path))['evals']\n keys={str(r['id']) for r in rows}\n if len(keys)!=len(rows): sys.exit('Duplicate eval ID in '+path)\n return keys\ntasks=json.loads((root/'plan.json').read_text())['tasks'][:-1]\nif sys.argv[1:]:\n tasks=[t for t in tasks if [t['id']]==sys.argv[1:]]\n if len(tasks)!=1: sys.exit('Unknown candidate')\nfor task in tasks:\n name=task['id']\n note=task['outputs'][0]\n receipt=json.loads((root/'receipts/tasks'/(name+'.json')).read_text())\n base,tested=receipt['base_sha'],receipt['tested_sha']\n raw=git('show',tested+':'+note)\n if raw!=Path(note).read_bytes(): sys.exit('Decision changed since handback: '+name)\n body=raw.decode()\n tag=re.findall(r'^Outcome: (.+)$',body,re.M)\n changed=set(git('diff','--name-only','--no-renames',base,tested).decode().splitlines())\n if tag==['deferred'] and name in ('assignment','discovery','council','manifests'):\n  if changed!={note}: sys.exit('Deferred task changed other files: '+name)\n elif tag==['shipped']:\n  required={f for f in task['write_scope'] if '*' not in f and not f.endswith('/README.md')}\n  if not required<=changed: sys.exit('Missing changes: '+str(required-changed))\n  for f in required:\n   if not Path(f).is_file() or not Path(f).stat().st_size: sys.exit('Missing file: '+f)\n  ev=next(f for f in required if f.endswith('/evals/evals.json'))\n  before,after=ids(base,ev),ids(tested,ev)\n  cases=set(re.findall(r'^Scenario: (\\S+)$',body,re.M))\n  if not before<after or cases!=after-before or not after<=ids('HEAD',ev): sys.exit('Check new and retained scenarios: '+name)\n  for field in ['Prompt','Fixture','Old trace','New trace']:\n   if len(re.findall('^'+field+' SHA256: [0-9a-f]{64}$',body,re.M))!=1: sys.exit('Missing evidence digest: '+field)\n  if 'Base: '+base not in body.splitlines(): sys.exit('Wrong base: '+name)\n else: sys.exit('Invalid decision: '+name)\n print(name,tag[0])"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "manifests deferred",
+      "log_path": null
+    },
+    {
+      "id": "links",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "from pathlib import Path as P\nimport sys,re\nroot=P('brain/audits/59-skill-cli/')\ndef link(src,dst):\n if not dst.is_file() or not any((src.parent/x).resolve()==dst.resolve() for x in re.findall(r'\\]\\(<?([^<> )]+)>?\\)',src.read_text())): sys.exit('Missing link from '+str(src)+' to '+str(dst))\nlink(P('brain/index.md'),root.parent/'index.md')\nlink(root.parent/'index.md',root/'index.md')\nfor n in 'range routing todos assignment discovery council manifests'.split(): link(root/'index.md',root/(n+'.md'))\nrows=re.findall(r'^59[.] .*',P('brain/archive/todos.md').read_text(),re.M)\nif len(rows)!=1 or not rows[0].startswith('59. [x] ') or '(../audits/59-skill-cli/index.md)' not in rows[0] or re.search(r'^59[.] ',P('brain/todos.md').read_text(),re.M): sys.exit('Check todo 59')\nprint('All seven decisions reachable')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "All seven decisions reachable",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "git-workflow",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "schema",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/tooling/test_execplan_schema_parity.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "router",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "portable",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "skills/default/brain-install/tests",
+        "-p",
+        "test_*.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK (skipped=4)",
+      "log_path": null
+    },
+    {
+      "id": "parity",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/brain-install/tests/test_install.py",
+        "RepositoryParityTests",
+        "-v"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "discovery-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+        "brain/audits/59-skill-cli/discovery.md",
+        "skills/default/agents-md-install/evals/test_inventory.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Review deferral evidence before accepting",
+      "log_path": null
+    },
+    {
+      "id": "council-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+        "brain/audits/59-skill-cli/council.md",
+        "skills/default/council/evals/test_attempt_evidence.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Review deferral evidence before accepting",
+      "log_path": null
+    },
+    {
+      "id": "final-proof",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "d7fce126ad1ffbe3c3321c2485c28b9d259c0e93",
+      "ref": "brain/audits/59-skill-cli/index.md; /private/tmp/execplan-range-eval/new-valid8/",
+      "summary": "Verified all seven outcomes, both independent review axes, the fixed range live replay, isolated range/router/todo commands, both todo input and source-copy comparisons, and an exactly one-item #59 archival with unchanged registry."
+    },
+    {
+      "id": "hook-freshness",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/generate-hooks.py",
+        "--check"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Generated hooks are current (16 files).",
+      "log_path": null
+    },
+    {
+      "id": "brain-hooks",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/hooks/test-brain-hooks.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK (skipped=1)",
+      "log_path": null
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-14T21:11:24Z"
+}
