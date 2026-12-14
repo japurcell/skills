@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "publish",
+  "base_sha": "11f5502702ddbd90dd632e07c6159d1bf1efd25c",
+  "tested_sha": "f1ad91f47aa2a6da57114dcfed5c0511596b3c11",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/59-skill-cli/index.md",
+    "brain/audits/index.md",
+    "brain/todos.md",
+    "brain/archive/todos.md"
+  ],
+  "checks": [
+    {
+      "id": "links",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "from pathlib import Path as P\nimport sys,re\nroot=P('brain/audits/59-skill-cli/')\ndef link(src,dst):\n if not dst.is_file() or not any((src.parent/x).resolve()==dst.resolve() for x in re.findall(r'\\]\\(<?([^<> )]+)>?\\)',src.read_text())): sys.exit('Missing link from '+str(src)+' to '+str(dst))\nlink(P('brain/index.md'),root.parent/'index.md')\nlink(root.parent/'index.md',root/'index.md')\nfor n in 'range routing todos assignment discovery council manifests'.split(): link(root/'index.md',root/(n+'.md'))\nrows=re.findall(r'^59[.] .*',P('brain/archive/todos.md').read_text(),re.M)\nif len(rows)!=1 or not rows[0].startswith('59. [x] ') or '(../audits/59-skill-cli/index.md)' not in rows[0] or re.search(r'^59[.] ',P('brain/todos.md').read_text(),re.M): sys.exit('Check todo 59')\nprint('All seven decisions reachable')"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "All seven decisions reachable",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T20:48:30Z"
+}
