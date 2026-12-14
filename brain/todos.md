@@ -1,6 +1,6 @@
 # Todos
 
-<!-- next-id: 58 -->
+<!-- next-id: 59 -->
 <!-- Merge collision: origin/main keeps IDs 33/34; topic IDs 33/34 from c7a6261a are now 36/37. -->
 <!-- Stash reconciliation: earliest 46-49 retained (49 completed); unpublished refreshed 46-49 allocated 50-53; concurrent stash 3-6 item 46 allocated 54-57. -->
 <!-- completed todos live in archive/todos.md -->
@@ -54,3 +54,5 @@
 41. [ ] Add Microsoft Work IQ integration to the `accomplishment-report` skill. Reference: [microsoft/work-iq](https://github.com/microsoft/work-iq).
 
 42. [ ] Research [TokenEconomizer](https://github.com/microsoft/TokenEconomizer).
+
+58. [ ] Audit frequently used prose-heavy skills (such as `code-review`, `code-review-biaxis`, `handoff`, and `reflect`) using `extract-skill-cli` to identify repeatable, input-determined mechanics (such as diff/ref pinning, trace parsing, or file/state validation) worth moving into self-contained stdlib CLIs so `SKILL.md` keeps only engineering judgment.
