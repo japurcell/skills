@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "council",
+  "base_sha": "d1d43d79fe9e7f203246086b6a6f08a6646d6455",
+  "tested_sha": "56a2f1005fe71b85a76a24fcd27d45ce68828bcc",
+  "dirty": false,
+  "outputs": [
+    "brain/audits/59-skill-cli/council.md"
+  ],
+  "checks": [
+    {
+      "id": "record",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import sys,re,subprocess\nfrom pathlib import Path\nname,mode,*paths=sys.argv[1:]\nbody=Path('brain/audits/59-skill-cli/'+name+'.md').read_text(encoding='utf-8')\noutcomes=re.findall(r'^Outcome: (.+)$',body,re.M)\nif outcomes!=['shipped'] and not (mode=='optional' and outcomes==['deferred']): sys.exit('Invalid outcome')\nfor heading in ('Evidence','Decision','Verification'):\n if not re.search(r'^## '+heading+r'[ \\t]*\\n(?:[ \\t]*\\n)*[^#\\s]',body,re.M): sys.exit('Missing section '+heading)\nif outcomes==['shipped']:\n for path in paths:\n  if not Path(path).is_file() or not Path(path).stat().st_size: sys.exit('Missing '+path)\nfields=['Comparison','Observation','Reproduce']\nfields+=['Old failure','New pass','Artifacts','Relocation'] if outcomes==['shipped'] else ['Failed condition','Reopen']\nfor field in fields:\n if not re.search('^'+field+r': \\S.*$',body,re.M): sys.exit('Missing '+field)\nprint(name,outcomes[0])",
+        "council",
+        "optional",
+        "skills/default/council/SKILL.md",
+        "skills/default/council/evals/evals.json",
+        "skills/default/council/scripts/attempt_evidence.py",
+        "skills/default/council/evals/test_attempt_evidence.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "council deferred",
+      "log_path": null
+    },
+    {
+      "id": "conditional",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import subprocess,sys\nfrom pathlib import Path\nif 'Outcome: shipped' in Path(sys.argv[1]).read_text().splitlines(): subprocess.run([sys.executable,'-B',sys.argv[2]],check=True)\nelse: print('Review deferral evidence before accepting')",
+        "brain/audits/59-skill-cli/council.md",
+        "skills/default/council/evals/test_attempt_evidence.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Review deferral evidence before accepting",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-14T20:17:31Z"
+}
