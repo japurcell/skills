@@ -107,10 +107,10 @@
     {
       "id": "core-proof",
       "runner": "manual",
-      "outcome": "pending",
-      "tested_sha": null,
-      "ref": null,
-      "summary": null
+      "outcome": "pass",
+      "tested_sha": "d7fce126ad1ffbe3c3321c2485c28b9d259c0e93",
+      "ref": "brain/audits/59-skill-cli/{range,routing,todos}.md; /private/tmp/execplan-range-eval/new-valid8/; /var/folders/gx/mt30j4xd1zq0cyt0mp86q8300000gn/T/execplan-59-race-fixed-s637ra54/result.json",
+      "summary": "Reverified prior shipment evidence and both todo copies. The exact race-fix script passed the frozen Luna range replay on matching main/integration topology, pre-spawn facts and final frontier; both exact reviewer calls used full IDs. The public synthetic race preserved concurrent config and created no worker."
     },
     {
       "id": "discovery-suite",
@@ -184,10 +184,8 @@
       "log_path": null
     }
   ],
-  "status": "open",
-  "pending_checks": [
-    "core-proof"
-  ],
+  "status": "met",
+  "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-14T21:00:40Z"
+  "recorded_at": "2026-12-14T21:09:39Z"
 }
