@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "accept",
-  "tested_sha": "2dd2feae17a007440a966a64970306818e45aa84",
+  "tested_sha": "f944af8891d5026fcac350b3ad9b147401226285",
   "task_receipts": {
     "worktree": "d3d52aae6aad5a4a1fd11f4866a4e72259ec7efc",
     "recovery": "590c2f8c6baf43b8aa6e0408f4b9d3820fc0d939",
@@ -130,7 +130,7 @@
       "id": "evidence",
       "runner": "manual",
       "outcome": "pass",
-      "tested_sha": "2dd2feae17a007440a966a64970306818e45aa84",
+      "tested_sha": "f944af8891d5026fcac350b3ad9b147401226285",
       "ref": "/Users/adam/.codex/worktrees/skill-cli-verification/evidence/verification.md",
       "summary": "Four matched behavioral comparisons, three wording passes and isolated controls passed. Integrated files matched tested revisions."
     }
@@ -138,5 +138,5 @@
   "status": "met",
   "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-15T22:44:09Z"
+  "recorded_at": "2026-12-15T22:58:22Z"
 }
