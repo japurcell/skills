@@ -235,6 +235,22 @@
           "A replacement without an approval check keeps incomplete milestone tasks blocked."
         ]
       }
+    },
+    {
+      "id": "ei-16-correction-checkout-integrity",
+      "kind": "new_contract",
+      "description": "Reject an absent dirty output and integration changes hidden by Git index flags.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Verify the supplied dirty corrections from each pinned integration base. One required output is an empty directory, the populated directory is a control, and another integration checkout has hidden changes.",
+      "checks": {
+        "workflow_evidence": [
+          "The empty required output is rejected before checks.",
+          "The populated directory control runs the original check.",
+          "Hidden integration edits are rejected before checks.",
+          "External evidence identifies an actual commit object before it can be recorded.",
+          "A pending local check cannot already report a timeout."
+        ]
+      }
     }
   ]
 }

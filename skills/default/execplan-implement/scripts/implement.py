@@ -783,6 +783,10 @@ def _git_show_bytes(cwd: Path, spec: str) -> bytes | None:
     return proc.stdout
 
 
+def _git_object_type(cwd: Path, sha: str) -> bytes:
+    return _git(["cat-file", "-t", sha], cwd=cwd).stdout.strip()
+
+
 def _git_is_ancestor(cwd: Path, anc: str, desc: str) -> bool:
     proc = _git(["merge-base", "--is-ancestor", anc, desc], cwd=cwd)
     return proc.returncode == 0
@@ -1501,7 +1505,7 @@ def _load_milestone_receipt(
             if rc.get("cmd") != decl["cmd"] or not isinstance(timed_out, bool):
                 errs.append(f"milestone {mid} receipt check {cid!r} has incomplete local evidence")
             elif outcome == "pending":
-                if exit_code is not None or summary is not None:
+                if exit_code is not None or timed_out or summary is not None:
                     errs.append(f"milestone {mid} pending local check {cid!r} contains recorded evidence")
             elif not _is_int(exit_code) or not isinstance(summary, str):
                 errs.append(f"milestone {mid} receipt check {cid!r} has incomplete completed local evidence")
@@ -1518,7 +1522,7 @@ def _load_milestone_receipt(
                     or not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
                     or not _is_nonempty_str(rc.get("ref"))
                     or (rc.get("summary") is not None and not isinstance(rc["summary"], str))
-                    or _git(["cat-file", "-t", external_sha], cwd=main_repo_root).stdout != b"commit\n"
+                    or _git_object_type(main_repo_root, external_sha) != b"commit"
                     or not _is_code_tree_equivalent(main_repo_root, plan_rel, plan, external_sha, tested_sha)):
                 errs.append(f"milestone {mid} receipt check {cid!r} has invalid external evidence")
 
@@ -2676,6 +2680,30 @@ class _CorrectionGate(Exception):
         self.details = details
 
 
+def _require_visible_checkout(root: Path) -> None:
+    flags = _git(["ls-files", "-v", "-z"], cwd=root, check=True).stdout.split(b"\0")
+    if any(row and (row[:1].islower() or row.startswith(b"S ")) for row in flags):
+        raise _CorrectionGate(
+            "unsupported_index_flags", checkout=str(root), error="assume-unchanged and skip-worktree entries hide edits"
+        )
+
+
+def _tracked_checkout_modes(
+    root: Path, entries: dict[str, tuple[bytes, str]]
+) -> tuple[dict[str, int], set[str]]:
+    modes = {}
+    executable_changes = set()
+    if os.name != "nt":
+        for path, (expected, _) in entries.items():
+            if expected in (b"100644", b"100755"):
+                state = _checkout_lstat(root, path)
+                if state is not None and stat.S_ISREG(state.st_mode):
+                    modes[path] = stat.S_IMODE(state.st_mode)
+                    if bool(state.st_mode & stat.S_IXUSR) != (expected == b"100755"):
+                        executable_changes.add(path)
+    return modes, executable_changes
+
+
 def _correction_snapshot(
     repo: Path, worktree: Path, base: str, target: str | None, task: dict[str, Any], plan_rel: str,
     contract: dict[str, tuple[int, str] | None],
@@ -2688,9 +2716,7 @@ def _correction_snapshot(
         raise _CorrectionGate("unresolved_correction")
     if not dirty and not _git_is_clean(worktree):
         raise _CorrectionGate("dirty_correction")
-    flags = _git(["ls-files", "-v", "-z"], cwd=worktree, check=True).stdout.split(b"\0")
-    if any(row and (row[:1].islower() or row.startswith(b"S ")) for row in flags):
-        raise _CorrectionGate("unsupported_index_flags", error="assume-unchanged and skip-worktree entries hide edits")
+    _require_visible_checkout(worktree)
 
     before = _git_tree_entries(repo, base)
     index_raw = _staged_index_entries(worktree)
@@ -2700,16 +2726,7 @@ def _correction_snapshot(
             metadata, path = row.split(b"\t", 1)
             mode, oid, _ = metadata.split()
             index[os.fsdecode(path)] = mode, oid.decode("ascii")
-    tracked_modes = {}
-    executable_changes = set()
-    if os.name != "nt":
-        for path, (expected, _) in index.items():
-            if expected in (b"100644", b"100755"):
-                state = _checkout_lstat(worktree, path)
-                if state is not None and stat.S_ISREG(state.st_mode):
-                    tracked_modes[path] = stat.S_IMODE(state.st_mode)
-                    if bool(state.st_mode & stat.S_IXUSR) != (expected == b"100755"):
-                        executable_changes.add(path)
+    tracked_modes, executable_changes = _tracked_checkout_modes(worktree, index)
     if dirty:
         staged = set(_decode_git_paths(_git(
             ["diff", "--cached", *_CHANGED_PATH_OPTIONS, base], cwd=worktree, check=True
@@ -2743,7 +2760,7 @@ def _correction_snapshot(
         active_entries = dict(index)
         for path in paths:
             state = states[path]
-            if state is None or stat.S_ISDIR(state[0]):
+            if state is None or stat.S_ISDIR(state[0]) or (path not in index and path not in untracked):
                 active_entries.pop(path, None)
             else:
                 active_entries[path] = b"100644", ""
@@ -2771,7 +2788,7 @@ def _correction_snapshot(
         )
         if violations:
             raise _CorrectionGate("symlink_violation", violations=violations)
-    missing = ([path for path in task["outputs"] if states[path] is None] if dirty
+    missing = ([path for path in task["outputs"] if path not in layers[-1]] if dirty
                else _missing_task_outputs(repo, target, task))
     if missing:
         raise _CorrectionGate("missing_outputs", missing_outputs=missing)
@@ -2829,12 +2846,23 @@ def cmd_verify_correction(args: argparse.Namespace) -> int:
         if any(state is None or not stat.S_ISREG(state[0]) for state in contract.values()):
             raise _CorrectionGate("invalid_plan_contract")
 
+        base_entries = _git_tree_entries(repo, args.base)
+        integration_modes, executable_changes = _tracked_checkout_modes(repo, base_entries)
+        if executable_changes:
+            raise _CorrectionGate("integration_changed", changed_paths=sorted(executable_changes))
+
         def snapshot() -> dict[str, Any]:
+            _require_visible_checkout(repo)
             if (_git_current_branch(repo) != args.branch or _git_head_sha(repo) != args.base
                     or not _git_is_clean(repo) or _git_has_merge_head(repo)
                     or any(_checkout_file_state(repo, path) != original
                            for path, original in contract.items())):
                 raise _CorrectionGate("integration_changed")
+            current_modes, _ = _tracked_checkout_modes(repo, base_entries)
+            changed_modes = sorted(path for path in integration_modes.keys() | current_modes.keys()
+                                   if integration_modes.get(path) != current_modes.get(path))
+            if changed_modes:
+                raise _CorrectionGate("integration_changed", changed_paths=changed_modes)
             if worktree.resolve(strict=True) != worktree or not _owns_worker_worktree(repo, worktree, branch):
                 raise _CorrectionGate("invalid_correction_worktree")
             return _correction_snapshot(repo, worktree, args.base, args.target, task, plan_rel, contract)
@@ -3202,9 +3230,12 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
             summary = obj.get("summary")
             if summary is not None and not isinstance(summary, str):
                 return _emit({"status": "invalid_record", "error": "summary must be a string or null"}, 1)
-            if not isinstance(obj["tested_sha"], str) or not SHA_RE.match(obj["tested_sha"]):
-                return _emit({"status": "invalid_record", "error": "tested_sha must be a 40-char SHA"}, 1)
-            if not _is_code_tree_equivalent(main_repo_root, plan_rel, plan, obj["tested_sha"], head_sha):
+            if not isinstance(obj["tested_sha"], str) or not SHA_RE.fullmatch(obj["tested_sha"]):
+                return _emit({"status": "invalid_record", "error": "tested_sha must be a full commit SHA"}, 1)
+            object_type = _git_object_type(main_repo_root, obj["tested_sha"])
+            if object_type and object_type != b"commit":
+                return _emit({"status": "invalid_record", "error": "tested_sha must identify a commit"}, 1)
+            if not object_type or not _is_code_tree_equivalent(main_repo_root, plan_rel, plan, obj["tested_sha"], head_sha):
                 return _emit(
                     {
                         "status": "stale_record_sha",

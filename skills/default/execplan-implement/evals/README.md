@@ -18,7 +18,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains fifteen behavioral scenarios.
+`evals.json` contains sixteen behavioral scenarios.
 
 1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
@@ -46,3 +46,6 @@ For the matched live comparisons, freeze the fixture, prompt and old bundle away
 
 
 15. `ei-15-recovery-evidence-integrity` uses two committed open milestones and a separate registered dirty correction. Give the actor the integration checkout roots and correction base. Require a null-summary external failure to remain visible, a failure contradicted by its local exit and timeout to be blocked, and permission changes by a correction check to invalidate the result even when `core.fileMode=false`. The public CLI controls also cover missing receipt timestamps, pending external sign-off alongside a pre-promotion denial, and replacement plans without an approval check.
+
+
+16. `ei-16-correction-checkout-integrity` uses separate dirty correction fixtures. Replace a required file with an empty directory, then supply a complete populated-directory control. Hide a changed integration file with an index flag in the final fixture. Require the empty directory and hidden integration edit to fail before task checks. The populated directory must still verify. Public CLI controls also cover ignored-only output content, a hidden integration mode change, rejection of a tree object before recording external evidence, and contradictory timeout on a pending local check.

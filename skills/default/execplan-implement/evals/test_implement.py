@@ -204,8 +204,10 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "commit", "-m", "main later tip")
         return repo, base, head, git(repo, "rev-parse", "HEAD")
 
-    def make_correction_repo(self, check_code="print('original check')", timeout=10):
+    def make_correction_repo(self, check_code="print('original check')", timeout=10, *, scope=None):
         plan = make_plan(with_ci=True)
+        if scope is not None:
+            plan["tasks"][0]["write_scope"] = scope
         plan["tasks"][0]["required_checks"][0].update(
             cmd=[sys.executable, "-c", check_code], timeout_seconds=timeout
         )
@@ -224,6 +226,70 @@ class TestImplementCLI(unittest.TestCase):
         correction = repo.parent.resolve() / "correction"
         git(repo, "worktree", "add", "-b", "correction", str(correction), base)
         return repo, args, base, correction
+
+    def test_verify_milestone_rejects_tree_object_before_writing_receipt(self):
+        repo, args, base, _ = self.make_correction_repo()
+        tree = git(repo, "rev-parse", "HEAD^{tree}")
+        record = json.dumps(dict(id="ci-linux", outcome="pass", tested_sha=tree, ref="fixture"))
+        rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m1", "--record-json", record)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "invalid_record")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+        self.assertFalse((repo / "brain/plans/demo-plan/receipts/milestones/m1.json").exists())
+
+    def test_verify_correction_requires_output_in_active_tree(self):
+        repo, args, base, correction = self.make_correction_repo(scope=["src/**"])
+        output = correction / "src/a.py"
+        output.unlink()
+        output.mkdir()
+        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
+                "--worktree", str(correction))
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "missing_outputs")
+        self.assertEqual(report["checks"], [])
+
+        (output / "unused.ignored").write_text("ignored")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "missing_outputs")
+
+        (output / "result.txt").write_text("result")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 0, (report, err))
+        self.assertEqual(report["status"], "verified")
+        self.assertEqual(report["checks"][0]["outcome"], "pass")
+
+    def test_verify_correction_rejects_hidden_integration_index_flags(self):
+        repo, args, base, correction = self.make_correction_repo()
+        (correction / "src/a.py").write_text("v = 2\n")
+        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
+                "--worktree", str(correction))
+        for flag in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(flag=flag):
+                git(repo, "update-index", f"--{flag}", ".gitignore")
+                (repo / ".gitignore").write_text("invisible change\n")
+                self.assertEqual(git(repo, "status", "--porcelain"), "")
+                rc, report, err = self.run_cli(repo, *args, *call)
+                self.assertEqual(rc, 1, (report, err))
+                self.assertEqual(report["status"], "unsupported_index_flags")
+                self.assertEqual(report["checks"], [])
+                (repo / ".gitignore").write_text("*.ignored\n")
+                git(repo, "update-index", f"--no-{flag}", ".gitignore")
+
+    @unittest.skipIf(os.name == "nt", "POSIX checkout modes")
+    def test_verify_correction_rejects_hidden_integration_mode_change(self):
+        repo, args, base, correction = self.make_correction_repo()
+        (correction / "src/a.py").write_text("v = 2\n")
+        git(repo, "config", "core.fileMode", "false")
+        (repo / ".gitignore").chmod(0o755)
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", "verify-correction",
+                                       "t1", "--base", base, "--worktree", str(correction))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "integration_changed")
+        self.assertEqual(report["changed_paths"], [".gitignore"])
+        self.assertEqual(report["checks"], [])
 
     def test_verify_milestone_incomplete_replacement_without_approval(self):
         for null in (False, True):
@@ -1892,6 +1958,19 @@ class TestImplementCLI(unittest.TestCase):
         ])
         self.assertNotIn("m2", report["milestone_ready"])
         self.assertNotIn("t3-prom", [entry["task_id"] for entry in report["dispatch_ready"]])
+
+        receipt_path = repo / plan_rel / "receipts/milestones/m2.json"
+        original = receipt_path.read_bytes()
+        invalid = json.loads(original)
+        next(check for check in invalid["checks"] if check["id"] == "promotion-unit")["timed_out"] = True
+        receipt_path.write_text(json.dumps(invalid))
+        git(repo, "commit", "-am", "contradict pending local evidence")
+        rc, report, err = self.run_cli(repo, "--plan", plan_rel, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(report["milestones_failed"], [])
+        self.assertEqual(report["milestones_pending_external"], [])
+        receipt_path.write_bytes(original)
+        git(repo, "commit", "-am", "restore genuine denial receipt")
 
         # Record pre-promotion manual approval on m2 while t3-prom is still unmerged
         head = git(repo, "rev-parse", "HEAD")
