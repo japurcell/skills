@@ -18,7 +18,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains seventeen behavioral scenarios.
+`evals.json` contains eighteen behavioral scenarios.
 
 1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
@@ -52,3 +52,6 @@ For the matched live comparisons, freeze the fixture, prompt and old bundle away
 
 
 17. `ei-17-milestone-receipt-integrity` runs read-only frontier and closeout on committed met receipts. Keep an unmodified passing control. In separate fixtures, remove the null log path from a passing local row, replace its value with a log reference, or substitute the annotated tag object that points to the actual tested commit. Each malformed receipt must block closeout. Also run full correction verification with a committed in-scope symlink. Compare a regular placeholder in the correction checkout, integration configured to suppress links, and a control with an actual symlink and integration support. Refuse both mismatches before task checks and preserve the control.
+
+
+18. `ei-18-open-receipt-equivalent-history` records a real mixed open receipt on one branch and cherry-picks the receipt onto a code-equivalent integration branch that does not descend from the tested commit. Read-only frontier must report both recorded check outcomes. A completed receipt replayed the same way must still block closeout. Separate controls verify that a correction refuses an annotated tag in either original task receipt pin, and that an existing unreferenced link can be removed in a dirty checkout while a newly staged or working link remains unsupported.

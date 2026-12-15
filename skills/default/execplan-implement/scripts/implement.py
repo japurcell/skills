@@ -1458,8 +1458,6 @@ def _load_milestone_receipt(
     if (not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
             or _git_object_type(main_repo_root, tested_sha) != b"commit"):
         errs.append(f"milestone {mid} receipt tested_sha must identify a commit")
-    elif not _git_is_ancestor(main_repo_root, tested_sha, rev):
-        errs.append(f"milestone {mid} receipt tested_sha is not an ancestor of {rev}")
 
     member_tasks = {t["id"]: t for t in plan["tasks"] if t["milestone"] == mid}
     tr = rec.get("task_receipts")
@@ -2781,7 +2779,7 @@ def _correction_snapshot(
         if any(layer.get(path, (None,))[0] == b"160000" or before.get(path, (None,))[0] == b"160000"
                for path in paths):
             raise _CorrectionGate("unsupported_submodule_change", changed_paths=paths)
-        if dirty and any(layer.get(path, (None,))[0] == b"120000" or before.get(path, (None,))[0] == b"120000"
+        if dirty and any((layer.get(path, (None,))[0] == b"120000" and layer.get(path) != before.get(path))
                          or (states[path] is not None and stat.S_ISLNK(states[path][0])) for path in paths):
             raise _CorrectionGate("unsupported_dirty_symlink_change", changed_paths=paths)
         aliases = _checkout_paths_by_alias(layer)
@@ -2832,7 +2830,9 @@ def cmd_verify_correction(args: argparse.Namespace) -> int:
         if task is None:
             raise _CorrectionGate("unknown_task")
         receipt, errors = _load_merged_task_receipt(repo, args.base, plan_rel, task)
-        if (receipt is None or not _git_is_ancestor(repo, receipt["tested_sha"], args.base)
+        if (receipt is None or _git_object_type(repo, receipt["tested_sha"]) != b"commit"
+                or _git_object_type(repo, receipt["base_sha"]) != b"commit"
+                or not _git_is_ancestor(repo, receipt["tested_sha"], args.base)
                 or not _git_is_ancestor(repo, receipt["base_sha"], receipt["tested_sha"])
                 or _plan_changed(repo, plan_rel, receipt["tested_sha"], args.base)):
             raise _CorrectionGate("invalid_merged_task_receipt", errors=errors)

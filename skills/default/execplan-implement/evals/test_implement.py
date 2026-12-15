@@ -453,6 +453,115 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(result["status"], "scope_violation")
         self.assertIn(".gitignore", result["unauthorized_paths"])
 
+    def make_equivalent_receipt_history(self):
+        repo, args, base, _ = self.make_correction_repo()
+        git(repo, "checkout", "-b", "receipt-source")
+        git(repo, "commit", "--allow-empty", "-m", "source branch marker")
+        tested = git(repo, "rev-parse", "HEAD")
+        source_args = (*args[:-1], "receipt-source")
+
+        def record(cid, outcome):
+            return json.dumps(dict(id=cid, outcome=outcome, tested_sha=tested, ref="fixture"))
+
+        rc, report, err = self.run_cli(repo, *source_args, "verify-milestone", "m1",
+                                       "--record-json", record("ci-linux", "fail"))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["pending_checks"], ["owner-approval"])
+        open_commit = git(repo, "rev-parse", "HEAD")
+        rc, report, err = self.run_cli(repo, *source_args, "verify-milestone", "m1",
+                                       "--record-json", record("ci-linux", "pass"),
+                                       "--record-json", record("owner-approval", "pass"))
+        self.assertEqual(rc, 0, (report, err))
+        self.assertEqual(report["status"], "met")
+        completed_commit = git(repo, "rev-parse", "HEAD")
+
+        git(repo, "checkout", "integration")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+        git(repo, "commit", "--allow-empty", "-m", "independent integration marker")
+        self.assertEqual(git(repo, "rev-parse", "HEAD^{tree}"), git(repo, "rev-parse", tested + "^{tree}"))
+        self.assertEqual(subprocess.run(["git", "merge-base", "--is-ancestor", tested, "HEAD"],
+                                        cwd=repo).returncode, 1)
+        git(repo, "cherry-pick", open_commit)
+        return repo, args, tested, completed_commit
+
+    def test_frontier_reports_cherry_picked_open_evidence_without_relaxing_closeout(self):
+        repo, args, tested, completed_commit = self.make_equivalent_receipt_history()
+        rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(report["milestones_failed"], [
+            {"milestone_id": "m1", "tested_sha": tested, "failed_checks": ["ci-linux"]}
+        ])
+        self.assertEqual(report["milestones_pending_external"], [
+            {"milestone_id": "m1", "pending_checks": ["owner-approval"]}
+        ])
+        self.assertFalse(report["closeout_ready"])
+
+        git(repo, "cherry-pick", completed_commit)
+        rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(report["closeout_ready"])
+        self.assertIn("m1", report["milestone_ready"])
+        self.assertTrue(any("is not an ancestor of HEAD" in blocker for blocker in report["blockers"]))
+
+    def make_tagged_task_receipt(self, field):
+        repo, args, _, correction = self.make_correction_repo()
+        path = repo / "brain/plans/demo-plan/receipts/tasks/t1.json"
+        receipt = json.loads(path.read_text())
+        oid = receipt[field]
+        git(repo, "tag", "-a", "task-receipt-pin", "-m", "tag pointing to a receipt commit", oid)
+        tag = git(repo, "rev-parse", "refs/tags/task-receipt-pin")
+        self.assertNotEqual(tag, oid)
+        self.assertEqual(git(repo, "cat-file", "-t", tag), "tag")
+        receipt[field] = tag
+        path.write_text(json.dumps(receipt))
+        git(repo, "commit", "-am", "substitute tag object for receipt pin")
+        base = git(repo, "rev-parse", "HEAD")
+        git(correction, "merge", "--ff-only", base)
+        (correction / "src/a.py").write_text("v = 2\n")
+        return repo, args, base, correction
+
+    def test_verify_correction_requires_commit_objects_in_original_receipt(self):
+        for field in ("tested_sha", "base_sha"):
+            with self.subTest(field=field):
+                repo, args, base, correction = self.make_tagged_task_receipt(field)
+                rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", "verify-correction",
+                                               "t1", "--base", base, "--worktree", str(correction))
+                self.assertEqual(rc, 1, (report, err))
+                self.assertEqual(report["status"], "invalid_merged_task_receipt")
+                self.assertEqual(report["checks"], [])
+
+    def make_dirty_symlink_deletion(self):
+        repo, args, _, correction = self.make_correction_repo(scope=["src/**"])
+        alias = repo / "src/alias"
+        alias.symlink_to("a.py")
+        git(repo, "add", "src/alias")
+        git(repo, "commit", "-m", "add unreferenced alias")
+        base = git(repo, "rev-parse", "HEAD")
+        git(correction, "merge", "--ff-only", base)
+        (correction / "src/alias").unlink()
+        return repo, args, base, correction
+
+    @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
+    def test_verify_correction_allows_dirty_removal_of_existing_symlink(self):
+        repo, args, base, correction = self.make_dirty_symlink_deletion()
+        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
+                "--worktree", str(correction))
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    git(correction, "add", "src/alias")
+                rc, report, err = self.run_cli(repo, *args, *call)
+                self.assertEqual(rc, 0, (report, err))
+                self.assertEqual(report["changed_paths"], ["src/alias"])
+                self.assertEqual(report["checks"][0]["outcome"], "pass")
+                self.assertTrue((correction / "src/a.py").is_file())
+
+        (correction / "src/alias").symlink_to("a.py")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "unsupported_dirty_symlink_change")
+        self.assertEqual(report["checks"], [])
+
     def test_frontier_reports_failed_and_pending_milestone_checks(self):
         repo, args, base, _ = self.make_correction_repo()
         def record(cid, outcome):

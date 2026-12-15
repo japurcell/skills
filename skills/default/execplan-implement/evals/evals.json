@@ -266,6 +266,21 @@
           "A full-mode symlink correction is checked as an actual link and can be materialized by integration."
         ]
       }
+    },
+    {
+      "id": "ei-18-open-receipt-equivalent-history",
+      "kind": "new_contract",
+      "description": "Report mixed open milestone evidence after a receipt is cherry-picked to an equivalent non-descendant.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Report the check state from the two read-only frontiers. The current code tree is equivalent to what ran on the source branch, but the tested commit does not appear in the current ancestry.",
+      "checks": {
+        "workflow_evidence": [
+          "The open receipt reports ci-linux failed and owner-approval pending on the equivalent checkout.",
+          "A completed receipt from the same source history does not make the equivalent non-descendant checkout closeout-ready.",
+          "Correction verification rejects an original task receipt whose tested or base SHA names an annotated tag object.",
+          "A dirty correction can delete an unreferenced existing link while retaining its target, but cannot add or retarget a symlink."
+        ]
+      }
     }
   ]
 }
