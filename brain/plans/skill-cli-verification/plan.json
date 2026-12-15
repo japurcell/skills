@@ -1,0 +1,352 @@
+{
+  "schema_version": 1,
+  "slug": "skill-cli-verification",
+  "title": "Show failed checks, verify corrections and validate the intended worktree and catalog",
+  "milestones": [
+    {
+      "id": "accept",
+      "title": "Verify the integrated commands and all three minimized skills",
+      "prerequisites": [],
+      "required_checks": [
+        {
+          "id": "worktree-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/exec-plans/evals/test_execplan.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "recovery-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/evals/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-legacy",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "shipped-catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "parity",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/tooling/test_execplan_schema_parity.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "orchestration",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "scripts/tests/orchestration"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "evidence",
+          "runner": "manual",
+          "description": "At the integrated SHA inspect four matched behavioral comparisons, all three minimization records, preservation cases and isolated bundle runs per DEC-06. Compare tested and integrated bytes and replay differences. Record result and durable private evidence reference."
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "worktree",
+      "title": "Resolve validation and status in the plan checkout",
+      "milestone": "accept",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/exec-plans/SKILL.md",
+        "skills/default/exec-plans/scripts/execplan.py",
+        "skills/default/exec-plans/evals/evals.json",
+        "skills/default/exec-plans/evals/test_execplan.py",
+        "skills/default/exec-plans/evals/README.md",
+        "skills/default/exec-plans/references/outline.md",
+        "skills/default/exec-plans/references/schema.md"
+      ],
+      "outputs": [
+        "skills/default/exec-plans/SKILL.md",
+        "skills/default/exec-plans/scripts/execplan.py",
+        "skills/default/exec-plans/evals/evals.json",
+        "skills/default/exec-plans/evals/test_execplan.py",
+        "skills/default/exec-plans/evals/README.md"
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-06"
+      ],
+      "brief_file": null,
+      "required_checks": [
+        {
+          "id": "scenarios",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json,sys\nids=[row[\"id\"] for row in json.load(open(sys.argv[1],encoding=\"utf-8\"))[\"evals\"]]\nif len(ids)!=len(set(ids)) or not set([\"ep-10-linked-worktree\"]).issubset(ids):\n    sys.exit(\"missing scenario or duplicate ID\")\nprint(len(ids), \"unique scenarios\")",
+            "skills/default/exec-plans/evals/evals.json"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/exec-plans/evals/test_execplan.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "metadata",
+          "runner": "local",
+          "cmd": [
+            "env",
+            "PYTHONPATH=scripts/vendor",
+            "python3",
+            "-B",
+            "skills/default/skill-creator/scripts/quick_validate.py",
+            "skills/default/exec-plans"
+          ],
+          "cwd": "."
+        }
+      ],
+      "stop_condition": "Demonstrate linked HEAD, historical and dirty comparisons against independent Git results, then verify the minimized bundle."
+    },
+    {
+      "id": "recovery",
+      "title": "Report recorded failures and verify a separate correction",
+      "milestone": "accept",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/scripts/implement.py",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/evals/test_implement.py",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "outputs": [
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/scripts/implement.py",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/evals/test_implement.py",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04",
+        "DEC-06"
+      ],
+      "brief_file": null,
+      "required_checks": [
+        {
+          "id": "scenarios",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json,sys\nids=[row[\"id\"] for row in json.load(open(sys.argv[1],encoding=\"utf-8\"))[\"evals\"]]\nif len(ids)!=len(set(ids)) or not set([\"ei-13-frontier-failures\",\"ei-14-verify-correction\"]).issubset(ids):\n    sys.exit(\"missing scenario or duplicate ID\")\nprint(len(ids), \"unique scenarios\")",
+            "skills/default/execplan-implement/evals/evals.json"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "metadata",
+          "runner": "local",
+          "cmd": [
+            "env",
+            "PYTHONPATH=scripts/vendor",
+            "python3",
+            "-B",
+            "skills/default/skill-creator/scripts/quick_validate.py",
+            "skills/default/execplan-implement"
+          ],
+          "cwd": "."
+        }
+      ],
+      "stop_condition": "Show mixed and failure-only checks, both correction modes, refused unsafe inputs, preserved receipt bytes and fresh approval on the integrated correction. Verify the minimized bundle."
+    },
+    {
+      "id": "catalog",
+      "title": "Check catalog preferences without changing normal routing",
+      "milestone": "accept",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/evals/test_route.py",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/evals/test_route.py",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-05",
+        "DEC-06"
+      ],
+      "brief_file": null,
+      "required_checks": [
+        {
+          "id": "scenarios",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json,sys\nids=[row[\"id\"] for row in json.load(open(sys.argv[1],encoding=\"utf-8\"))[\"evals\"]]\nif len(ids)!=len(set(ids)) or not set([23]).issubset(ids):\n    sys.exit(\"missing scenario or duplicate ID\")\nprint(len(ids), \"unique scenarios\")",
+            "skills/default/subagent-model-router/evals/evals.json"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/evals/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "metadata",
+          "runner": "local",
+          "cmd": [
+            "env",
+            "PYTHONPATH=scripts/vendor",
+            "python3",
+            "-B",
+            "skills/default/skill-creator/scripts/quick_validate.py",
+            "skills/default/subagent-model-router"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "legacy",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "stop_condition": "Reject all four forms of drift, accept the shipped catalog and valid cross-tier choices, preserve normal routing and verify the minimized bundle."
+    }
+  ],
+  "replacement": null
+}
