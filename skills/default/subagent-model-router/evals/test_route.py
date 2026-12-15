@@ -107,6 +107,25 @@ class TestCatalogCLI(unittest.TestCase):
         self.catalog.unlink()
         self.assert_usage_error(self.run_cli("--validate-catalog"), "catalog.json")
 
+    def test_missing_task_default_is_a_semantic_error(self):
+        self.data["task_defaults"].remove(self.planning)
+        self.assert_invalid("Planning default")
+
+    def test_invalid_task_tier_is_a_semantic_error(self):
+        self.planning["tier"] = "Impossible"
+        self.assert_invalid("invalid tier for Planning default")
+
+    def test_oversized_integer_rate_is_a_semantic_error(self):
+        self.data["rates"]["gpt-6.1-terra"][0]["input"] = 10**400
+        self.assert_invalid("invalid rate for 'gpt-6.1-terra'")
+
+    def test_nonfinite_constants_are_malformed_json(self):
+        for constant in (float("nan"), float("inf"), -float("inf")):
+            with self.subTest(constant=constant):
+                self.data["sources"]["bad_constant"] = constant
+                self.write_catalog()
+                self.assert_usage_error(self.run_cli("--validate-catalog"), "invalid JSON")
+
     def test_mixed_modes_and_no_abbreviation(self):
         for flags in (("--input", "-"), ("--work", "planning"), ("--no-cache-reuse-confirmed",)):
             with self.subTest(flags=flags):

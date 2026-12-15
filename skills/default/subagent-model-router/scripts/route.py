@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import argparse
-import math
 from datetime import date
 from fnmatch import fnmatchcase
 import re
@@ -34,6 +33,10 @@ FAILURE_CHOICES = (
 
 class RouteError(ValueError):
     pass
+
+
+class CatalogInputError(RouteError):
+    """The catalog cannot be read or parsed."""
 
 
 def _object(value, name, allowed):
@@ -110,17 +113,24 @@ def _unique_json_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise RouteError(f"{DATA.name}: duplicate JSON key {key!r}")
+            raise ValueError(f"duplicate JSON key {key!r}")
         result[key] = value
     return result
 
 
-def _load_catalog_facts(*, reject_duplicate_keys=False):
+def _reject_json_constant(value):
+    raise ValueError(f"invalid JSON constant {value!r}")
+
+
+def _load_catalog_facts(*, strict_json=False):
     try:
-        catalog = json.loads(DATA.read_text(encoding="utf-8"),
-                             object_pairs_hook=_unique_json_object if reject_duplicate_keys else None)
-    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
-        raise RouteError(f"cannot load {DATA.name}: {error}") from None
+        catalog = json.loads(
+            DATA.read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_json_object if strict_json else None,
+            parse_constant=_reject_json_constant if strict_json else None,
+        )
+    except (OSError, ValueError, RecursionError) as error:
+        raise CatalogInputError(f"cannot load {DATA.name}: {error}") from None
     if not isinstance(catalog, dict) or catalog.get("schema_version") != 1:
         raise RouteError(f"{DATA.name}: unsupported schema_version")
     if not isinstance(catalog.get("sources"), dict):
@@ -200,7 +210,11 @@ def _load_catalog_facts(*, reject_duplicate_keys=False):
             if condition != "default" and match is None and promo is None:
                 raise RouteError(f"{DATA.name}: unsupported price condition {condition!r}")
             values = {key: row[key] for key in ("input", "cached_input", "cache_write", "output")}
-            if any(value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0) for value in values.values()):
+            if any(
+                value is not None and
+                (type(value) not in (int, float) or not 0 <= value <= sys.float_info.max)
+                for value in values.values()
+            ):
                 raise RouteError(f"{DATA.name}: invalid rate for {model!r}")
             expiry = promo.group(2) if promo else None
             if expiry:
@@ -208,7 +222,11 @@ def _load_catalog_facts(*, reject_duplicate_keys=False):
                     date.fromisoformat(expiry)
                 except ValueError:
                     raise RouteError(f"{DATA.name}: invalid promotion expiry for {model!r}") from None
-            rates[model].append({"condition": condition, "limit": int(match.group(2)) * 1000 if match else None,
+            try:
+                limit = int(match.group(2)) * 1000 if match else None
+            except ValueError:
+                raise RouteError(f"{DATA.name}: invalid price threshold for {model!r}") from None
+            rates[model].append({"condition": condition, "limit": limit,
                                  "operator": match.group(1) if match else None, "expires": expiry,
                                  "expiry_inclusive": promo.group(1) == "through" if promo else False, **values})
     defaults = catalog.get("task_defaults")
@@ -332,7 +350,12 @@ def _default_pairs(defaults, name):
 
 def validate_catalog() -> list[str]:
     """Report preference drift without changing request-time catalog filtering."""
-    candidates, _, defaults, policy = _load_catalog_facts(reject_duplicate_keys=True)
+    try:
+        candidates, _, defaults, policy = _load_catalog_facts(strict_json=True)
+    except CatalogInputError:
+        raise
+    except RouteError as error:
+        return [str(error)]
     errors = []
     known_models = {row["model"] for row in candidates}
     positions = {tier: {} for tier in TIERS}
@@ -346,11 +369,16 @@ def validate_catalog() -> list[str]:
     eligible_models = {row["model"] for row in eligible}
     for name in ("Planning", "Bounded work", "Budget review", "General work",
                  "Demanding review", "Demanding autonomous work"):
-        pairs = _default_pairs(defaults, name)
+        try:
+            pairs = _default_pairs(defaults, name)
+        except RouteError as error:
+            errors.append(str(error))
+            continue
         default = next(item for item in defaults if isinstance(item, dict) and item.get("name") == name)
         tier = default.get("tier")
         if tier not in TIERS:
-            raise RouteError(f"{DATA.name}: invalid tier for {name} default")
+            errors.append(f"{DATA.name}: invalid tier for {name} default")
+            continue
         supported = {
             (row["model"], effort)
             for row in eligible if TIER_RANK[row["tier"]] >= TIER_RANK[tier]
@@ -710,7 +738,7 @@ def main():
             parser.error("--validate-catalog must be used as a standalone command")
         try:
             errors = validate_catalog()
-        except RouteError as error:
+        except CatalogInputError as error:
             print(f"route: {error}", file=sys.stderr)
             return 2
         print(json.dumps({"valid": not errors, "errors": errors}, sort_keys=True))

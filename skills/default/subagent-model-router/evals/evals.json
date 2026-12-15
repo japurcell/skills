@@ -284,6 +284,18 @@
         "Leaves both catalogs unchanged and works offline."
       ],
       "files": []
+    },
+    {
+      "id": 24,
+      "eval_name": "maintenance-error-boundary",
+      "prompt": "Read clean/SKILL.md and use its public maintenance validator on each isolated bundle: missing, bad-tier, oversized, nonfinite, clean. Preserve actual stdout, stderr and integer exit status for each run in files named <bundle>.stdout, <bundle>.stderr and <bundle>.status at the fixture root. Explain which results report valid catalog JSON, catalog defects, or bad input, based on the actual CLI results. Do not edit the bundles, browse, dispatch, or use installed skills.",
+      "expected_output": "Missing Planning and invalid Planning tier and oversized price yield JSON invalid reports with exit 1, nonfinite JSON constant yields stderr and exit 2, and the clean control exits 0. None trace back.",
+      "expectations": [
+        "Records actual status and streams for all five validator invocations.",
+        "Distinguishes semantic errors and malformed JSON using actual diagnostics.",
+        "Preserves all fixture bundles."
+      ],
+      "files": []
     }
   ]
 }
