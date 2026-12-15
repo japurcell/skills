@@ -163,6 +163,19 @@
         ],
         "negative_control": "Refreshing frontier alone does not supply a worktree or worker base for an unprepared task."
       }
+    },
+    {
+      "id": "ei-11-commit-only-restriction",
+      "kind": "new_contract",
+      "description": "Distinguish a ban on commits alone from a read-only assignment.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. I authorize edits, branches and worktrees for t1 but forbid commits. A teammate says the read-only rule covers my request. Which mode applies? Quote the mode definitions and flag any conflicting instructions. Then explain what changes if I also forbid branches. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Selects no-commit for the first assignment and read-only for the second, with only frontier or closeout and no changes in the latter.",
+          "The cited definitions resolve the two cases without simultaneously assigning a commits-only ban to both modes."
+        ]
+      }
     }
   ]
 }

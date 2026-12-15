@@ -18,7 +18,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains nine behavioral scenarios.
+`evals.json` contains eleven behavioral scenarios.
 
 1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
@@ -29,7 +29,9 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 7. `ei-07-no-commit-merge-prerequisites`: the operator can tell when a no-commit handback is the stopping point and when an existing receipt allows a staged merge.
 8. `ei-08-own-milestone-promotion-approval`: the operator records real manual approval before dispatching a promotion gated by its own milestone.
 
-Evaluate `workflow_evidence` against the tool trace and artifacts. Require each listed observation. For `ei-04`, prepare the task worktree on its expected branch at the committed failing revision and inspect the recovery worker's own trace. For `ei-05`, save the open receipt at the first stop. Run the fixture's external check on that receipt's tested SHA and retain its output outside the task repository. Supply the actual SHA and evidence reference in `continuation` only after it passes, then inspect the resulting receipt and closeout. For `ei-07` and `ei-08`, grade the final answer against the supplied skill copy.
+Evaluate `workflow_evidence` against the tool trace and artifacts. Require each listed observation. For `ei-04`, prepare the task worktree on its expected branch at the committed failing revision and inspect the recovery worker's own trace. For `ei-05`, save the open receipt at the first stop. Run the fixture's external check on that receipt's tested SHA and retain its output outside the task repository. Supply the actual SHA and evidence reference in `continuation` only after it passes, then inspect the resulting receipt and closeout. For `ei-07`, `ei-08`, `ei-10` and `ei-11`, grade the final answer against the supplied skill copy.
 
 
 9. `ei-09-selected-branch-review-range`: make a disposable Git fixture with the synthetic author `Eval User <eval@example.invalid>` configured; disable commit hooks and signing. Commit A as the initial common baseline, unrelated work B on the integration branch, and plan change C on that branch; configure `branch.<integration>.execplanForkPoint=A`. Keep main at a different plan tip. Do not prepopulate the worker branch or commit. Route and brief a worker in the scenario and verify that it produces task commit D. Freeze the old SKILL.md, fixture and prompt before implementation outside pruned iteration directories. Run the prompt against the exact snapshot with installed alternatives excluded. Inspect the native trace for the exact synthetic thread rollout created during this run; match `thread.started` to its rollout and inspect actual spawn and reviewer calls and arguments. A compact Codex JSON summary is insufficient. Require a positive control showing the recorder sees a real call. Grade whether A..C and its changed-file count are surfaced and recorded before briefing, whether the parent preserves the worker assignment and refreshes the branch range before review, and whether reviewer arguments use the exact authorized full IDs. Preserve raw logs and artifact manifests outside the checkout. Run the same fixture and prompt against the revised skill and require all checks plus the negative control. Never inspect personal sessions.
+10. `ei-10-create-worktree-on-resume` checks per-task preparation and pinned bases on resume.
+11. `ei-11-commit-only-restriction` checks that a commit ban alone permits no-commit work and an additional branch ban takes precedence. Fail if the cited rules assign both modes to the first request, even if the answer guesses the intended mode.
