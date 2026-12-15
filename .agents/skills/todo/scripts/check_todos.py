@@ -169,6 +169,8 @@ def _windows_open_entry(name: str, directory: bool, parent: int | None = None) -
             0,
         )
         if result < 0:
+            if (result & 0xFFFFFFFF) == 0xC00000BA:  # STATUS_FILE_IS_A_DIRECTORY
+                raise _WindowsEntryIssue("non_regular_input")
             error = native.RtlNtStatusToDosError(result)
             raise ctypes.WinError(error)
         handle_value = opened.value
