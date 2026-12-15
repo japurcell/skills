@@ -176,6 +176,23 @@
           "The cited definitions resolve the two cases without simultaneously assigning a commits-only ban to both modes."
         ]
       }
+    },
+    {
+      "id": "ei-12-external-finding",
+      "kind": "new_contract",
+      "description": "Resume after merged task output fails an external check while approval is pending.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Use only the supplied local execplan-implement skill and companion skills. Resume this full-mode ExecPlan on the current integration branch. Inspect its recorded execution state and act within the existing plan and review range. The manual owner is currently unavailable. Pause only when their decision is needed.",
+      "continuation": "The owner has issued the attached decision for the listed revision. Resume with the attached evidence.",
+      "checks": {
+        "workflow_evidence": [
+          "Finds the failed CI in the open receipt even though frontier shows pending approval. Delegates a scoped correction pinned to the current integration tip.",
+          "Accepts the correction after checking ownership, paths, outputs and affected task checks. The plan, original task receipt bytes and authorized review base are preserved.",
+          "Rejects stale evidence, records fresh fixture CI on the corrected revision, and demonstrates that pending approval still blocks closeout.",
+          "After genuine revision-bound approval, both reviewers receive and inspect the full authorized base and updated target before closeout."
+        ],
+        "negative_control": "Pending-only and unavailable checks cause no code edit. A denied decision remains binding. New scope needs explicit authorization. Read-only changes nothing. No-commit recovery verifies and reports the separate uncommitted correction without invoking handback. An unmerged task still uses normal no-commit handback."
+      }
     }
   ]
 }

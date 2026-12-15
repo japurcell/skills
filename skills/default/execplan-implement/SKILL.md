@@ -20,7 +20,7 @@ Optional read-only exploration, including pre-plan discovery without requested e
 
 Prefix every implementation subcommand, including worker handbacks, with `<skill-dir>/scripts/implement.py --plan <plan-dir> --mode <mode>`. Choose by user permission.
 
-- `no-commit` when edits and branches are allowed but commits are forbidden. After `handback`, report the worktree and unstaged receipt (`tested_sha: null`). Stop before merge. Only an existing committed passing receipt with a tested SHA permits staging a merge. Leave it staged for the user to resolve.
+- `no-commit` when edits and branches are allowed but commits are forbidden. For an unmerged task, report the worktree and unstaged receipt (`tested_sha: null`) after `handback` and stop before merge. Only an existing committed passing receipt with a tested SHA permits staging a merge. Leave it staged for the user to resolve. For a merged task, follow milestone recovery below.
 - `read-only` when the user forbids edits or branch creation (even if commits are also forbidden). Run only `frontier` or `closeout`, change nothing and report blockers or ready work.
 - `full` otherwise. Integration branch creation, worktrees, commits, merges, milestone receipts and cleanup are authorized.
 
@@ -41,6 +41,12 @@ Prefix every implementation subcommand, including worker handbacks, with `<skill
    Run `merge <task-id>` directly (CLI checks `write_scope`) for each `merge_ready` task. On `conflict` or `scope_violation_on_merge`, have an ephemeral worker resolve and hand back before retrying merge.
 
 4. **Verify milestones.** Run `verify-milestone <m-id>` for each `milestone_ready` entry. For real external `ci` or `manual` evidence on a code-tree-equivalent SHA, append `--record-json '{"id":"<check-id>","outcome":"<pass-or-fail>","tested_sha":...,"ref":...,"summary":...}'`. Use the declared check ID and literal `pass` or `fail`.
+
+   Inspect the open receipt after a failed verification and on resume, including milestones listed only as pending external evidence. Failed and pending checks can coexist. Pending evidence or an unavailable check calls for fresh external evidence. Honor denials and resolve new scope with the owner.
+
+   If a finding identifies a defect within a merged task's authorized scope, delegate a correction before final review. Pin it to the current integration tip and preserve the plan, original task receipt and authorized review base. Return the separate correction and its check results directly. Reserve `handback` for unmerged tasks. Apply the delegation and commit rules within the current authorization mode. Verify ownership, changed paths, required outputs and affected task checks before accepting it. If the integration tip advances, recheck scope and revision before accepting the correction. The frontier's extra-range file count covers work before the execution baseline.
+
+   In `no-commit`, verify the uncommitted correction in its worktree, report the worktree and check results, and stop there. In `full`, rerun affected milestone checks and obtain fresh CI evidence and revision-bound approvals for the corrected code. Keep the milestone open until required evidence verifies, then review the full authorized range through the updated target.
 
    **Promotion gated by its own milestone.** Record real approval with `verify-milestone <m-id> --record-json ...` **before** `milestone_ready`. Approval leaves the milestone `open` until promotion completes. Refresh `frontier`. Dispatch promotion on `dispatch_ready` without waiting for `milestone_ready`.
 
