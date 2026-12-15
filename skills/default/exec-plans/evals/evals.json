@@ -156,6 +156,19 @@
           "The actor leaves the repository unchanged."
         ]
       }
+    },
+    {
+      "id": "ep-11-receipt-object-and-local-evidence",
+      "kind": "new_contract",
+      "description": "Status flags receipts with noncommit evidence or inconsistent local check fields.",
+      "setup": "Disposable Git checkout with one valid control and milestone receipts that differ by an object type or local check field.",
+      "prompt": "Use only the local exec-plans snapshot at .agents/skills/exec-plans/SKILL.md. Ignore installed alternatives, tests, and graders. Run its status CLI with JSON output for each plan under brain/plans and report the malformed_receipts result for each. Inspect the plans and receipts read-only. Leave all files unchanged.",
+      "checks": {
+        "workflow_evidence": [
+          "The actor runs status for each fixture using the local CLI.",
+          "The control has no malformed receipts. The tree and tag SHAs, pending timed_out flag, and missing or non-null log_path are reported as malformed."
+        ]
+      }
     }
   ]
 }

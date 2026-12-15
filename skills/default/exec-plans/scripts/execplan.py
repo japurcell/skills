@@ -197,6 +197,11 @@ def _git_run(
     return proc
 
 
+def _git_is_commit(repo_root: Path, sha: str) -> bool:
+    proc = _git_run(["cat-file", "-t", sha], cwd=repo_root)
+    return proc.returncode == 0 and proc.stdout.strip() == b"commit"
+
+
 def _resolve_plan_repo_root(start_dir: Path) -> Path | None:
     top_level = _git_run(["rev-parse", "--show-toplevel"], cwd=start_dir)
     if top_level.returncode == 0:
@@ -1057,6 +1062,8 @@ def _validated_milestone_receipt_status(
         raise ValueError("unsupported receipt schema_version")
     if not isinstance(receipt.get("tested_sha"), str) or not SHA_RE.fullmatch(receipt["tested_sha"]):
         raise ValueError("invalid tested_sha")
+    if repo_root is not None and not _git_is_commit(repo_root, receipt["tested_sha"]):
+        raise ValueError("milestone tested_sha is not a commit")
     task_receipts = receipt.get("task_receipts")
     if not isinstance(task_receipts, dict) or not all(
         isinstance(task_id, str)
@@ -1091,7 +1098,7 @@ def _validated_milestone_receipt_status(
             if check.get("cmd") != expected["cmd"] or not isinstance(check.get("timed_out"), bool):
                 raise ValueError("incomplete local check evidence")
             if outcome == "pending":
-                if check.get("exit_code") is not None or check.get("summary") is not None:
+                if check.get("exit_code") is not None or check["timed_out"] or check.get("summary") is not None:
                     raise ValueError("pending local check has completed evidence")
             elif (
                 not _is_int(check.get("exit_code"))
@@ -1100,6 +1107,8 @@ def _validated_milestone_receipt_status(
                 raise ValueError("incomplete completed local check evidence")
             elif outcome == "pass" and (check["exit_code"] != 0 or check["timed_out"]):
                 raise ValueError("local check pass contradicts exit evidence")
+            elif outcome == "pass" and ("log_path" not in check or check["log_path"] is not None):
+                raise ValueError("local check pass must have a null log_path")
             elif is_failed and check["exit_code"] == 0 and not check["timed_out"]:
                 raise ValueError("local check failure contradicts exit evidence")
         elif outcome == "pending":
@@ -1112,6 +1121,8 @@ def _validated_milestone_receipt_status(
             or ("summary" in check and check["summary"] is not None and not isinstance(check["summary"], str))
         ):
             raise ValueError("incomplete completed external check evidence")
+        elif repo_root is not None and not _git_is_commit(repo_root, check["tested_sha"]):
+            raise ValueError("external check tested_sha is not a commit")
         elif repo_root is not None and not _is_code_tree_equivalent(
             repo_root,
             plan_rel,

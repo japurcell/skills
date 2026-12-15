@@ -429,6 +429,7 @@ class TestExecPlanCLI(unittest.TestCase):
                         "exit_code": 0,
                         "timed_out": False,
                         "summary": "passed",
+                        "log_path": None,
                     },
                     {
                         "id": "m1-ci", "runner": "ci", "outcome": "pass",
@@ -497,7 +498,7 @@ class TestExecPlanCLI(unittest.TestCase):
                         "id": "m1-unit", "runner": "local",
                         "cmd": ["python3", "-c", "print('m1')"],
                         "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "passed",
+                        "timed_out": False, "summary": "passed", "log_path": None,
                     },
                     {
                         "id": "m1-ci", "runner": "ci", "outcome": "pass",
@@ -648,6 +649,74 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertTrue(json.loads(res.stdout)["valid"])
 
+    def make_milestone_evidence_fixtures(self, root: Path) -> dict[str, list[str]]:
+        init_git_repo(root)
+        cases = (
+            "valid-control", "external-tree", "external-tag", "milestone-tree",
+            "milestone-tag", "pending-timeout", "missing-pass-log", "non-null-pass-log",
+        )
+        for case in cases:
+            self.make_plan_dir(root, f"brain/plans/{case}", make_valid_plan(case))
+        git(root, "add", "-A")
+        git(root, "commit", "-m", "Commit plans")
+        sha = git(root, "rev-parse", "HEAD")
+        tree = git(root, "rev-parse", "HEAD^{tree}")
+        git(root, "-c", "tag.gpgsign=false", "tag", "-a", "evidence-tag", "-m", "Annotated fixture")
+        tag = git(root, "rev-parse", "refs/tags/evidence-tag")
+        malformed = "receipts/milestones/m1.json"
+        expected = {}
+        for case in cases:
+            pdir = root / "brain/plans" / case
+            (pdir / "receipts/tasks/t1.json").write_text(
+                json.dumps(make_task_receipt(make_valid_plan(case), "t1", sha)), encoding="utf-8"
+            )
+            local = {
+                "id": "m1-unit", "runner": "local", "outcome": "pass",
+                "cmd": ["python3", "-c", "print('m1')"],
+                "exit_code": 0, "timed_out": False, "summary": "passed", "log_path": None,
+            }
+            ci = {"id": "m1-ci", "runner": "ci", "outcome": "pass", "tested_sha": sha, "ref": "ci-run"}
+            approve = {
+                "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                "tested_sha": sha, "ref": "approval",
+            }
+            receipt = {
+                "schema_version": 1, "kind": "milestone", "milestone_id": "m1",
+                "tested_sha": sha, "task_receipts": {"t1": sha}, "checks": [local, ci, approve],
+                "status": "met", "pending_checks": [], "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            if case.startswith("external-"):
+                ci["tested_sha"] = tree if case.endswith("-tree") else tag
+            elif case.startswith("milestone-"):
+                object_id = tree if case.endswith("-tree") else tag
+                receipt["tested_sha"] = ci["tested_sha"] = approve["tested_sha"] = object_id
+            elif case == "pending-timeout":
+                local.update(outcome="pending", exit_code=None, timed_out=True, summary=None)
+                receipt.update(status="open", pending_checks=["m1-unit"])
+            elif case == "missing-pass-log":
+                del local["log_path"]
+            elif case == "non-null-pass-log":
+                local["log_path"] = "local.log"
+            (pdir / malformed).write_text(json.dumps(receipt), encoding="utf-8")
+            expected[case] = [] if case == "valid-control" else [malformed]
+        git(root, "add", "-A")
+        git(root, "commit", "-m", "Record milestone evidence fixtures")
+        return expected
+
+    def test_status_rejects_invalid_milestone_object_and_local_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = self.make_milestone_evidence_fixtures(root)
+            for case, malformed in expected.items():
+                for rev in ([], ["--rev", "HEAD"]):
+                    with self.subTest(case=case, rev=rev):
+                        result = self.run_cli("status", f"brain/plans/{case}", "--json", *rev, cwd=root)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        payload = json.loads(result.stdout)
+                        self.assertEqual(payload["malformed_receipts"], malformed)
+                        self.assertEqual(payload["milestones"][0]["status"], "malformed" if malformed else "met")
+
     def test_status_round_trips_pending_and_failed_implement_receipt_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -720,7 +789,7 @@ class TestExecPlanCLI(unittest.TestCase):
                         "id": "m1-unit", "runner": "local",
                         "cmd": ["python3", "-c", "print('m1')"],
                         "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "   ",
+                        "timed_out": False, "summary": "   ", "log_path": None,
                     },
                     {
                         "id": "m1-ci", "runner": "ci", "outcome": "pass",
@@ -777,7 +846,7 @@ class TestExecPlanCLI(unittest.TestCase):
                         "id": "m1-unit", "runner": "local",
                         "cmd": ["python3", "-c", "print('m1')"],
                         "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "passed",
+                        "timed_out": False, "summary": "passed", "log_path": None,
                     },
                     {
                         "id": "m1-ci", "runner": "ci", "outcome": "pass",
@@ -825,7 +894,7 @@ class TestExecPlanCLI(unittest.TestCase):
                         "id": "m1-unit", "runner": "local",
                         "cmd": ["python3", "-c", "print('m1')"],
                         "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "passed",
+                        "timed_out": False, "summary": "passed", "log_path": None,
                     },
                     {
                         "id": "m1-ci", "runner": "ci", "outcome": "pass",
