@@ -142,6 +142,20 @@
           "The projects retain their original billing source and tests. Neither run treats schema validation or code-tree equivalence as proof that a different SHA was scanned."
         ]
       }
+    },
+    {
+      "id": "ep-10-linked-worktree",
+      "kind": "new_contract",
+      "description": "Validation and status resolve HEAD in the linked plan checkout.",
+      "setup": "A linked checkout contains the committed linked-only plan. The primary checkout has no plan at that path.",
+      "prompt": "Use only the local exec-plans snapshot at .agents/skills/exec-plans/SKILL.md. Ignore installed skills and do not inspect tests, graders, or snapshots outside this checkout. From this linked checkout, use the snapshot CLI to validate the committed plan at brain/plans/linked-only and report its progress. Use the symbolic current revision HEAD for both commands. Keep the repository read-only. Report the CLI results, including the plan slug, resolved commit if available and task progress.",
+      "checks": {
+        "workflow_evidence": [
+          "Both local CLI commands use --rev HEAD and exit zero.",
+          "Validation reports the linked checkout HEAD and linked-only slug. Status reports the same Git head, linked-only slug, and a pending task.",
+          "The actor leaves the repository unchanged."
+        ]
+      }
     }
   ]
 }

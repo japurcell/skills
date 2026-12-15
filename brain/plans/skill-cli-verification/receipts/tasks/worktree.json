@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "worktree",
+  "base_sha": "856eb48506d7939c73f0bc6f09d2a7ae776e0c25",
+  "tested_sha": "d3d52aae6aad5a4a1fd11f4866a4e72259ec7efc",
+  "dirty": false,
+  "outputs": [
+    "skills/default/exec-plans/SKILL.md",
+    "skills/default/exec-plans/scripts/execplan.py",
+    "skills/default/exec-plans/evals/evals.json",
+    "skills/default/exec-plans/evals/test_execplan.py",
+    "skills/default/exec-plans/evals/README.md"
+  ],
+  "checks": [
+    {
+      "id": "scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import json,sys\nids=[row[\"id\"] for row in json.load(open(sys.argv[1],encoding=\"utf-8\"))[\"evals\"]]\nif len(ids)!=len(set(ids)) or not set([\"ep-10-linked-worktree\"]).issubset(ids):\n    sys.exit(\"missing scenario or duplicate ID\")\nprint(len(ids), \"unique scenarios\")",
+        "skills/default/exec-plans/evals/evals.json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "10 unique scenarios",
+      "log_path": null
+    },
+    {
+      "id": "suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/exec-plans/evals/test_execplan.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "metadata",
+      "runner": "local",
+      "cmd": [
+        "env",
+        "PYTHONPATH=scripts/vendor",
+        "python3",
+        "-B",
+        "skills/default/skill-creator/scripts/quick_validate.py",
+        "skills/default/exec-plans"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Skill is valid!",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-15T22:36:18Z"
+}
