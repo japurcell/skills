@@ -197,51 +197,26 @@ def _git_run(
     return proc
 
 
-def _resolve_main_repo_root(start_dir: Path) -> Path | None:
-    proc = _git_run(["worktree", "list", "--porcelain", "-z"], cwd=start_dir)
-    if proc.returncode != 0:
-        return None
-    tokens = proc.stdout.split(b"\0")
-    first_worktree: str | None = None
-    in_first = False
-    for tok in tokens:
-        if not tok:
-            if in_first:
-                break
-            continue
-        text = tok.decode("utf-8", errors="replace")
-        if text.startswith("worktree "):
-            if first_worktree is None:
-                first_worktree = text[len("worktree "):]
-                in_first = True
-            else:
-                break
-        elif in_first and text == "bare":
-            raise UsageError("bare Git repositories are not supported")
-    if first_worktree is None:
-        return None
-    return Path(first_worktree).resolve()
+def _resolve_plan_repo_root(start_dir: Path) -> Path | None:
+    top_level = _git_run(["rev-parse", "--show-toplevel"], cwd=start_dir)
+    if top_level.returncode == 0:
+        return Path(os.fsdecode(top_level.stdout.removesuffix(b"\n"))).resolve()
+    bare = _git_run(["rev-parse", "--is-bare-repository"], cwd=start_dir)
+    if bare.returncode == 0 and bare.stdout.strip() == b"true":
+        raise UsageError("bare Git repositories are not supported")
+    return None
 
 
-def _normalize_plan_rel(plan_dir_arg: str, repo_root: Path | None) -> tuple[Path, str]:
-    raw_path = Path(plan_dir_arg)
-    abs_path = (Path.cwd() / raw_path).resolve() if not raw_path.is_absolute() else raw_path.resolve()
-    if repo_root is not None:
-        try:
-            rel = abs_path.relative_to(repo_root).as_posix()
-            return abs_path, rel
-        except ValueError:
-            pass
-    # Fallback when outside Git repo: try relative to cwd first
+def _normalize_plan_rel(plan_dir_arg: str, abs_path: Path, repo_root: Path | None) -> str:
+    # Outside Git, prefer a path relative to the caller.
+    relative_to = repo_root if repo_root is not None else Path.cwd().resolve()
     try:
-        rel = abs_path.relative_to(Path.cwd().resolve()).as_posix()
-        return abs_path, rel
+        return abs_path.relative_to(relative_to).as_posix()
     except ValueError:
-        pass
-    rel_clean = plan_dir_arg.replace("\\", "/").strip("/")
-    while rel_clean.startswith("./"):
-        rel_clean = rel_clean[2:]
-    return abs_path, rel_clean or "."
+        rel_clean = plan_dir_arg.replace("\\", "/").strip("/")
+        while rel_clean.startswith("./"):
+            rel_clean = rel_clean[2:]
+        return rel_clean or "."
 
 
 def _git_show_text(repo_root: Path, rev: str, rel_path: str) -> str | None:
@@ -960,16 +935,17 @@ def _load_plan_source(
     rev: str | None,
 ) -> tuple[dict[str, Any], Path, str, Path | None, str | None]:
     """Return (plan_data, abs_plan_dir, plan_rel, repo_root, resolved_rev)."""
-    raw_path = Path(plan_dir_arg)
-    abs_path = (Path.cwd() / raw_path).resolve() if not raw_path.is_absolute() else raw_path.resolve()
-    search_start = abs_path if abs_path.exists() else Path.cwd()
-    repo_root = _resolve_main_repo_root(search_start)
-    abs_path, plan_rel = _normalize_plan_rel(plan_dir_arg, repo_root)
+    abs_path = Path(plan_dir_arg).resolve()
+    search_start = abs_path
+    while not search_start.is_dir() and search_start != search_start.parent:
+        search_start = search_start.parent
+    repo_root = _resolve_plan_repo_root(search_start)
+    plan_rel = _normalize_plan_rel(plan_dir_arg, abs_path, repo_root)
 
     if rev is not None:
         if repo_root is None:
             raise UsageError("--rev requires a Git repository")
-        verify = _git_run(["rev-parse", "--verify", f"{rev}^{{commit}}"], cwd=repo_root)
+        verify = _git_run(["rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}"], cwd=repo_root)
         if verify.returncode != 0:
             raise UsageError(f"invalid Git revision: {rev!r}")
         resolved_rev = verify.stdout.decode("utf-8", errors="replace").strip()

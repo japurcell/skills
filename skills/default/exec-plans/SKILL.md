@@ -5,7 +5,7 @@ description: Mandatory when creating, updating, or reviewing ExecPlans (`plan.md
 
 # ExecPlans
 
-Use this skill to design and maintain self-contained ExecPlan directories (default `brain/plans/<slug>/`) with `plan.md`, `plan.json` (Schema v1), optional `tasks/<task-id>.md`, and per-owner `receipts/`. Never generate or commit `STATUS.md`; derive status on demand with `<skill-dir>/scripts/execplan.py status`.
+Use this skill to design and maintain self-contained ExecPlan directories (default `brain/plans/<slug>/`) with `plan.md`, `plan.json` (Schema v1), optional `tasks/<task-id>.md`, and per-owner `receipts/`. Never generate or commit `STATUS.md`.
 
 ## References
 
@@ -33,7 +33,7 @@ Use this skill to design and maintain self-contained ExecPlan directories (defau
 
 ## Validation, Status, and Archival
 
-1. **Validate every edit.** Run `<skill-dir>/scripts/execplan.py validate <plan-dir> --json` (and `--rev HEAD` when checking committed state). Then read back the saved plan and linked task briefs. Walk through the tasks in order as if you had just opened the repository. Compare the setup in the plan against the project instructions, including required tool versions. Check the exact edit locations, expected check results, and actions to take if a check fails. Find the signature of every new or changed entry point in the saved text. If the text says to add a function or method, it must give its name, inputs, and result. Replace jargon with a description of what the code does, or explain a necessary technical term the first time it appears. Fix each issue you find before finishing.
+1. **Validate every edit.** Run `<skill-dir>/scripts/execplan.py validate <plan-dir> --json` (add `--rev HEAD` for the plan checkout’s committed state). Then read back the saved plan and linked task briefs. Walk through the tasks in order as if you had just opened the repository. Compare the setup in the plan against the project instructions, including required tool versions. Check the exact edit locations, expected check results, and actions to take if a check fails. Find the signature of every new or changed entry point in the saved text. If the text says to add a function or method, it must give its name, inputs, and result. Replace jargon with a description of what the code does, or explain a necessary technical term the first time it appears. Fix each issue you find before finishing.
    - Trace external scan coverage before scaffolding. The scanned commit must already include every tracked deliverable the scan must cover. If requirements conflict, ask the owner which can change and wait before scaffolding or offering runnable steps. At execution, record the actual scanned commit ID, scan result, and durable evidence reference in the milestone receipt. Code-tree equivalence can preserve evidence through bookkeeping. Describe only the revision actually scanned as scanned. Reserve the accomplishment report for closeout and use the schema's existing equivalence exclusions.
-2. **Check status on demand.** Run `<skill-dir>/scripts/execplan.py status <plan-dir>` whenever progress is requested.
+2. **Check status on demand.** Run `<skill-dir>/scripts/execplan.py status <plan-dir>` when asked for progress. Add `--rev HEAD` for progress recorded in the plan checkout’s committed state.
 3. **Extract durable lessons before archival.** Before archiving or deleting a completed plan, move reusable engineering lessons out of `plan.md` into durable project documentation or `brain/` guidance, verify the destination exists, and link it in `plan.md`.

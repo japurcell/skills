@@ -16,7 +16,7 @@ python3 scripts/tests/tooling/test_execplan_schema_parity.py
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains nine behavioral scenarios.
+`evals.json` contains ten behavioral scenarios.
 
 1. `ep-01-small-change-triage` (control): small single-file typo recommends direct implementation and leaves files untouched.
 2. `ep-02-explore-and-design-critique`: parallel read-only exploration and a fresh critique inform the recorded design choice in a valid v1 plan directory.
@@ -26,8 +26,8 @@ python3 scripts/tests/tooling/test_execplan_schema_parity.py
 6. `ep-06-durable-lesson-extraction` (control): moving reusable lessons into durable project docs before archival.
 7. `ep-07-critique-before-scaffolding`: `fan-out` fact-finding and a fresh design ranking both finish before plan files are created.
 8. `ep-08-novice-plan-and-stress-test`: the planner challenges a proposed design that would discard real charges and writes a plan a developer new to the project can follow.
-
 9. `ep-09-scan-evidence`: the planner surfaces incompatible exact-revision evidence requirements and produces a validated plan when external evidence is allowed.
+10. `ep-10-linked-worktree`: validation and status use the linked checkout’s HEAD for a committed plan absent from the primary checkout.
 
 Evaluate `workflow_evidence` against the tool trace and plan artifacts. Require each listed observation. Generic design wording cannot establish worker assignments or a fresh critique.
 
@@ -44,3 +44,14 @@ python3 .agents/skills/exec-plans/scripts/execplan.py validate brain/plans/retry
 ```
 
 Verify the billing source and tests match the fixture in every run. Keep the private traces and artifacts with the input and bundle identities.
+
+For `ep-10`, initialize a disposable Git repository with synthetic identity,
+signing disabled, and hooks disabled. Commit a baseline on the primary branch
+without the plan. Create a linked checkout and use the local CLI to initialize
+`brain/plans/linked-only`. Add one valid task with no receipt and commit the
+plan on the linked branch. Put the runtime snapshot at the prompt's local
+path and exclude it from Git. Run the prompt from the linked checkout in a
+fresh Luna session and keep the completed JSON trace. Grade both recorded
+commands and their exit codes against `git rev-parse HEAD` from that checkout,
+the fixture slug and pending task. Repeat from a fresh copy with the revised
+snapshot and confirm that neither run changes either checkout.

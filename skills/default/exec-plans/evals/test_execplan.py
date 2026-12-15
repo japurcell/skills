@@ -125,6 +125,7 @@ def init_git_repo(root: Path) -> None:
     git(root, "config", "user.name", "Test User")
     git(root, "config", "user.email", "test@example.com")
     git(root, "config", "commit.gpgsign", "false")
+    git(root, "config", "core.hooksPath", str(root / "no-hooks"))
 
 
 class TestExecPlanCLI(unittest.TestCase):
@@ -463,6 +464,147 @@ class TestExecPlanCLI(unittest.TestCase):
             d2 = json.loads(st2.stdout)
             self.assertTrue(d2["milestones"][0]["stale"])
             self.assertFalse((pdir / "STATUS.md").exists())
+
+    def test_linked_checkout_uses_its_own_head_and_live_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp)
+            primary = outside / "primary"
+            primary.mkdir()
+            init_git_repo(primary)
+            rel = "brain/plans/shared"
+            self.make_plan_dir(primary, rel, make_valid_plan("primary-plan"))
+            git(primary, "add", "-A")
+            git(primary, "commit", "-m", "Primary plan")
+            primary_head = git(primary, "rev-parse", "HEAD")
+            linked = outside / "linked"
+            git(primary, "worktree", "add", "--detach", str(linked), primary_head)
+            plan = make_valid_plan("linked-plan")
+            plan["title"] = "Linked plan"
+            pdir = self.make_plan_dir(linked, rel, plan)
+            git(linked, "add", "-A")
+            git(linked, "commit", "-m", "Linked plan")
+            tested = git(linked, "rev-parse", "HEAD")
+            task_receipt = make_task_receipt(plan, "t1", tested)
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
+            milestone_receipt = {
+                "schema_version": 1,
+                "kind": "milestone",
+                "milestone_id": "m1",
+                "tested_sha": tested,
+                "task_receipts": {"t1": tested},
+                "checks": [
+                    {
+                        "id": "m1-unit", "runner": "local",
+                        "cmd": ["python3", "-c", "print('m1')"],
+                        "outcome": "pass", "exit_code": 0,
+                        "timed_out": False, "summary": "passed",
+                    },
+                    {
+                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
+                        "tested_sha": tested, "ref": "ci-run", "summary": "passed",
+                    },
+                    {
+                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                        "tested_sha": tested, "ref": "approval", "summary": "approved",
+                    },
+                ],
+                "status": "met",
+                "pending_checks": [],
+                "failed_checks": [],
+                "recorded_at": "2026-12-02T00:00:00Z",
+            }
+            (pdir / "receipts/milestones/m1.json").write_text(
+                json.dumps(milestone_receipt), encoding="utf-8"
+            )
+            git(linked, "add", "-A")
+            git(linked, "commit", "-m", "Record verification")
+            linked_head = git(linked, "rev-parse", "HEAD")
+            self.assertNotEqual(primary_head, linked_head)
+            plan["slug"] = "live-plan"
+            (pdir / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+            for label, cwd, path, revision, slug, expected_rev in (
+                ("symbolic", pdir.parent, "shared", "HEAD", "linked-plan", linked_head),
+                ("explicit linked", outside, str(pdir), linked_head, "linked-plan", linked_head),
+                ("explicit primary", linked, rel, primary_head, "primary-plan", primary_head),
+                ("live", linked, rel, None, "live-plan", None),
+            ):
+                for command in ("validate", "status"):
+                    with self.subTest(label=label, command=command):
+                        flags = ["--rev", revision] if revision else []
+                        result = self.run_cli(command, path, *flags, "--json", cwd=cwd)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        payload = json.loads(result.stdout)
+                        self.assertEqual(payload["rev"], expected_rev)
+                        self.assertEqual(payload["slug"], slug)
+                        self.assertEqual(payload["plan_dir"], rel)
+                        if command == "status":
+                            self.assertEqual(payload["git_head"], expected_rev or linked_head)
+                            if slug == "primary-plan":
+                                self.assertEqual(payload["tasks"][0]["status"], "pending")
+                            else:
+                                self.assertEqual(payload["tasks"][0]["status"], "done")
+                                self.assertFalse(payload["milestones"][0]["stale"])
+                                self.assertEqual(payload["milestones"][0]["status"], "met")
+
+            (linked / "changed.txt").write_text("changed\n", encoding="utf-8")
+            git(linked, "add", "changed.txt")
+            git(linked, "commit", "-m", "Change verified tree")
+            result = self.run_cli("status", rel, "--rev", "HEAD", "--json", cwd=linked)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(json.loads(result.stdout)["milestones"][0]["stale"])
+
+    def test_missing_historical_plan_uses_absolute_paths_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp)
+            caller = outside / "unrelated"
+            caller.mkdir()
+            init_git_repo(caller)
+            git(caller, "commit", "--allow-empty", "-m", "Unrelated repository")
+            primary = outside / "primary"
+            primary.mkdir()
+            init_git_repo(primary)
+            git(primary, "commit", "--allow-empty", "-m", "No plan")
+            linked = outside / "linked"
+            git(primary, "worktree", "add", "-b", "linked", str(linked))
+            rel = "brain/plans/historical"
+            pdir = self.make_plan_dir(linked, rel)
+            git(linked, "add", "-A")
+            git(linked, "commit", "-m", "Historical plan")
+            historical = git(linked, "rev-parse", "HEAD")
+            git(linked, "rm", "-r", rel)
+            git(linked, "commit", "-m", "Remove historical plan")
+            for directory in ("receipts/tasks", "receipts/milestones", "receipts", "."):
+                (pdir / directory).rmdir()
+            self.assertFalse(pdir.exists())
+            for command in ("validate", "status"):
+                with self.subTest(command=command):
+                    result = self.run_cli(command, str(pdir), "--rev", historical, "--json", cwd=caller)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["rev"], historical)
+
+                    for rev, message in (("HEAD", "not found"), ("bad-ref", "invalid Git revision")):
+                        result = self.run_cli(command, str(pdir), "--rev", rev, "--json", cwd=caller)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(message, result.stderr)
+
+    def test_bare_and_non_git_revision_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp)
+            bare = outside / "bare.git"
+            git(outside, "init", "--bare", str(bare))
+            for command in ("validate", "status"):
+                for parent, message in (
+                    (bare, "bare Git repositories are not supported"),
+                    (outside, "--rev requires a Git repository"),
+                ):
+                    with self.subTest(command=command, parent=parent):
+                        result = self.run_cli(command, str(parent / "missing"), "--rev", "HEAD",
+                                              "--json", cwd=outside)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(message, result.stderr)
 
     def test_status_works_outside_git_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
