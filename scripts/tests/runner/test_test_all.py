@@ -123,6 +123,7 @@ class TestTestAll(unittest.TestCase):
         expected.add("skills/archive/spec-to-tasks/evals/test_grade_benchmark.py")
         expected.add("skills/archive/prd-ralph-loop/evals/test_grade_benchmark.py")
         expected.add("skills/default/subagent-model-router/scripts/test_route.py")
+        expected.add("skills/default/subagent-model-router/evals/test_route.py")
         expected.add("skills/default/delegate-to-subagents/scripts/test_scheduler.py")
         expected.add("skills/archive/ablate-ai-layer/scripts/test_ablation.py")
         expected.add("skills/default/commit/evals/test_validate_message.py")

@@ -106,10 +106,20 @@ def _validate_request(request):
         raise RouteError("usage.cache_reuse_confirmed must be a boolean")
 
 
-def _load_catalog_facts():
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise RouteError(f"{DATA.name}: duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def _load_catalog_facts(*, reject_duplicate_keys=False):
     try:
-        catalog = json.loads(DATA.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
+        catalog = json.loads(DATA.read_text(encoding="utf-8"),
+                             object_pairs_hook=_unique_json_object if reject_duplicate_keys else None)
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
         raise RouteError(f"cannot load {DATA.name}: {error}") from None
     if not isinstance(catalog, dict) or catalog.get("schema_version") != 1:
         raise RouteError(f"{DATA.name}: unsupported schema_version")
@@ -318,6 +328,53 @@ def _default_pairs(defaults, name):
            not isinstance(pair["model"], str) or pair["effort"] not in EFFORT_ORDER for pair in pairs):
         raise RouteError(f"{DATA.name}: invalid {name} configuration")
     return [(pair["model"], pair["effort"]) for pair in pairs]
+
+
+def validate_catalog() -> list[str]:
+    """Report preference drift without changing request-time catalog filtering."""
+    candidates, _, defaults, policy = _load_catalog_facts(reject_duplicate_keys=True)
+    errors = []
+    known_models = {row["model"] for row in candidates}
+    positions = {tier: {} for tier in TIERS}
+    for row in candidates:
+        tier, model = row["tier"], row["model"]
+        if model in positions[tier]:
+            errors.append(f"{tier} tier: duplicate model {model!r}")
+        positions[tier].setdefault(model, row["catalog_order"])
+
+    eligible = _filter_catalog_rows(candidates, policy, ())
+    eligible_models = {row["model"] for row in eligible}
+    for name in ("Planning", "Bounded work", "Budget review", "General work",
+                 "Demanding review", "Demanding autonomous work"):
+        pairs = _default_pairs(defaults, name)
+        default = next(item for item in defaults if isinstance(item, dict) and item.get("name") == name)
+        tier = default.get("tier")
+        if tier not in TIERS:
+            raise RouteError(f"{DATA.name}: invalid tier for {name} default")
+        supported = {
+            (row["model"], effort)
+            for row in eligible if TIER_RANK[row["tier"]] >= TIER_RANK[tier]
+            for effort in row["efforts"]
+        }
+        seen = set()
+        for model, effort in pairs:
+            if model in seen:
+                errors.append(f"{name} default: duplicate preference for {model!r}")
+            seen.add(model)
+            if model not in known_models:
+                errors.append(f"{name} default: unknown model {model!r}")
+            elif model not in eligible_models:
+                errors.append(f"{name} default: {model!r} excluded by routing policy")
+            elif (model, effort) not in supported:
+                errors.append(
+                    f"{name} default: {model!r} does not support {effort} at {tier} or higher"
+                )
+        for row_tier, order in positions.items():
+            shared = [model for model in dict.fromkeys(model for model, _ in pairs) if model in order]
+            if shared != sorted(shared, key=order.__getitem__):
+                errors.append(f"{name} default: preference order disagrees with {row_tier} tier: "
+                              + ", ".join(shared))
+    return errors
 
 
 def _rank_candidates(selected, rates, preferences, prefer_defaults):
@@ -594,6 +651,8 @@ def main():
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--validate-catalog", action="store_true",
+                        help="standalone bundled catalog check (exit 1 for preference drift)")
     parser.add_argument("-i", "--input", metavar="FILE", default=None,
                         help="JSON request file; use - to explicitly read stdin with flags")
     task = parser.add_argument_group("Task fields")
@@ -644,7 +703,18 @@ def main():
     args = parser.parse_args()
     options = vars(args).copy()
     options.pop("input")
+    options.pop("validate_catalog")
     has_flags = any(value is not None for value in options.values())
+    if args.validate_catalog:
+        if args.input is not None or has_flags:
+            parser.error("--validate-catalog must be used as a standalone command")
+        try:
+            errors = validate_catalog()
+        except RouteError as error:
+            print(f"route: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps({"valid": not errors, "errors": errors}, sort_keys=True))
+        return int(bool(errors))
     if ((args.input is None and not has_flags) or args.input == "-") and sys.stdin.isatty():
         print("route: no JSON on stdin; use --input FILE or pipe a JSON request", file=sys.stderr)
         return 2

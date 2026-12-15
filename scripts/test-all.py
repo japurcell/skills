@@ -50,6 +50,7 @@ SUITES = (
     ("python3", "skills/archive/spec-to-tasks/evals/test_grade_benchmark.py"),
     ("python3", "skills/archive/prd-ralph-loop/evals/test_grade_benchmark.py"),
     ("python3", "skills/default/subagent-model-router/scripts/test_route.py"),
+    ("python3", "skills/default/subagent-model-router/evals/test_route.py"),
     ("python3", "skills/default/delegate-to-subagents/scripts/test_scheduler.py"),
     ("python3", "scripts/tests/orchestration/test_controlled.py"),
     ("python3", "scripts/tests/orchestration/test_heartbeat_probe.py"),
