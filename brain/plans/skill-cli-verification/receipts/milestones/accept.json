@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "accept",
+  "tested_sha": "2dd2feae17a007440a966a64970306818e45aa84",
+  "task_receipts": {
+    "worktree": "d3d52aae6aad5a4a1fd11f4866a4e72259ec7efc",
+    "recovery": "590c2f8c6baf43b8aa6e0408f4b9d3820fc0d939",
+    "catalog": "78a54e479afd2a41c8d9d4c7cc4ffa16796367d6"
+  },
+  "checks": [
+    {
+      "id": "worktree-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/exec-plans/evals/test_execplan.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "recovery-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/evals/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-legacy",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "shipped-catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "parity",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/tooling/test_execplan_schema_parity.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "orchestration",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/tests/orchestration"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "evidence",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "2dd2feae17a007440a966a64970306818e45aa84",
+      "ref": "/Users/adam/.codex/worktrees/skill-cli-verification/evidence/verification.md",
+      "summary": "Four matched behavioral comparisons, three wording passes and isolated controls passed. Integrated files matched tested revisions."
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-15T22:44:09Z"
+}
