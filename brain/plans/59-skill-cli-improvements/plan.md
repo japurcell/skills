@@ -80,3 +80,19 @@ The [verified evidence index](../../audits/59-skill-cli/index.md) records all se
 - Deferred assignment enforcement, instruction inventory, council attempt attribution, and the ruminate invocation change. Each decision note records the comparison and what evidence would reopen it.
 
 The owning skills and the range evaluation procedure record the durable workflow changes. The range evaluation verifies the actual starting branch and review commands because fixture defaults and reviewer summaries can conceal which commits were examined.
+
+## Post-closeout review follow-up
+
+The review of `main..ddc5472f` found two range defects and two evidence overstatements. The original task receipts preserve their tested revisions. Track the follow-up and its verification here.
+
+- [x] Restore the ordinary per-task `worktree create` command in the ExecPlan execution loop. Use `--start-execution` only for the first confirmed fresh task. The matched `ei-10` replay named both resumed create commands and took each worker's path and base from its own result. The old snapshot inferred generic creation but omitted those details.
+- [x] Update `_review_range(repo, branch, head, plan_rel, plan)` in the ExecPlan CLI to classify sibling descendants as divergent. The public `frontier` test failed on the old classification and passed after the fix, with an in-history newer fork as the positive control.
+- [x] Publish corrected deferral interpretations. Keep assignment and discovery deferred. Limit the council comparison to what it checked. Keep the manifest wrapper and mark the consumer comparison inconclusive until a paired actual assignment trace is available.
+- [x] Add a Windows junction check for the todo scanner's root, brain directory and archive input. The original security reviewer verified its direct-target controls, empty match assertions and link-only teardown.
+- [ ] Run the existing standard-user Windows jobs in the Standalone brain hooks workflow and record the result for the tested commit. The macOS portable suite ran 80 tests with five platform skips, including the new Windows-only case. The 40 ExecPlan tests and three schema parity tests passed locally. The original correctness, test, security and spec reviewers verified the follow-up within their assigned scopes.
+
+### Deferral evidence corrections
+
+- Assignment enforcement remains deferred because the native launcher can bypass an ExecPlan check. Instruction discovery remains deferred because the direct procedure found all expected rules and the shared target in both tested layouts.
+- Council attribution remains deferred because the project lacks paired provider-native records with known associations. The offline script checked numeric version selection, explicit pins and exclusion of disabled candidates. It printed predefined route-order examples. Retry and downgrade behavior were outside that check.
+- The manifest comparison is inconclusive at the parent-to-worker boundary. The retained comparison showed equal ordered batches at the command outputs. The worker readbacks used separately constructed messages, which did not establish what the actual parent consumer forwarded. Keep the wrapper. Reopen only with an isolated paired trace that captures actual assignments for both paths, matches completion IDs and verifies that empty, stale and failed results produce no invalid assignments.

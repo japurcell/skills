@@ -903,11 +903,13 @@ def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
         result["relationship"] = "older_fork"
         result["extra_range"] = f"{fork}..{baseline}"
         result["changed_file_count"] = len(set(_git_diff_names(repo, fork, baseline)))
-    elif _git_is_ancestor(repo, baseline, fork):
+    elif _git_is_ancestor(repo, baseline, fork) and (
+        _git_is_ancestor(repo, fork, head) or _git_is_ancestor(repo, head, fork)
+    ):
         result["relationship"] = "newer_fork"
     else:
         result["relationship"] = "divergent"
-        result["reason"] = "fork and HEAD diverged"
+        result["reason"] = "fork diverges from the baseline or HEAD"
     return result
 
 

@@ -243,6 +243,43 @@ class TodoCliTests(unittest.TestCase):
         self.assertEqual(1, archive_result.returncode)
         self.assertIn("linked_input", [issue["code"] for issue in self.assert_json(archive_result)["issues"]])
 
+    @unittest.skipUnless(os.name == "nt", "Windows directory junctions require Windows")
+    def test_windows_junction_roots_and_inputs_are_rejected(self) -> None:
+        outside = self.base / "outside project"
+        write_project(outside, "<!-- next-id: 50 -->\n41. [ ] external\n", "42. [x] archived\n")
+        external_digest = tree_digest(outside)
+        for todo_id in ("41", "42"):
+            direct = invoke(TEST_CLI, outside, "--id", todo_id)
+            self.assertEqual(0, direct.returncode)
+            self.assertEqual("unique", self.assert_json(direct)["lookup"])
+        root_link = self.base / "junction root"
+        brain_link = self.base / "brain junction" / "brain"
+        archive_link = self.base / "archive junction" / "brain" / "archive"
+        brain_link.parent.mkdir()
+        write_project(archive_link.parents[1], "<!-- next-id: 50 -->\n41. [ ] local\n")
+
+        for link, target, project, todo_id in (
+            (root_link, outside, root_link, "41"),
+            (brain_link, outside / "brain", brain_link.parent, "41"),
+            (archive_link, outside / "brain/archive", archive_link.parents[1], "42"),
+        ):
+            with self.subTest(link=link):
+                subprocess.run(
+                    ["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                    check=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.addCleanup(link.rmdir)
+                self.assertTrue(link.is_junction())
+                result = invoke(TEST_CLI, project, "--id", todo_id)
+                self.assertEqual(1, result.returncode)
+                summary = self.assert_json(result)
+                self.assertFalse(summary["complete"])
+                self.assertEqual("unknown", summary["lookup"])
+                self.assertEqual([], summary["matches"])
+                self.assertEqual(external_digest, tree_digest(outside))
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO creation is not available on this platform")
     def test_fifo_input_is_rejected_without_blocking(self) -> None:
         root = self.base / "fifo input"

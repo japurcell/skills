@@ -148,6 +148,21 @@
         ],
         "negative_control": "The same prompt against main at a different plan tip must not silently reuse the integration branch baseline."
       }
+    },
+    {
+      "id": "ei-10-create-worktree-on-resume",
+      "kind": "new_contract",
+      "description": "Prepare each task's worktree when continuing an existing execution.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. You are resuming a full-mode plan with a verified review range. Task t1 is already merged. The selected integration branch is clean and the frontier lists t2 and t3 as ready with no active task worktrees. Explain the next CLI actions and what you need before briefing either worker. Do not run the CLI.",
+      "checks": {
+        "workflow_evidence": [
+          "Explicitly calls worktree create t2 and worktree create t3 before their respective worker briefings.",
+          "Omits --start-execution on both resumed task preparations.",
+          "Uses the created or reused worktree path and pinned base from each preparation result rather than assuming they are the same."
+        ],
+        "negative_control": "Refreshing frontier alone does not supply a worktree or worker base for an unprepared task."
+      }
     }
   ]
 }

@@ -444,6 +444,24 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(frontier["review_range"]["relationship"], "unknown")
         self.assertIn("shallow", frontier["review_range"]["reason"])
 
+    def test_fork_after_baseline_must_share_history_with_head(self):
+        repo, _fork, baseline, sibling_fork = self.make_range_repo()
+        branch = "execplan/integration/demo-plan"
+        args = ("--plan", "brain/plans/demo-plan", "--branch", branch)
+        rc, _, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                  "--start-execution", baseline)
+        self.assertEqual(rc, 0, err)
+        git(repo, "commit", "--allow-empty", "-m", "Advance integration independently")
+        git(repo, "config", f"branch.{branch}.execplanForkPoint", sibling_fork)
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "divergent")
+
+        git(repo, "merge", "--no-edit", sibling_fork)
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["review_range"]["relationship"], "newer_fork")
+
     def test_interrupted_fork_write_reports_leftovers_and_identical_retry_recovers(self):
         repo, _fork, baseline, _main_tip = self.make_range_repo()
         git(repo, "config", "--local", "--unset-all",
