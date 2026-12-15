@@ -1,0 +1,258 @@
+{
+  "schema_version": 1,
+  "slug": "skill-routing-and-verification",
+  "title": "Respect model requests and keep verification tied to the revision tested",
+  "milestones": [
+    {
+      "id": "accept",
+      "title": "Verify the three skills together and inspect the four behavioral comparisons",
+      "prerequisites": [],
+      "required_checks": [
+        {
+          "id": "orchestration",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "scripts/tests/orchestration"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "parity",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "scripts/tests/tooling/test_execplan_schema_parity.py"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "routing-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "planning-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/exec-plans/evals/test_execplan.py"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "recovery-suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "behavior",
+          "runner": "manual",
+          "description": "Inspect the matched Codex runs for 47, 54, 56 and 57 against the integrated skill files. Confirm the selected model and effort, scan provenance, resumed correction and fresh evidence per DEC-04. Record the tested SHA, evidence reference and result."
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "routing",
+      "milestone": "accept",
+      "title": "Honor a specific model regardless of tier and keep family requests within policy (47, 54)",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/test_route.py",
+        "skills/default/subagent-model-router/scripts/route.py"
+      ],
+      "outputs": [
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/test_route.py",
+        "skills/default/subagent-model-router/scripts/route.py"
+      ],
+      "required_checks": [
+        {
+          "id": "scenarios",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json, sys\nrows = json.load(open(sys.argv[1], encoding='utf-8'))['evals']\nids = [row['id'] for row in rows]\nif len(set(ids)) != len(ids) or not set([21,22]).issubset(ids):\n    sys.exit('Missing scenario or duplicate ID')\nprint(len(ids), 'distinct scenarios including the new cases')",
+            "skills/default/subagent-model-router/evals/evals.json"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "metadata",
+          "runner": "local",
+          "cmd": [
+            "env",
+            "PYTHONPATH=scripts/vendor",
+            "python3",
+            "-B",
+            "skills/default/skill-creator/scripts/quick_validate.py",
+            "skills/default/subagent-model-router"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-04"
+      ],
+      "brief_file": null,
+      "stop_condition": "Show the same below-tier ID selected for an explicit user choice and rejected for a family request. Verify explicit effort, fallback limits and unchanged legacy results. Retain both matched comparisons."
+    },
+    {
+      "id": "planning",
+      "milestone": "accept",
+      "title": "Catch contradictory scan and evidence requirements before work starts (56)",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/exec-plans/SKILL.md",
+        "skills/default/exec-plans/evals/evals.json",
+        "skills/default/exec-plans/evals/README.md"
+      ],
+      "outputs": [
+        "skills/default/exec-plans/SKILL.md",
+        "skills/default/exec-plans/evals/evals.json",
+        "skills/default/exec-plans/evals/README.md"
+      ],
+      "required_checks": [
+        {
+          "id": "scenarios",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json, sys\nrows = json.load(open(sys.argv[1], encoding='utf-8'))['evals']\nids = [row['id'] for row in rows]\nif len(set(ids)) != len(ids) or not set([\"ep-09-scan-evidence\"]).issubset(ids):\n    sys.exit('Missing scenario or duplicate ID')\nprint(len(ids), 'distinct scenarios including the new cases')",
+            "skills/default/exec-plans/evals/evals.json"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "metadata",
+          "runner": "local",
+          "cmd": [
+            "env",
+            "PYTHONPATH=scripts/vendor",
+            "python3",
+            "-B",
+            "skills/default/skill-creator/scripts/quick_validate.py",
+            "skills/default/exec-plans"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/exec-plans/evals/test_execplan.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "brief_file": null,
+      "stop_condition": "Show the incompatible request surfaced before execution and a feasible plan preserving the scanned revision. Retain both the decision and the validated plan."
+    },
+    {
+      "id": "recovery",
+      "milestone": "accept",
+      "title": "Recover from a failed external check after merge and before review (57)",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "outputs": [
+        "skills/default/execplan-implement/SKILL.md",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/execplan-implement/evals/README.md"
+      ],
+      "required_checks": [
+        {
+          "id": "scenarios",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "-c",
+            "import json, sys\nrows = json.load(open(sys.argv[1], encoding='utf-8'))['evals']\nids = [row['id'] for row in rows]\nif len(set(ids)) != len(ids) or not set([\"ei-12-external-finding\"]).issubset(ids):\n    sys.exit('Missing scenario or duplicate ID')\nprint(len(ids), 'distinct scenarios including the new cases')",
+            "skills/default/execplan-implement/evals/evals.json"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "metadata",
+          "runner": "local",
+          "cmd": [
+            "env",
+            "PYTHONPATH=scripts/vendor",
+            "python3",
+            "-B",
+            "skills/default/skill-creator/scripts/quick_validate.py",
+            "skills/default/execplan-implement"
+          ],
+          "cwd": "."
+        },
+        {
+          "id": "suite",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-B",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": "."
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-03",
+        "DEC-04"
+      ],
+      "brief_file": null,
+      "stop_condition": "Demonstrate resumed correction, unchanged task receipt and review base, rejection of stale evidence, fresh verification and review of the corrected target. Retain the trace and receipts."
+    }
+  ],
+  "replacement": null
+}
