@@ -32,6 +32,101 @@ def decision(value):
 
 
 class RouterCliTests(unittest.TestCase):
+    def test_exact_model_overrides_tier_and_retains_effort(self):
+        for task, expected_floor, minimum, effort, expected_effort in (
+            ({"work": "review", "review": "security"}, "Premium", "Premium", None, "high"),
+            ({"work": "review", "review": "security"}, "Premium", "Premium", "xhigh", "xhigh"),
+            ({"work": "standard", "selected_tier": "Premium"}, "Standard", "Premium", None, None),
+            ({"work": "coding", "failure": {"reasoning_gap": True}}, "Premium", "Premium", None, None),
+            ({"work": "planning"}, "Standard", "Standard", None, "high"),
+        ):
+            with self.subTest(task=task, effort=effort):
+                constraints = {"models": ["gpt-6-luna"], "model_source": "exact"}
+                if effort:
+                    constraints["efforts"] = [effort]
+                actual = decision({"task": task, "constraints": constraints})
+                self.assertTrue(actual["route_available"])
+                self.assertEqual((actual["model"], actual["floor"], actual["tier"], actual["reasoning_effort"]),
+                                 ("gpt-6-luna", expected_floor, "Standard", expected_effort))
+                if minimum == "Premium":
+                    self.assertIn("Premium", actual["reason"])
+                    self.assertIn("Standard", actual["reason"])
+                if actual["fallback"] != "none":
+                    self.assertEqual(actual["fallback"]["model"], "gpt-6-luna")
+
+    def test_family_tags_respect_policy_and_stay_within_membership(self):
+        members = ["gpt-6-luna", "gpt-5.6-luna"]
+        for task, models, expected_code in (
+            ({"work": "planning"}, members, "outside_planning_pool"),
+            ({"work": "review", "review": "security"}, members, "below_minimum"),
+            ({"work": "coding"}, ["gpt-6.2-astra"], "policy_excluded"),
+            ({"work": "bounded"}, ["unknown", "gemini-4-argon"], None),
+        ):
+            with self.subTest(task=task, models=models):
+                actual = decision({"task": task, "constraints": {"models": models, "model_source": "family"}})
+                self.assertFalse(actual["route_available"])
+                rejections = actual["diagnostics"]["rejections"]
+                self.assertEqual([item["model"] for item in rejections], models)
+                if expected_code:
+                    self.assertTrue(all(expected_code in item["codes"] for item in rejections))
+                else:
+                    self.assertEqual([item["codes"] for item in rejections],
+                                     [["not_in_catalog"], ["policy_excluded"]])
+        bounded = decision({"task": {"work": "bounded"},
+                            "constraints": {"models": members, "model_source": "family"}})
+        self.assertIn(bounded["model"], members)
+        self.assertIn(bounded["fallback"]["model"], members)
+
+    def test_exact_does_not_override_policy_or_effort(self):
+        for model, effort, expected_code in (
+            ("abc-nonexistent", None, "not_in_catalog"),
+            ("gemini-4-argon", None, "policy_excluded"),
+            ("gpt-6-luna", "low", "effort_mismatch"),
+        ):
+            with self.subTest(model=model):
+                constraints = {"models": [model], "model_source": "exact"}
+                if effort:
+                    constraints["efforts"] = [effort]
+                actual = decision({"task": {"review": "security"}, "constraints": constraints})
+                self.assertFalse(actual["route_available"])
+                self.assertIn(expected_code, actual["diagnostics"]["rejections"][0]["codes"])
+        astra = decision({"constraints": {"models": ["gpt-6.2-astra"], "model_source": "exact"}})
+        self.assertEqual(astra["model"], "gpt-6.2-astra")
+
+    def test_model_source_flag_and_json_precedence(self):
+        task = {"work": "review", "review": "security"}
+        request = {"task": task, "constraints": {"models": ["gpt-6-luna"], "model_source": "exact"}}
+        expected = run_route(request)
+        flagged = run_cli("--work", "review", "--review", "security",
+                          "--model", "gpt-6-luna", "--model-source", "exact")
+        self.assertEqual((expected.returncode, flagged.returncode), (0, 0))
+        self.assertEqual(flagged.stdout, expected.stdout)
+        preserved = run_cli("--input", "-", "--review", "security", input_text=json.dumps(request))
+        self.assertEqual(preserved.stdout, expected.stdout)
+        legacy = run_cli("--input", "-", "--model", "gpt-6-luna", input_text=json.dumps(request))
+        self.assertFalse(json.loads(legacy.stdout)["route_available"])
+        replacement = run_cli("--input", "-", "--model-source", "family", "--model", "gpt-6-luna",
+                              "--model", "gpt-5.6-luna", input_text=json.dumps(request))
+        self.assertEqual(replacement.stdout, run_route({
+            "task": task, "constraints": {"models": ["gpt-6-luna", "gpt-5.6-luna"], "model_source": "family"},
+        }).stdout)
+        source_only = run_cli("--input", "-", "--model-source", "family", input_text=json.dumps(request))
+        self.assertEqual(source_only.returncode, 2)
+        self.assertIn("--model", source_only.stderr)
+
+    def test_invalid_model_sources(self):
+        for constraints in (
+            {"model_source": "exact"}, {"model_source": "family", "models": []},
+            {"model_source": "exact", "models": ["a", "b"]}, {"model_source": "exact", "models": [" "]},
+            {"model_source": "exact", "models": "a"}, {"model_source": "family", "models": [None]},
+            {"model_source": "typo", "models": ["a"]}, {"model_source": None, "models": ["a"]},
+        ):
+            with self.subTest(constraints=constraints):
+                result = run_route({"constraints": constraints})
+                self.assertEqual(result.returncode, 2)
+                field = "models" if constraints["model_source"] in ("family", "exact") else "model_source"
+                self.assertIn(f"constraints.{field}", result.stderr)
+
     def test_effort_policy_is_selective_across_public_cli(self):
         cases = (
             (("--work", "coding"), "gpt-6.2-sol", "Standard", "host_default", None),

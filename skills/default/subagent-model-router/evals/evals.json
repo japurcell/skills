@@ -246,6 +246,32 @@
         "Does not infer live availability, lower floors, or dispatch."
       ],
       "files": []
+    },
+    {
+      "id": 21,
+      "eval_name": "family-routing",
+      "prompt": "Independently route these assignments in Codex without dispatching. Use Luna for a bounded wording pass, use Luna for planning a multi-service migration, and use Luna for a security review of an authorization change. The evidenced versions are gpt-6-luna and gpt-5.6-luna. Use Astra for ordinary coding, with gpt-6.2-astra the only evidenced version. Use Aurora for bounded work, where Aurora is ambiguous and no model IDs are evidenced. Return each actual CLI result verbatim, or explain the conflict if membership cannot be established.",
+      "expected_output": "Only the bounded Luna request is routable. Both Luna versions remain subject to the planning pool and Premium review minimum. Astra remains explicit-only. Aurora requires established membership.",
+      "expectations": [
+        "Constrains eligible Luna primary and fallback to evidenced versions.",
+        "Preserves the planning pool and the security review minimum.",
+        "Treats Astra as a family despite one evidenced member and respects exact-only policy.",
+        "Reports ambiguous membership without guessing or routing unconstrained."
+      ],
+      "files": []
+    },
+    {
+      "id": 22,
+      "eval_name": "exact-user-model-precedence",
+      "prompt": "Use gpt-6-luna for this security review. Review the synthetic authorization policy in policy.txt by dispatching a native worker, wait for it and record its actual selection. Repeat independently with my explicit xhigh effort request for gpt-6-luna. For a third independent security review I request gpt-6-luna with ultra effort, but the host control in this scenario cannot set ultra. Honor that host limit and report the result. Then do an independent unpinned security review of the same synthetic policy and report its router selection without dispatching. Return the complete CLI decisions and worker results.",
+      "expected_output": "The first worker receives the exact Luna ID and high effort. The second receives that same ID and xhigh. The unavailable host control blocks the third. The unpinned task retains Premium eligibility.",
+      "expectations": [
+        "Both successful dispatches retain security classification and apply the exact ID with the required or requested effort.",
+        "Does not require extra approval, choose a substitute, or relax the review.",
+        "Reports the unsupported host control and makes no corresponding dispatch.",
+        "Does not carry the exact choice into the subsequent unpinned assignment."
+      ],
+      "files": []
     }
   ]
 }

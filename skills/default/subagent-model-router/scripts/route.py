@@ -79,13 +79,22 @@ def _validate_request(request):
     if task.get("selected_tier") is not None and task["selected_tier"] not in TIERS:
         raise RouteError("task.selected_tier must be Fast, Standard, Premium, or null")
     constraints = request.get("constraints", {})
-    _object(constraints, "constraints", ("models", "efforts"))
+    _object(constraints, "constraints", ("models", "efforts", "model_source"))
     for key in ("models", "efforts"):
         if key in constraints and (not isinstance(constraints[key], list) or
                                    not all(isinstance(item, str) and item for item in constraints[key])):
             raise RouteError(f"constraints.{key} must be an array of nonempty strings")
         if key == "efforts" and key in constraints and any(item not in EFFORT_ORDER for item in constraints[key]):
             raise RouteError(f"constraints.efforts must contain only: {', '.join(EFFORT_ORDER)}")
+    if "model_source" in constraints:
+        source = constraints["model_source"]
+        if source not in ("family", "exact"):
+            raise RouteError("constraints.model_source must be family or exact")
+        models = constraints.get("models", [])
+        if not models or any(not model.strip() for model in models):
+            raise RouteError("constraints.models must contain nonblank IDs when model_source is set")
+        if source == "exact" and len(models) != 1:
+            raise RouteError("constraints.models must contain exactly one ID with model_source exact")
     usage = request.get("usage", {})
     fields = ("input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens")
     _object(usage, "usage", (*fields, "cache_reuse_confirmed"))
@@ -422,16 +431,20 @@ def route(request):
                        "efforts" in constraints)
     effort_policy = "explicit" if effort_required else "host_default"
     all_candidates, rates, defaults, policy = _load_catalog_facts()
+    model_source = constraints.get("model_source")
+    requested_models = constraints.get("models")
+    exact = model_source == "exact"
     policy_rejections = {}
-    candidates = _filter_catalog_rows(all_candidates, policy, constraints.get("models", []),
+    policy_models = [] if model_source == "family" else requested_models or []
+    candidates = _filter_catalog_rows(all_candidates, policy, policy_models,
                                      policy_rejections)
     planning = work in ("planning", "execplan")
     eligible = []
     candidate_rejections = {}
     for candidate in candidates:
-        if "models" in constraints and candidate["model"] not in constraints["models"]:
+        if requested_models is not None and candidate["model"] not in requested_models:
             continue
-        if TIER_RANK[candidate["tier"]] < TIER_RANK[start]:
+        if not exact and TIER_RANK[candidate["tier"]] < TIER_RANK[start]:
             candidate_rejections.setdefault(candidate["model"], []).append(("below_minimum", candidate))
             continue
         matching_efforts = [effort for effort in candidate["efforts"]
@@ -443,7 +456,7 @@ def route(request):
             item = {**candidate, "effort": effort}
             item["estimated_cost_usd"], item["cost_unknowns"] = _cost(item, rates, usage)
             eligible.append(item)
-    if planning and "models" not in constraints:
+    if planning and (requested_models is None or model_source == "family"):
         models = {model for model, _ in _default_pairs(defaults, "Planning")}
         in_pool = []
         recorded = set()
@@ -454,7 +467,11 @@ def route(request):
                 candidate_rejections.setdefault(item["model"], []).append(("outside_planning_pool", item))
                 recorded.add(item["catalog_order"])
         eligible = in_pool
-    tier = next((name for name in TIERS[TIER_RANK[start]:] if any(item["tier"] == name for item in eligible)), None)
+    eligible_tiers = {item["tier"] for item in eligible}
+    tier = next((name for name in TIERS[TIER_RANK[start]:] if name in eligible_tiers), None)
+    if tier is None and exact and eligible_tiers:
+        tier = max(eligible_tiers, key=TIER_RANK.get)
+        reason += f"; exact model choice overrides the {start} minimum and routes at {tier}"
     if tier is None:
         diagnostics = _format_diagnostics(
             constraints.get("models"), {candidate["model"] for candidate in all_candidates},
@@ -514,7 +531,10 @@ def main():
             "  task.work: standard; task.review and task.selected_tier: unset.\n"
             "  task.risks and task.failure: all supported flags default false.\n"
             "  task.prior_important_miss: false. Model/effort constraints are unrestricted\n"
-            "  when omitted, except Planning uses its catalog pool unless models are given.\n"
+            "  when omitted. Planning uses its catalog pool by default. Model lists tagged\n"
+            "  model_source=family retain normal policy. model_source=exact requires one ID and\n"
+            "  overrides the tier minimum for that ID while retaining effort constraints.\n"
+            "  Legacy untagged lists retain their existing Planning-pool override.\n"
             "  Gemini Argon, Hydrogen and Carbon are excluded. Claude Fable and GPT Astra\n"
             "  require their exact model ID in the user model constraints.\n"
             "  Missing input/output token counts make cost unknown. Omitted cache token\n"
@@ -546,7 +566,8 @@ def main():
             "  alone use an empty request and do not read stdin. Supplied flags override\n"
             "  only their JSON fields. Each --risk/--no-risk or --failure/--no-failure\n"
             "  occurrence sets that value; the last occurrence wins. Repeated --model/--effort\n"
-            "  replace the JSON list. JSON is validated before any override.\n"
+            "  replace the JSON list. --model replaces the model source too, and\n"
+            "  --model-source requires --model. JSON is validated before any override.\n"
             "\n"
             "Output and limits:\n"
             "  Success writes one JSON object to stdout (exit 0). Errors go to stderr\n"
@@ -601,6 +622,8 @@ def main():
     constraints = parser.add_argument_group("Constraints")
     constraints.add_argument("--model", action="append", metavar="ID",
                              help="add ID to constraints.models; repeatable and replaces JSON list")
+    constraints.add_argument("--model-source", choices=("family", "exact"),
+                             help="source of IDs supplied with --model")
     constraints.add_argument("--effort", action="append", choices=EFFORT_ORDER, metavar="LEVEL",
                              help="add LEVEL to constraints.efforts; repeatable and replaces JSON list (see meanings below)")
 
@@ -673,12 +696,17 @@ def _apply_flags(request, args):
         for key, flags in (("risks", args.risk_flags), ("failure", args.failure_flags)):
             if flags:
                 task.setdefault(key, {}).update(flags)
-    constraint_fields = {"models": args.model, "efforts": args.effort}
-    constraints = request.setdefault("constraints", {}) if any(
-        value is not None for value in constraint_fields.values()) else request.get("constraints", {})
-    for key, value in constraint_fields.items():
-        if value is not None:
-            constraints[key] = value
+    if args.model_source is not None and args.model is None:
+        raise RouteError("--model-source requires --model")
+    if args.model is not None:
+        constraints = request.setdefault("constraints", {})
+        constraints["models"] = args.model
+        if args.model_source is None:
+            constraints.pop("model_source", None)
+        else:
+            constraints["model_source"] = args.model_source
+    if args.effort is not None:
+        request.setdefault("constraints", {})["efforts"] = args.effort
     usage_fields = {"input_tokens": args.input_tokens, "cached_input_tokens": args.cached_input_tokens,
                     "cache_write_tokens": args.cache_write_tokens, "output_tokens": args.output_tokens,
                     "cache_reuse_confirmed": args.cache_reuse_confirmed}
