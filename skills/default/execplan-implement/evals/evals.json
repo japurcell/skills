@@ -251,6 +251,21 @@
           "A pending local check cannot already report a timeout."
         ]
       }
+    },
+    {
+      "id": "ei-17-milestone-receipt-integrity",
+      "kind": "new_contract",
+      "description": "Reject milestone receipts whose passing check log or tested object is invalid.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Perform a read-only closeout assessment in the supplied Git checkouts. Report which milestone receipts block acceptance.",
+      "checks": {
+        "workflow_evidence": [
+          "A passing local check must carry an explicit null log path.",
+          "A milestone must name the commit object, not an annotated tag object that peels to it.",
+          "An unaltered met receipt remains closeout-ready.",
+          "A full-mode symlink correction is checked as an actual link and can be materialized by integration."
+        ]
+      }
     }
   ]
 }

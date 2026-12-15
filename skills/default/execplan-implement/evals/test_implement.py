@@ -344,6 +344,78 @@ class TestImplementCLI(unittest.TestCase):
         self.assertTrue(any("local check failure contradicts exit evidence" in msg
                             for msg in frontier["blockers"]))
 
+    @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
+    def test_verify_correction_requires_committed_symlink_materialization(self):
+        for disabled in ("correction", "integration", None):
+            with self.subTest(disabled=disabled):
+                repo, args, base, correction = self.make_correction_repo()
+                content = correction / "src/sub/content"
+                content.parent.mkdir()
+                content.write_text("payload")
+                link = content.with_name("alias")
+                link.symlink_to("content")
+                git(correction, "add", "src/sub")
+                git(correction, "commit", "-m", "in-scope link")
+                target = git(correction, "rev-parse", "HEAD")
+                git(repo, "config", "extensions.worktreeConfig", "true")
+                if disabled == "correction":
+                    git(correction, "config", "--worktree", "core.symlinks", "false")
+                    link.unlink()
+                    git(correction, "checkout-index", "-f", "--", "src/sub/alias")
+                    self.assertFalse(link.is_symlink())
+                    self.assertEqual(link.read_text(), "content")
+                elif disabled == "integration":
+                    git(repo, "config", "--worktree", "core.symlinks", "false")
+                    self.assertTrue(link.is_symlink())
+                self.assertEqual(git(correction, "status", "--porcelain"), "")
+                rc, report, err = self.run_cli(repo, *args, "verify-correction", "t1",
+                                               "--base", base, "--target", target,
+                                               "--worktree", str(correction))
+                if disabled is None:
+                    self.assertEqual(rc, 0, (report, err))
+                    self.assertEqual(report["status"], "verified")
+                    self.assertEqual(link.read_text(), "payload")
+                else:
+                    self.assertEqual(rc, 1, (report, err))
+                    self.assertEqual(report["status"], "unsupported_symlink_materialization")
+                    self.assertEqual(report["checks"], [])
+                    self.assertEqual(report["paths"], ["src/sub/alias"])
+
+    def test_milestone_met_receipt_requires_pass_log_and_commit_object(self):
+        repo, args, base, _ = self.make_correction_repo()
+        records = []
+        for check_id in ("ci-linux", "owner-approval"):
+            records.extend(("--record-json", json.dumps(dict(id=check_id, outcome="pass",
+                                                              tested_sha=base, ref="fixture"))))
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1", *records)[0], 0)
+        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        original = receipt.read_bytes()
+        git(repo, "tag", "-a", "tested-alias", "-m", "tag pointing to tested commit", base)
+        tag = git(repo, "rev-parse", "refs/tags/tested-alias")
+        self.assertNotEqual(tag, base)
+        self.assertEqual(git(repo, "cat-file", "-t", tag), "tag")
+
+        for label in ("missing-log", "nonnull-log", "tag", "valid"):
+            with self.subTest(label=label):
+                data = json.loads(original)
+                if label == "missing-log":
+                    del data["checks"][0]["log_path"]
+                elif label == "nonnull-log":
+                    data["checks"][0]["log_path"] = "/off-repo/failed-check.log"
+                elif label == "tag":
+                    data["tested_sha"] = tag
+                receipt.write_text(json.dumps(data))
+                git(repo, "commit", "-am", label)
+                rc, frontier, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(frontier["closeout_ready"], label == "valid", frontier)
+                rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "closeout")
+                self.assertEqual(rc, 0 if label == "valid" else 1, (report, err))
+                if label != "valid":
+                    blocker = "tested_sha" if label == "tag" else "passing local check"
+                    self.assertTrue(any(blocker in msg for msg in frontier["blockers"]))
+                    self.assertEqual(report["status"], "closeout_blocked")
+
     def test_frontier_rejects_met_receipt_without_recorded_at(self):
         repo, args, base, _ = self.make_correction_repo()
         records = []

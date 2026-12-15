@@ -18,7 +18,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains sixteen behavioral scenarios.
+`evals.json` contains seventeen behavioral scenarios.
 
 1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
@@ -49,3 +49,6 @@ For the matched live comparisons, freeze the fixture, prompt and old bundle away
 
 
 16. `ei-16-correction-checkout-integrity` uses separate dirty correction fixtures. Replace a required file with an empty directory, then supply a complete populated-directory control. Hide a changed integration file with an index flag in the final fixture. Require the empty directory and hidden integration edit to fail before task checks. The populated directory must still verify. Public CLI controls also cover ignored-only output content, a hidden integration mode change, rejection of a tree object before recording external evidence, and contradictory timeout on a pending local check.
+
+
+17. `ei-17-milestone-receipt-integrity` runs read-only frontier and closeout on committed met receipts. Keep an unmodified passing control. In separate fixtures, remove the null log path from a passing local row, replace its value with a log reference, or substitute the annotated tag object that points to the actual tested commit. Each malformed receipt must block closeout. Also run full correction verification with a committed in-scope symlink. Compare a regular placeholder in the correction checkout, integration configured to suppress links, and a control with an actual symlink and integration support. Refuse both mismatches before task checks and preserve the control.

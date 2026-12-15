@@ -1455,8 +1455,11 @@ def _load_milestone_receipt(
     if not _is_nonempty_str(rec.get("recorded_at")):
         errs.append(f"milestone {mid} receipt missing recorded_at")
     tested_sha = rec.get("tested_sha")
-    if not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha):
-        errs.append(f"milestone {mid} receipt tested_sha invalid")
+    if (not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
+            or _git_object_type(main_repo_root, tested_sha) != b"commit"):
+        errs.append(f"milestone {mid} receipt tested_sha must identify a commit")
+    elif not _git_is_ancestor(main_repo_root, tested_sha, rev):
+        errs.append(f"milestone {mid} receipt tested_sha is not an ancestor of {rev}")
 
     member_tasks = {t["id"]: t for t in plan["tasks"] if t["milestone"] == mid}
     tr = rec.get("task_receipts")
@@ -1475,10 +1478,6 @@ def _load_milestone_receipt(
             errs.append(f"milestone {mid}: current task receipt invalid for {tid}: {terrs[0]}")
         elif trec["tested_sha"] != sha:
             errs.append(f"milestone {mid}: task {tid} receipt SHA changed since milestone verification")
-
-    if isinstance(tested_sha, str) and SHA_RE.fullmatch(tested_sha):
-        if not _git_is_ancestor(main_repo_root, tested_sha, rev):
-            errs.append(f"milestone {mid} receipt tested_sha is not an ancestor of {rev}")
 
     rec_checks = rec.get("checks")
     if not isinstance(rec_checks, list):
@@ -1509,8 +1508,8 @@ def _load_milestone_receipt(
                     errs.append(f"milestone {mid} pending local check {cid!r} contains recorded evidence")
             elif not _is_int(exit_code) or not isinstance(summary, str):
                 errs.append(f"milestone {mid} receipt check {cid!r} has incomplete completed local evidence")
-            elif outcome == "pass" and (exit_code != 0 or timed_out):
-                errs.append(f"milestone {mid} check {cid!r}: local check pass contradicts exit evidence")
+            elif outcome == "pass" and not _is_passing_local_check(rc):
+                errs.append(f"milestone {mid} receipt check {cid!r} is not a valid passing local check")
             elif outcome in ("fail", "failed") and exit_code == 0 and not timed_out:
                 errs.append(f"milestone {mid} check {cid!r}: local check failure contradicts exit evidence")
         elif outcome == "pending":
@@ -2766,7 +2765,17 @@ def _correction_snapshot(
                 active_entries[path] = b"100644", ""
         layers = (staged_entries, _with_directories(active_entries))
     else:
-        layers = (_git_tree_entries(repo, target),)
+        target_entries = _git_tree_entries(repo, target)
+        changed_links = [path for path in paths if target_entries.get(path, (None,))[0] == b"120000"]
+        mismatched = [path for path in changed_links
+                      if states[path] is None or not stat.S_ISLNK(states[path][0])]
+        if mismatched:
+            raise _CorrectionGate("unsupported_symlink_materialization", paths=mismatched, checkout=str(worktree))
+        if changed_links:
+            setting = _git(["config", "--type=bool", "--default=true", "--get", "core.symlinks"], cwd=repo, check=True)
+            if setting.stdout.strip() == b"false":
+                raise _CorrectionGate("unsupported_symlink_materialization", paths=changed_links, checkout=str(repo))
+        layers = (target_entries,)
 
     for layer in layers:
         if any(layer.get(path, (None,))[0] == b"160000" or before.get(path, (None,))[0] == b"160000"
