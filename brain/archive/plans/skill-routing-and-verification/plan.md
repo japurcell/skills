@@ -1,6 +1,6 @@
 # Respect model requests and keep verification tied to the revision tested
 
-Plan directory `brain/plans/skill-routing-and-verification/`. The [task graph](plan.json) covers [todos 47, 54, 56 and 57](../../todos.md#investigations).
+Plan directory `brain/archive/plans/skill-routing-and-verification/`. The [task graph](plan.json) covers [todos 47, 54, 56 and 57](../../todos.md#investigations).
 
 ## Purpose / Big Picture
 
@@ -12,7 +12,7 @@ Keep the published skills focused on decisions and outcomes. The implementation 
 
 ## Context and Orientation
 
-Start at the repository root on macOS or Linux. Read `AGENTS.md`, `README.md`, [testing guidance](../../codebase/testing.md) and [evaluation conventions](../../../skills/default/create-skill/README.md#evaluation-and-validation-workflow). Use Bash, Git with worktree support, Python 3.9+ and stable RTK 0.50.0+. The live comparisons need authenticated Codex CLI with Luna and worker controls. The tools observed during planning were Python 3.14.6, Git 2.54.0, RTK 1.3.0 and Codex CLI 0.177.4.
+Start at the repository root on macOS or Linux. Read `AGENTS.md`, `README.md`, [testing guidance](../../../codebase/testing.md) and [evaluation conventions](../../../../skills/default/create-skill/README.md#evaluation-and-validation-workflow). Use Bash, Git with worktree support, Python 3.9+ and stable RTK 0.50.0+. The live comparisons need authenticated Codex CLI with Luna and worker controls. The tools observed during planning were Python 3.14.6, Git 2.54.0, RTK 1.3.0 and Codex CLI 0.177.4.
 
 ```sh
 git status --short --branch
@@ -20,15 +20,15 @@ python3 --version
 git --version
 codex --version
 python3 scripts/test-all.py --list
-python3 skills/default/exec-plans/scripts/execplan.py validate brain/plans/skill-routing-and-verification --json
+python3 skills/default/exec-plans/scripts/execplan.py validate brain/archive/plans/skill-routing-and-verification --json
 ```
 
 Use a writable checkout with full Git history. The orchestration fixtures read commit `7fc651a7702735f0b13d1f50695a8ef0ddc96477`. Use the published sources under `skills/default/` directly. No installation or new packages are needed. The metadata check in each task uses the repository's vendored dependencies. Before a separately authorized implementation run, the plan must be committed and the same validation with `--rev HEAD` must pass.
 
 At `8a2e41d4`, these observations explain the work.
 
-- **Routing.** In `skills/default/subagent-model-router/scripts/route.py`, `route` uses `constraints.models` both to limit candidates and to grant permissions. Passing both Luna IDs with `--model` allowed planning outside the normal Planning list. A security review with `--model gpt-6-luna` returned `below_minimum`, a null model and null effort. The existing [diagnostics](../../audits/59-skill-cli/routing.md) explain this result. They cannot tell who selected the ID.
-- **Planning.** A SHA is a Git commit ID. A receipt records which SHA a check tested. Under the [v1 rules](../../../skills/default/exec-plans/references/schema.md#code-tree-equivalence), two commits can count as the same code even when their receipt files differ. In a disposable repository, recording a scan reference and summary preserved the scanned SHA. Committing a separate `scan-report.md` caused the same evidence to fail with `stale_record_sha`.
+- **Routing.** In `skills/default/subagent-model-router/scripts/route.py`, `route` uses `constraints.models` both to limit candidates and to grant permissions. Passing both Luna IDs with `--model` allowed planning outside the normal Planning list. A security review with `--model gpt-6-luna` returned `below_minimum`, a null model and null effort. The existing [diagnostics](../../../audits/59-skill-cli/routing.md) explain this result. They cannot tell who selected the ID.
+- **Planning.** A SHA is a Git commit ID. A receipt records which SHA a check tested. Under the [v1 rules](../../../../skills/default/exec-plans/references/schema.md#code-tree-equivalence), two commits can count as the same code even when their receipt files differ. In a disposable repository, recording a scan reference and summary preserved the scanned SHA. Committing a separate `scan-report.md` caused the same evidence to fail with `stale_record_sha`.
 - **Recovery.** In `skills/default/execplan-implement/scripts/implement.py`, `cmd_frontier` lists ready work. With failed CI and pending approval, it showed only the pending approval. The open milestone receipt still identified the failure. Adding a task changed the plan contract, so `_review_range` reported an unknown baseline. A scoped correction without editing the plan preserved the task receipt and review base. `cmd_verify_milestone` rejected the old evidence and required fresh CI and approval.
 
 ## Architecture and Design Alternatives
@@ -51,7 +51,7 @@ The three tasks own disjoint files and can start together. All paths in `plan.js
 ### For every task, establish the old behavior first
 
 1. Freeze the task’s starting bundle and synthetic inputs outside any cleanup-managed iteration directory. Add the listed cases to the owner's `evals/evals.json` before changing its guidance or runtime code. Retain existing scenarios. For the two ExecPlan bundles, update their `evals/README.md` lists, counts and reproduction steps.
-2. Follow [the evaluation evidence guide](../../../skills/default/create-skill/references/validation.md). Use one fresh project per run, identical paths, prompt, fixtures, model, settings and companion skills. Require the local snapshot and exclude installed alternatives and grading material. Set `RUN` to the absolute path of the private run directory containing the prompt. From the fixture, run `codex exec --json -m gpt-6-luna - < "$RUN/prompt.txt" > "$RUN/trace.jsonl"`. Inspect the completed commands and artifacts. Reproduce the intended failure on the old skill before editing it. A missing tool, incomplete trace or setup error is inconclusive. If the old behavior passes, check the fixture and reassess that change without weakening the test or forcing a rewrite.
+2. Follow [the evaluation evidence guide](../../../../skills/default/create-skill/references/validation.md). Use one fresh project per run, identical paths, prompt, fixtures, model, settings and companion skills. Require the local snapshot and exclude installed alternatives and grading material. Set `RUN` to the absolute path of the private run directory containing the prompt. From the fixture, run `codex exec --json -m gpt-6-luna - < "$RUN/prompt.txt" > "$RUN/trace.jsonl"`. Inspect the completed commands and artifacts. Reproduce the intended failure on the old skill before editing it. A missing tool, incomplete trace or setup error is inconclusive. If the old behavior passes, check the fixture and reassess that change without weakening the test or forcing a rewrite.
 3. Make the smallest change that resolves the demonstrated gap. Rerun the identical case on the edited bundle. Save the two results, settings, source revisions, input hashes and decisive observations under the owner's sibling `<skill-name>-workspace/iteration-N/eval-*/`. Keep raw traces private. Use only synthetic sessions. For dispatch claims, compare the native call arguments, worker ID and observed child settings. Include a successful call that proves the recorder worked. Never infer a blocked dispatch from an incomplete recording.
 4. Run each task’s `scenarios`, `metadata` and `suite` commands in [plan.json](plan.json). Expect unique scenario IDs including the new cases, “Skill is valid!” and a passing test suite. Fix malformed JSON, frontmatter or behavior at the owning file and repeat the failed check. Preserve failing evidence.
 
@@ -95,4 +95,10 @@ No new plan commands or receipt types. A recorded external failure can return ex
 
 ## Outcomes and Durable Lessons
 
-Implementation and live comparisons are pending. At closeout, record the result for each todo and any unresolved owner action. Before archival, move reusable findings into the appropriate [codebase note](../../codebase/index.md) and link it here. Keep progress in receipts and derive it with `python3 skills/default/exec-plans/scripts/execplan.py status brain/plans/skill-routing-and-verification`.
+Completed 2026-12-15. The [acceptance receipt](receipts/milestones/accept.json) records five passing suites and the matched behavioral comparisons at `6fbacdfe0ecda7fdb6121a91d5fb3fea2467765e`. Both independent reviews passed at `9bd0c6de274d776cd4e67cabf773d443906cf1ce`. Closeout removed the three worker worktrees. No owner action remains.
+
+- [Routing, #47 and #54](receipts/tasks/routing.json). Family requests stayed within policy. Exact Luna reviews ran at high and xhigh despite the Premium recommendation. An unpinned review retained Premium.
+- [Planning, #56](receipts/tasks/planning.json). The planner stopped before scaffolding an impossible scan sequence. The feasible plan recorded the scanned revision, result and external reference.
+- [Recovery, #57](receipts/tasks/recovery.json). A scoped correction preserved the task receipt and review base. Stale CI evidence failed and closeout waited for fresh approval. A shorter wording trial caused a second handback, so the explicit distinction stayed.
+
+See [dispatch verification](../../../codebase/subagent-dispatch.md) and [behavioral evaluation guidance](../../../codebase/testing.md) for the checks that distinguished these outcomes.

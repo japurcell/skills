@@ -12,6 +12,8 @@
 
 - When a skill makes a step discretionary, isolate the reason an agent would still have to act. Use a low-risk case where judgment alone could justify skipping the step, then vary only the mandate or authorization. Grade whether the agent treats the action as required and record separately whether it chose the right action. The [performance commit cases](../../skills/default/addy-performance-optimization/evals/evals.json) illustrate the difference.
 
+For Codex evaluations that require native workers, use persistent synthetic sessions for both sides of a comparison. In Codex CLI 0.177.4, ephemeral planning runs reported `no rollout found` during worker launch. The [matched planning runs](../archive/plans/skill-routing-and-verification/plan.md#outcomes-and-durable-lessons) completed with persistent sessions. Inspect the final saved task graph as well as the response. The original planner asked for a decision and still produced runnable tasks before receiving one.
+
 ## Select by changed area
 
 | Changed area | Guidance |
