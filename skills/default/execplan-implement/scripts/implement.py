@@ -8,12 +8,14 @@ from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fnmatch
+import hashlib
 import json
 import ntpath
 import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1399,6 +1401,29 @@ def _load_merged_task_receipt(
     return rec, []
 
 
+def _allows_pre_promotion_record(
+    plan: dict[str, Any], milestone: dict[str, Any], missing_tasks: list[str], external_ids: set[str]
+) -> bool:
+    replacement = plan.get("replacement")
+    if not replacement or not missing_tasks:
+        return False
+    promotion = replacement["promotion"]
+    promotion_task = next(task for task in plan["tasks"] if task["id"] == promotion["task_id"])
+    if promotion_task["milestone"] != milestone["id"]:
+        return False
+    manual_ids = {check["id"] for check in milestone["required_checks"] if check["runner"] == "manual"}
+    if promotion["approval_check_id"] not in external_ids or not external_ids <= manual_ids:
+        return False
+    _, ancestry = _check_cycles_and_reachability({t["id"]: t["prerequisites"] for t in plan["tasks"]})
+    return all(tid == promotion_task["id"] or promotion_task["id"] in ancestry[tid] for tid in missing_tasks)
+
+
+def _milestone_check_ids(milestone: dict[str, Any], by_id: dict[str, dict[str, Any]],
+                         outcomes: tuple[str, ...]) -> list[str]:
+    return [check["id"] for check in milestone["required_checks"]
+            if by_id.get(check["id"], {}).get("outcome") in outcomes]
+
+
 def _load_milestone_receipt(
     main_repo_root: Path,
     rev: str,
@@ -1443,34 +1468,53 @@ def _load_milestone_receipt(
                 elif trec["tested_sha"] != tr[tid]:
                     errs.append(f"milestone {mid}: task {tid} receipt SHA changed since milestone verification")
 
-    # Verify all declared milestone checks exist with matching cmd and derive effective status
-    rec_checks = rec.get("checks")
-    all_passed = True
-    if not isinstance(rec_checks, list):
-        errs.append(f"milestone {mid} receipt checks must be a list")
-        all_passed = False
-    else:
-        by_id = _index_receipt_checks(rec_checks, errs)
-        for decl in milestone["required_checks"]:
-            cid = decl["id"]
-            rc = by_id.get(cid)
-            if rc is None:
-                errs.append(f"milestone {mid} receipt missing check {cid!r}")
-                all_passed = False
-            elif rc.get("runner") != decl["runner"]:
-                errs.append(f"milestone {mid} receipt check {cid!r} runner mismatch")
-                all_passed = False
-            elif decl["runner"] == "local" and rc.get("cmd") != decl["cmd"]:
-                errs.append(f"milestone {mid} receipt check {cid!r} cmd mismatch")
-                all_passed = False
-            elif rc.get("outcome") != "pass":
-                all_passed = False
-            elif decl["runner"] == "local" and not _is_passing_local_check(rc):
-                errs.append(f"milestone {mid} receipt check {cid!r} is not a valid passing local check")
-                all_passed = False
+    if isinstance(tested_sha, str) and SHA_RE.fullmatch(tested_sha):
+        if not _git_is_ancestor(main_repo_root, tested_sha, rev):
+            errs.append(f"milestone {mid} receipt tested_sha is not an ancestor of {rev}")
 
-    if rec.get("status") == "met" and not all_passed:
-        errs.append(f"milestone {mid} receipt claims 'met' but not all required checks passed")
+    rec_checks = rec.get("checks")
+    if not isinstance(rec_checks, list):
+        return None, [*errs, f"milestone {mid} receipt checks must be a list"]
+    by_id = _index_receipt_checks(rec_checks, errs)
+    declared_ids = {check["id"] for check in milestone["required_checks"]}
+    for cid in sorted(by_id.keys() - declared_ids):
+        errs.append(f"milestone {mid} receipt has undeclared check {cid!r}")
+    for decl in milestone["required_checks"]:
+        cid = decl["id"]
+        rc = by_id.get(cid)
+        if rc is None:
+            errs.append(f"milestone {mid} receipt missing check {cid!r}")
+            continue
+        outcome = rc.get("outcome")
+        if rc.get("runner") != decl["runner"]:
+            errs.append(f"milestone {mid} receipt check {cid!r} runner mismatch")
+        if outcome not in ("pass", "fail", "failed", "pending"):
+            errs.append(f"milestone {mid} receipt check {cid!r} has invalid outcome")
+        if decl["runner"] == "local":
+            if rc.get("cmd") != decl["cmd"]:
+                errs.append(f"milestone {mid} receipt check {cid!r} cmd mismatch")
+            elif outcome == "pass" and not _is_passing_local_check(rc):
+                errs.append(f"milestone {mid} receipt check {cid!r} is not a valid passing local check")
+        elif outcome == "pending":
+            if any(rc.get(key) is not None for key in ("tested_sha", "ref", "summary")):
+                errs.append(f"milestone {mid} pending check {cid!r} contains recorded evidence")
+        else:
+            external_sha = rc.get("tested_sha")
+            if (not isinstance(external_sha, str) or not SHA_RE.fullmatch(external_sha)
+                    or not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
+                    or not _is_nonempty_str(rc.get("ref")) or not isinstance(rc.get("summary"), str)
+                    or _git(["cat-file", "-t", external_sha], cwd=main_repo_root).stdout != b"commit\n"
+                    or not _is_code_tree_equivalent(main_repo_root, plan_rel, plan, external_sha, tested_sha)):
+                errs.append(f"milestone {mid} receipt check {cid!r} has invalid external evidence")
+
+    failed = _milestone_check_ids(milestone, by_id, ("fail", "failed"))
+    pending = _milestone_check_ids(milestone, by_id, ("pending",))
+    for key, expected in (("failed_checks", failed), ("pending_checks", pending)):
+        if rec.get(key) != expected:
+            errs.append(f"milestone {mid} receipt {key} disagrees with check outcomes")
+    status = rec.get("status")
+    if status not in ("met", "open") or (status == "met" and (failed or pending)):
+        errs.append(f"milestone {mid} receipt status disagrees with check outcomes")
 
     return (rec if not errs else None), errs
 
@@ -1748,22 +1792,39 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     eligible: list[str] = []
     milestone_ready: list[str] = []
     milestones_pending_external: list[dict[str, Any]] = []
+    milestones_failed: list[dict[str, Any]] = []
     for m in plan["milestones"]:
         mid = m["id"]
         if mid in met_milestones or not ancestry[mid] <= met_milestones:
             continue
         eligible.append(mid)
-        mrec = loaded_mrecs[mid]
-        if mrec is not None and mrec.get("status") == "open":
-            if _is_code_tree_equivalent(main_repo_root, plan_rel, plan, mrec["tested_sha"], head_sha):
-                if mrec.get("pending_checks"):
-                    milestones_pending_external.append({
-                        "milestone_id": mid,
-                        "pending_checks": mrec["pending_checks"],
-                    })
-                    continue
         member_ids = [t["id"] for t in plan["tasks"] if t["milestone"] == mid]
-        if all(tid in merged_tasks for tid in member_ids):
+        missing_tasks = [tid for tid in member_ids if tid not in merged_tasks]
+        mrec = loaded_mrecs[mid]
+        if missing_tasks:
+            # Before promotion only report failures covered by the existing manual-record exception.
+            early, _ = _load_milestone_receipt(
+                main_repo_root, head_sha, plan_rel, plan, m, require_complete_tasks=False
+            )
+            if early is not None:
+                recorded = {check["id"] for check in early["checks"]
+                            if check["runner"] != "local" and check["outcome"] != "pending"}
+                if (early["status"] == "open" and early["failed_checks"]
+                        and _allows_pre_promotion_record(plan, m, missing_tasks, recorded)):
+                    mrec = early
+        if (mrec is not None and mrec["status"] == "open"
+                and _is_code_tree_equivalent(main_repo_root, plan_rel, plan, mrec["tested_sha"], head_sha)):
+            by_id = {check["id"]: check for check in mrec["checks"]}
+            failed = _milestone_check_ids(m, by_id, ("fail", "failed"))
+            if failed:
+                milestones_failed.append({
+                    "milestone_id": mid, "tested_sha": mrec["tested_sha"], "failed_checks": failed,
+                })
+            pending = _milestone_check_ids(m, by_id, ("pending",))
+            if pending and not missing_tasks:
+                milestones_pending_external.append({"milestone_id": mid, "pending_checks": pending})
+                continue
+        if not missing_tasks:
             milestone_ready.append(mid)
 
     dispatch_ready: list[dict[str, Any]] = []
@@ -1811,6 +1872,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             "dispatch_ready": dispatch_ready,
             "milestone_ready": milestone_ready,
             "milestones_pending_external": milestones_pending_external,
+            "milestones_failed": milestones_failed,
             "blocked_tasks": blocked_tasks,
             "closeout_ready": closeout_ready,
             "blockers": closeout_blockers,
@@ -2525,6 +2587,238 @@ def _staged_index_entries(repo_root: Path) -> bytes:
     return _git(["ls-files", "--stage", "-z"], cwd=repo_root, check=True).stdout
 
 
+def _path_in_task_scope(path: str, task: dict[str, Any], plan_rel: str) -> bool:
+    files, directories = _reserved_plan_paths(plan_rel)
+    alias = _checkout_alias_key(path)
+    return (
+        not any(_paths_overlap_literal(alias, _checkout_alias_key(p)) for p in [*files, *directories])
+        and any(glob_match(pat, path) for pat in task["write_scope"])
+    )
+
+
+def _checkout_file_state(root: Path, rel: str) -> tuple[int, str] | None:
+    """Fingerprint one path without reading through a checkout symlink."""
+    path = root / rel
+    for parent in reversed(path.parents):
+        if parent == root or root not in parent.parents:
+            continue
+        try:
+            mode = parent.lstat().st_mode
+        except FileNotFoundError:
+            return None
+        if stat.S_ISLNK(mode):
+            raise ValueError(f"{rel!r} traverses a symlink at {parent.relative_to(root)}")
+        if not stat.S_ISDIR(mode):
+            return None
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return None
+    mode = before.st_mode
+    if stat.S_ISLNK(mode):
+        return mode, os.readlink(path)
+    if stat.S_ISDIR(mode):
+        return mode, ""
+    if not stat.S_ISREG(mode):
+        raise ValueError(f"{rel!r} has an unsupported file type")
+    with os.fdopen(os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)), "rb") as handle:
+        opened = os.fstat(handle.fileno())
+        if not os.path.samestat(before, opened) or not stat.S_ISREG(opened.st_mode):
+            raise ValueError(f"{rel!r} changed while reading it")
+        digest = hashlib.sha256()
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+        after = os.fstat(handle.fileno())
+        if (after.st_mode, after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+            before.st_mode, before.st_size, before.st_mtime_ns, before.st_ctime_ns
+        ):
+            raise ValueError(f"{rel!r} changed while reading it")
+    return mode, digest.hexdigest()
+
+
+def _with_directories(entries: dict[str, tuple[bytes, str]]) -> dict[str, tuple[bytes, str]]:
+    result = {path: entry for path, entry in entries.items() if entry[0] != b"040000"}
+    for path in tuple(result):
+        while "/" in path:
+            path = path.rsplit("/", 1)[0]
+            result.setdefault(path, (b"040000", ""))
+    return result
+
+
+class _CorrectionGate(Exception):
+    def __init__(self, status: str, **details: Any):
+        self.status = status
+        self.details = details
+
+
+def _correction_snapshot(
+    repo: Path, worktree: Path, base: str, target: str | None, task: dict[str, Any], plan_rel: str,
+    contract: dict[str, tuple[int, str] | None],
+) -> dict[str, Any]:
+    dirty = target is None
+    head = _git_head_sha(worktree)
+    if head != (base if dirty else target):
+        raise _CorrectionGate("wrong_correction_head", actual=head)
+    if _git_has_merge_head(worktree) or _git(["ls-files", "--unmerged", "-z"], cwd=worktree, check=True).stdout:
+        raise _CorrectionGate("unresolved_correction")
+    if not dirty and not _git_is_clean(worktree):
+        raise _CorrectionGate("dirty_correction")
+    flags = _git(["ls-files", "-v", "-z"], cwd=worktree, check=True).stdout.split(b"\0")
+    if any(row and (row[:1].islower() or row.startswith(b"S ")) for row in flags):
+        raise _CorrectionGate("unsupported_index_flags", error="assume-unchanged and skip-worktree entries hide edits")
+
+    before = _git_tree_entries(repo, base)
+    index_raw = _staged_index_entries(worktree)
+    if dirty:
+        staged = set(_decode_git_paths(_git(
+            ["diff", "--cached", *_CHANGED_PATH_OPTIONS, base], cwd=worktree, check=True
+        ).stdout))
+        unstaged = set(_decode_git_paths(_git(
+            ["diff", *_CHANGED_PATH_OPTIONS], cwd=worktree, check=True
+        ).stdout))
+        untracked = set(_decode_git_paths(_git(
+            ["ls-files", "--others", "--exclude-standard", "-z"], cwd=worktree, check=True
+        ).stdout))
+        paths = sorted(staged | unstaged | untracked)
+    else:
+        paths = sorted(_git_diff_names(repo, base, target))
+    if not paths:
+        raise _CorrectionGate("empty_correction")
+    unauthorized = [path for path in paths if not _is_normalized_posix_path(path)
+                    or not _path_in_task_scope(path, task, plan_rel)]
+    if unauthorized:
+        raise _CorrectionGate("scope_violation", changed_paths=paths, unauthorized_paths=unauthorized)
+
+    states = {path: _checkout_file_state(worktree, path) for path in {*paths, *contract, *task["outputs"]}}
+    for path, original in contract.items():
+        state = states[path]
+        if original is None or state is None or not stat.S_ISREG(state[0]) or state[1] != original[1]:
+            raise _CorrectionGate("altered_contract", path=path)
+
+    if dirty:
+        index = {}
+        for row in index_raw.split(b"\0"):
+            if row:
+                metadata, path = row.split(b"\t", 1)
+                mode, oid, _ = metadata.split()
+                index[os.fsdecode(path)] = mode, oid.decode("ascii")
+        staged_entries = _with_directories(index)
+        active_entries = dict(index)
+        for path in paths:
+            state = states[path]
+            if state is None or stat.S_ISDIR(state[0]):
+                active_entries.pop(path, None)
+            else:
+                active_entries[path] = b"100644", ""
+        layers = (staged_entries, _with_directories(active_entries))
+    else:
+        layers = (_git_tree_entries(repo, target),)
+
+    for layer in layers:
+        if any(layer.get(path, (None,))[0] == b"160000" or before.get(path, (None,))[0] == b"160000"
+               for path in paths):
+            raise _CorrectionGate("unsupported_submodule_change", changed_paths=paths)
+        if dirty and any(layer.get(path, (None,))[0] == b"120000" or before.get(path, (None,))[0] == b"120000"
+                         or (states[path] is not None and stat.S_ISLNK(states[path][0])) for path in paths):
+            raise _CorrectionGate("unsupported_dirty_symlink_change", changed_paths=paths)
+        aliases = _checkout_paths_by_alias(layer)
+        for path in paths:
+            components = path.split("/")
+            prefixes = ("/".join(components[:end]) for end in range(1, len(components) + 1))
+            if any(aliases.get(_checkout_alias_key(prefix), prefix) != prefix for prefix in prefixes):
+                raise _CorrectionGate("checkout_alias", path=path)
+        violations = _check_tree_symlinks(
+            worktree, before, layer, task["write_scope"], {}, validate_always={
+                path for path in paths if layer.get(path, (None,))[0] == b"120000"
+            }, verify_checkout=True,
+        )
+        if violations:
+            raise _CorrectionGate("symlink_violation", violations=violations)
+    missing = ([path for path in task["outputs"] if states[path] is None] if dirty
+               else _missing_task_outputs(repo, target, task))
+    if missing:
+        raise _CorrectionGate("missing_outputs", missing_outputs=missing)
+    return {"changed_paths": paths, "index": index_raw, "files": states}
+
+
+def cmd_verify_correction(args: argparse.Namespace) -> int:
+    if args.mode == "read-only":
+        raise UsageError("verify-correction executes checks and is forbidden in read-only mode")
+    if not args.branch:
+        raise UsageError("verify-correction requires --branch")
+    if not SHA_RE.fullmatch(args.base):
+        raise UsageError("--base must be a full 40-character commit SHA")
+    if args.mode == "full" and not (args.target and SHA_RE.fullmatch(args.target)):
+        raise UsageError("full mode requires --target with a full 40-character commit SHA")
+    if args.mode == "no-commit" and args.target is not None:
+        raise UsageError("--target is forbidden in no-commit mode")
+    repo, plan_rel, head, plan, errors = _load_integration_plan(args.plan)
+    if errors:
+        return _emit_invalid_plan(plan_rel, errors)
+
+    worktree = Path(args.worktree).absolute()
+    task_id = args.task_id
+    result = {"task_id": task_id, "base": args.base, "worktree": str(worktree),
+              "dirty": args.mode == "no-commit", "tested_sha": None, "checks": []}
+    try:
+        if _git_current_branch(repo) != args.branch:
+            raise _CorrectionGate("wrong_integration_branch", actual=_git_current_branch(repo))
+        if head != args.base:
+            raise _CorrectionGate("stale_base", actual=head)
+        task = next((row for row in plan["tasks"] if row["id"] == task_id), None)
+        if task is None:
+            raise _CorrectionGate("unknown_task")
+        receipt, errors = _load_merged_task_receipt(repo, args.base, plan_rel, task)
+        if (receipt is None or not _git_is_ancestor(repo, receipt["tested_sha"], args.base)
+                or not _git_is_ancestor(repo, receipt["base_sha"], receipt["tested_sha"])
+                or _plan_changed(repo, plan_rel, receipt["tested_sha"], args.base)):
+            raise _CorrectionGate("invalid_merged_task_receipt", errors=errors)
+        branch = _registered_worktree_branches(repo).get(worktree)
+        worker_root = _worker_worktree_dir(repo, plan["slug"])
+        worker_paths = {worker_root / row["id"] for row in plan["tasks"]}
+        if (worktree == repo or worktree in worker_paths or not branch
+                or worktree.resolve(strict=True) != worktree or branch.startswith("execplan/tasks/")
+                or _git_config_get(repo, f"branch.{branch}.execplanBaseBranch") is not None
+                or not _owns_worker_worktree(repo, worktree, branch)):
+            raise _CorrectionGate("invalid_correction_worktree")
+        if args.target is not None and not _git_is_ancestor(repo, args.base, args.target):
+            raise _CorrectionGate("invalid_target", target=args.target)
+
+        contract_ids = _contract_blob_ids(repo, args.base, plan_rel, plan)
+        if contract_ids is None:
+            raise _CorrectionGate("missing_plan_contract")
+        contract_paths = [*contract_ids, _task_receipt_rel(plan_rel, task_id)]
+        contract = {path: _checkout_file_state(repo, path) for path in contract_paths}
+        if any(state is None or not stat.S_ISREG(state[0]) for state in contract.values()):
+            raise _CorrectionGate("invalid_plan_contract")
+
+        def snapshot() -> dict[str, Any]:
+            if (_git_current_branch(repo) != args.branch or _git_head_sha(repo) != args.base
+                    or not _git_is_clean(repo) or _git_has_merge_head(repo)
+                    or any(_checkout_file_state(repo, path) != original
+                           for path, original in contract.items())):
+                raise _CorrectionGate("integration_changed")
+            if worktree.resolve(strict=True) != worktree or not _owns_worker_worktree(repo, worktree, branch):
+                raise _CorrectionGate("invalid_correction_worktree")
+            return _correction_snapshot(repo, worktree, args.base, args.target, task, plan_rel, contract)
+
+        before = snapshot()
+        result["changed_paths"] = before["changed_paths"]
+        for check in task["required_checks"]:
+            result["checks"].append(_run_local_check(
+                check, work_root=worktree, slug=plan["slug"], owner_id=f"{task_id}-correction"
+            ))
+            if snapshot() != before:
+                raise _CorrectionGate("correction_changed")
+        if any(check["outcome"] != "pass" for check in result["checks"]):
+            raise _CorrectionGate("checks_failed")
+    except _CorrectionGate as exc:
+        return _emit({**result, **exc.details, "status": exc.status}, 1)
+    except (OSError, RuntimeError, ValueError, UsageError) as exc:
+        return _emit({**result, "status": "unverifiable_correction", "error": str(exc)}, 1)
+    return _emit({**result, "status": "verified", "tested_sha": args.target}, 0)
+
+
 def cmd_merge(args: argparse.Namespace) -> int:
     if args.mode == "read-only":
         raise UsageError("merge is blocked in --mode read-only")
@@ -2900,24 +3194,9 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
             else:
                 task_receipts_map[t["id"]] = trec["tested_sha"]
 
-        pre_promotion_approval = False
-        if missing_tasks:
-            rep = plan.get("replacement")
-            prom = rep.get("promotion", {}) if isinstance(rep, dict) else {}
-            prom_tid = prom.get("task_id")
-            acid = prom.get("approval_check_id")
-            if (
-                prom_tid
-                and acid
-                and acid in recorded_external
-                and all(decl_checks_by_id[c]["runner"] == "manual" for c in recorded_external)
-            ):
-                _, t_trans = _check_cycles_and_reachability(
-                    {t["id"]: t["prerequisites"] for t in plan["tasks"]},
-                )
-                prom_and_after = {prom_tid} | {tid for tid, anc in t_trans.items() if prom_tid in anc}
-                if all(tid in prom_and_after for tid in missing_tasks):
-                    pre_promotion_approval = True
+        pre_promotion_approval = _allows_pre_promotion_record(
+            plan, milestone, missing_tasks, set(recorded_external)
+        )
 
         if missing_tasks and not pre_promotion_approval:
             return _emit(
@@ -3001,7 +3280,7 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
             )
 
         pending_checks = [c["id"] for c in final_checks if c["outcome"] == "pending"]
-        failed_checks = [c["id"] for c in final_checks if c["outcome"] == "fail"]
+        failed_checks = [c["id"] for c in final_checks if c["outcome"] in ("fail", "failed")]
         m_status = "open" if pre_promotion_approval else ("met" if (not pending_checks and not failed_checks) else "open")
 
         receipt = {
@@ -3162,6 +3441,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_hb = sub.add_parser("handback", parents=[shared], help="Run task checks and record handback receipt.", allow_abbrev=False)
     p_hb.add_argument("task_id", help="Task ID to hand back.")
     p_hb.set_defaults(func=cmd_handback)
+
+    p_correction = sub.add_parser(
+        "verify-correction", parents=[shared], help="Verify a correction without issuing a receipt.", allow_abbrev=False
+    )
+    p_correction.add_argument("task_id", help="Already merged task whose required checks will run.")
+    p_correction.add_argument("--base", required=True, help="Full SHA of the clean integration tip.")
+    p_correction.add_argument("--worktree", required=True, help="Root of the separate registered correction checkout.")
+    p_correction.add_argument("--target", help="Full SHA of the committed correction in full mode.")
+    p_correction.set_defaults(func=cmd_verify_correction)
 
     p_merge = sub.add_parser("merge", parents=[shared], help="Verify receipt, check staged write_scope, and merge task.", allow_abbrev=False)
     p_merge.add_argument("task_id", help="Task ID to merge into integration.")

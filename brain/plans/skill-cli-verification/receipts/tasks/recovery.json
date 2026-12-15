@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "recovery",
+  "base_sha": "856eb48506d7939c73f0bc6f09d2a7ae776e0c25",
+  "tested_sha": "590c2f8c6baf43b8aa6e0408f4b9d3820fc0d939",
+  "dirty": false,
+  "outputs": [
+    "skills/default/execplan-implement/SKILL.md",
+    "skills/default/execplan-implement/scripts/implement.py",
+    "skills/default/execplan-implement/evals/evals.json",
+    "skills/default/execplan-implement/evals/test_implement.py",
+    "skills/default/execplan-implement/evals/README.md"
+  ],
+  "checks": [
+    {
+      "id": "scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import json,sys\nids=[row[\"id\"] for row in json.load(open(sys.argv[1],encoding=\"utf-8\"))[\"evals\"]]\nif len(ids)!=len(set(ids)) or not set([\"ei-13-frontier-failures\",\"ei-14-verify-correction\"]).issubset(ids):\n    sys.exit(\"missing scenario or duplicate ID\")\nprint(len(ids), \"unique scenarios\")",
+        "skills/default/execplan-implement/evals/evals.json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "14 unique scenarios",
+      "log_path": null
+    },
+    {
+      "id": "suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "metadata",
+      "runner": "local",
+      "cmd": [
+        "env",
+        "PYTHONPATH=scripts/vendor",
+        "python3",
+        "-B",
+        "skills/default/skill-creator/scripts/quick_validate.py",
+        "skills/default/execplan-implement"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Skill is valid!",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-15T22:41:14Z"
+}
