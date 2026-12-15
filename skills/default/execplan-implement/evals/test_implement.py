@@ -381,6 +381,64 @@ class TestImplementCLI(unittest.TestCase):
                     self.assertEqual(report["checks"], [])
                     self.assertEqual(report["paths"], ["src/sub/alias"])
 
+    def make_affected_correction_link(self, case):
+        repo, args, _, correction = self.make_correction_repo(scope=["src/**"])
+        if case == "placeholder":
+            (repo / "src/alias").symlink_to("new")
+            git(repo, "add", "src/alias")
+            git(repo, "commit", "-m", "track dangling alias")
+        elif case == "deletion":
+            (repo / "src/shadow").write_text("formerly tracked")
+            git(repo, "add", "src/shadow")
+            git(repo, "commit", "-m", "track target before deletion")
+        base = git(repo, "rev-parse", "HEAD")
+        git(correction, "merge", "--ff-only", base)
+        link = correction / "src/alias"
+        if case == "placeholder":
+            (correction / "src/new").write_text("tracked target")
+            git(correction, "add", "src/new")
+        elif case == "deletion":
+            git(correction, "rm", "src/shadow")
+            link.symlink_to("shadow")
+            git(correction, "add", "src/alias")
+        else:
+            (repo / "src/shadow.ignored").write_text("ignored integration content")
+            link.symlink_to("shadow.ignored")
+            git(correction, "add", "src/alias")
+        git(correction, "commit", "-m", "correction")
+        target = git(correction, "rev-parse", "HEAD")
+        if case == "placeholder":
+            git(repo, "config", "extensions.worktreeConfig", "true")
+            git(correction, "config", "--worktree", "core.symlinks", "false")
+            link.unlink()
+            git(correction, "checkout-index", "-f", "--", "src/alias")
+            self.assertFalse(link.is_symlink())
+            self.assertEqual(link.read_text(), "new")
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        self.assertEqual(git(correction, "status", "--porcelain"), "")
+        return repo, args, base, correction, target
+
+    @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
+    def test_verify_correction_checks_affected_links_in_both_checkouts(self):
+        for case in ("placeholder", "ignored", "deletion"):
+            with self.subTest(case=case):
+                repo, args, base, correction, target = self.make_affected_correction_link(case)
+                rc, report, err = self.run_cli(repo, *args, "verify-correction", "t1",
+                                               "--base", base, "--target", target,
+                                               "--worktree", str(correction))
+                self.assertEqual(rc, 0 if case == "deletion" else 1, (report, err))
+                if case == "placeholder":
+                    self.assertEqual(report["status"], "unsupported_symlink_materialization")
+                    self.assertEqual(report["paths"], ["src/alias"])
+                elif case == "ignored":
+                    self.assertEqual(report["status"], "symlink_violation")
+                    self.assertTrue(any("shadow.ignored" in text for text in report["violations"]))
+                else:
+                    self.assertEqual(report["status"], "verified")
+                    self.assertEqual(report["checks"][0]["outcome"], "pass")
+                if case != "deletion":
+                    self.assertEqual(report["checks"], [])
+
     def test_milestone_met_receipt_requires_pass_log_and_commit_object(self):
         repo, args, base, _ = self.make_correction_repo()
         records = []

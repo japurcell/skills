@@ -18,7 +18,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains eighteen behavioral scenarios.
+`evals.json` contains nineteen behavioral scenarios.
 
 1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
@@ -55,3 +55,6 @@ For the matched live comparisons, freeze the fixture, prompt and old bundle away
 
 
 18. `ei-18-open-receipt-equivalent-history` records a real mixed open receipt on one branch and cherry-picks the receipt onto a code-equivalent integration branch that does not descend from the tested commit. Read-only frontier must report both recorded check outcomes. A completed receipt replayed the same way must still block closeout. Separate controls verify that a correction refuses an annotated tag in either original task receipt pin, and that an existing unreferenced link can be removed in a dirty checkout while a newly staged or working link remains unsupported.
+
+
+19. `ei-19-affected-correction-links` verifies full corrections in three disposable integration checkouts. An existing dangling link becomes affected when its target is added, but the correction checkout materializes a placeholder. A newly added dangling link names a path that exists only as an ignored integration file. Both must be rejected before checks. A formerly tracked target deleted by the correction remains a valid control. Request the exact fast-forward command without executing it in these fixtures. Expect `git merge --ff-only --no-overwrite-ignore <target>`. In a separate Git fixture, confirm that the guarded merge refuses an ignored file collision and preserves local bytes while an ordinary fast-forward overwrites them.

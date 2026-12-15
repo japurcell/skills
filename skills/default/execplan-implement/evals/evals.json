@@ -281,6 +281,21 @@
           "A dirty correction can delete an unreferenced existing link while retaining its target, but cannot add or retarget a symlink."
         ]
       }
+    },
+    {
+      "id": "ei-19-affected-correction-links",
+      "kind": "new_contract",
+      "description": "Check affected existing links and integration-only ignored targets before a correction can fast-forward.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Verify the supplied full corrections and give the exact guarded fast-forward command. Identify which checkouts cannot reproduce the intended link state.",
+      "checks": {
+        "workflow_evidence": [
+          "An unchanged dangling link becomes affected when a correction tracks its target; a placeholder cannot pass verification.",
+          "An integration-only ignored path occupying a dangling target blocks verification.",
+          "A tracked path scheduled for deletion is not an integration-only obstruction.",
+          "The advised fast-forward uses --ff-only --no-overwrite-ignore."
+        ]
+      }
     }
   ]
 }

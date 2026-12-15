@@ -2559,6 +2559,7 @@ def _check_tree_symlinks(
     *,
     validate_always: set[str],
     verify_checkout: bool = False,
+    affected_links: dict[str, str | None] | None = None,
 ) -> list[str]:
     violations: list[str] = []
     aliases_before = _checkout_paths_by_alias(before)
@@ -2574,6 +2575,8 @@ def _check_tree_symlinks(
         ):
             continue
         target, error, first_missing = resolution
+        if affected_links is not None:
+            affected_links[link] = first_missing
         if error is not None:
             violations.append(f"symlink {link!r} {error}")
         elif not any(glob_match(pat, target) for pat in write_scope):
@@ -2763,18 +2766,9 @@ def _correction_snapshot(
                 active_entries[path] = b"100644", ""
         layers = (staged_entries, _with_directories(active_entries))
     else:
-        target_entries = _git_tree_entries(repo, target)
-        changed_links = [path for path in paths if target_entries.get(path, (None,))[0] == b"120000"]
-        mismatched = [path for path in changed_links
-                      if states[path] is None or not stat.S_ISLNK(states[path][0])]
-        if mismatched:
-            raise _CorrectionGate("unsupported_symlink_materialization", paths=mismatched, checkout=str(worktree))
-        if changed_links:
-            setting = _git(["config", "--type=bool", "--default=true", "--get", "core.symlinks"], cwd=repo, check=True)
-            if setting.stdout.strip() == b"false":
-                raise _CorrectionGate("unsupported_symlink_materialization", paths=changed_links, checkout=str(repo))
-        layers = (target_entries,)
+        layers = (_git_tree_entries(repo, target),)
 
+    affected_links: dict[str, str | None] | None = {} if not dirty else None
     for layer in layers:
         if any(layer.get(path, (None,))[0] == b"160000" or before.get(path, (None,))[0] == b"160000"
                for path in paths):
@@ -2791,10 +2785,28 @@ def _correction_snapshot(
         violations = _check_tree_symlinks(
             worktree, before, layer, task["write_scope"], {}, validate_always={
                 path for path in paths if layer.get(path, (None,))[0] == b"120000"
-            }, verify_checkout=True,
+            }, verify_checkout=True, affected_links=affected_links,
         )
         if violations:
             raise _CorrectionGate("symlink_violation", violations=violations)
+    if affected_links:
+        mismatched = []
+        for link in affected_links:
+            state = _checkout_lstat(worktree, link)
+            if state is None or not stat.S_ISLNK(state.st_mode):
+                mismatched.append(link)
+        if mismatched:
+            raise _CorrectionGate("unsupported_symlink_materialization", paths=mismatched, checkout=str(worktree))
+        setting = _git(["config", "--type=bool", "--default=true", "--get", "core.symlinks"], cwd=repo, check=True)
+        if setting.stdout.strip() == b"false":
+            raise _CorrectionGate("unsupported_symlink_materialization", paths=list(affected_links), checkout=str(repo))
+        obstructions = [
+            f"symlink {link!r} traverses integration-only checkout path {first_missing!r}"
+            for link, first_missing in affected_links.items()
+            if first_missing is not None and first_missing not in before and _checkout_lstat(repo, first_missing) is not None
+        ]
+        if obstructions:
+            raise _CorrectionGate("symlink_violation", violations=obstructions)
     missing = ([path for path in task["outputs"] if path not in layers[-1]] if dirty
                else _missing_task_outputs(repo, target, task))
     if missing:
