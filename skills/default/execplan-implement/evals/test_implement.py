@@ -225,6 +225,96 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "worktree", "add", "-b", "correction", str(correction), base)
         return repo, args, base, correction
 
+    def test_verify_milestone_incomplete_replacement_without_approval(self):
+        for null in (False, True):
+            with self.subTest(null=null):
+                plan = make_plan(with_replacement=True)
+                promotion = plan["replacement"]["promotion"]
+                if null:
+                    promotion["approval_check_id"] = None
+                else:
+                    del promotion["approval_check_id"]
+                repo = self.make_repo(plan)
+                args = ("--plan", "brain/plans/demo-plan")
+                for tid, rel in (("t1-cand", "src/cand.py"), ("t2-cmp", "tests/cmp.py")):
+                    rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", tid)
+                    self.assertEqual(rc, 0, err)
+                    root = Path(worktree["path"])
+                    output = root / rel
+                    output.parent.mkdir(exist_ok=True)
+                    output.write_text("ok = True\n")
+                    git(root, "add", rel)
+                    git(root, "commit", "-m", tid)
+                    self.assertEqual(self.run_cli(repo, *args, "handback", tid)[0], 0)
+                    self.assertEqual(self.run_cli(repo, *args, "merge", tid)[0], 0)
+                self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1")[0], 0)
+                rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m2")
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(report["status"], "incomplete_tasks")
+
+    def test_frontier_validates_local_exit_and_accepts_null_external_summary(self):
+        repo, args, base, _ = self.make_correction_repo()
+        record = json.dumps(dict(id="ci-linux", outcome="fail", tested_sha=base, ref="fixture"))
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1",
+                                      "--record-json", record)[0], 1)
+        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        data = json.loads(receipt.read_text())
+        data["checks"][1]["summary"] = None
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "absent external summary")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["milestones_failed"], [
+            {"milestone_id": "m1", "tested_sha": base, "failed_checks": ["ci-linux"]}
+        ])
+
+        data["checks"][0]["outcome"] = "fail"
+        data["failed_checks"].insert(0, "m1-unit")
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "contradict local exit")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["milestones_failed"], [])
+        self.assertTrue(any("local check failure contradicts exit evidence" in msg
+                            for msg in frontier["blockers"]))
+
+    def test_frontier_rejects_met_receipt_without_recorded_at(self):
+        repo, args, base, _ = self.make_correction_repo()
+        records = []
+        for check_id in ("ci-linux", "owner-approval"):
+            records.extend(("--record-json", json.dumps(dict(id=check_id, outcome="pass",
+                                                              tested_sha=base, ref="fixture"))))
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1", *records)[0], 0)
+        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        data = json.loads(receipt.read_text())
+        del data["recorded_at"]
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "remove timestamp")
+        rc, result, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(result["closeout_ready"])
+        self.assertTrue(any("recorded_at" in msg for msg in result["blockers"]))
+
+    @unittest.skipIf(os.name == "nt", "POSIX checkout modes")
+    def test_verify_correction_detects_mode_change_when_git_ignores_it(self):
+        code = ("from pathlib import Path; p = Path('.gitignore'); "
+                "p.chmod(0o755) if Path('src/a.py').read_text().startswith('v = 2') else None")
+        repo, args, base, correction = self.make_correction_repo(code)
+        git(repo, "config", "core.fileMode", "false")
+        (correction / "src/a.py").write_text("v = 2\n")
+        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
+                "--worktree", str(correction))
+        rc, result, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (result, err))
+        self.assertEqual(result["status"], "scope_violation")
+        self.assertEqual(result["checks"][0]["outcome"], "pass")
+        self.assertEqual(stat.S_IMODE((correction / ".gitignore").stat().st_mode), 0o755)
+        self.assertEqual(git(correction, "status", "--porcelain"), "M src/a.py")
+        rc, result, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (result, err))
+        self.assertEqual(result["status"], "scope_violation")
+        self.assertIn(".gitignore", result["unauthorized_paths"])
+
     def test_frontier_reports_failed_and_pending_milestone_checks(self):
         repo, args, base, _ = self.make_correction_repo()
         def record(cid, outcome):
@@ -1728,6 +1818,7 @@ class TestImplementCLI(unittest.TestCase):
                     "required_checks": [
                         {"id": "prom-approve", "runner": "manual", "description": "Owner approval"},
                         {"id": "promotion-unit", "runner": "local", "cmd": [sys.executable, "-c", "pass"]},
+                        {"id": "security-signoff", "runner": "manual", "description": "Security sign-off"},
                     ],
                 },
                 {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []},
@@ -1796,6 +1887,9 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(report["milestones_failed"], [
             {"milestone_id": "m2", "tested_sha": head, "failed_checks": ["prom-approve"]}
         ])
+        self.assertEqual(report["milestones_pending_external"], [
+            {"milestone_id": "m2", "pending_checks": ["security-signoff"]}
+        ])
         self.assertNotIn("m2", report["milestone_ready"])
         self.assertNotIn("t3-prom", [entry["task_id"] for entry in report["dispatch_ready"]])
 
@@ -1805,14 +1899,14 @@ class TestImplementCLI(unittest.TestCase):
         rc, vm_pre, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec)
         self.assertEqual(rc, 0)
         self.assertEqual(vm_pre["status"], "open")
-        self.assertEqual(vm_pre["pending_checks"], ["promotion-unit"])
+        self.assertEqual(vm_pre["pending_checks"], ["promotion-unit", "security-signoff"])
         author_status = json.loads(subprocess.check_output(
             [sys.executable, str(AUTHOR_CLI), "status", plan_rel, "--rev", "HEAD", "--json"],
             cwd=repo, text=True, timeout=15,
         ))
         self.assertEqual(author_status["malformed_receipts"], [])
         self.assertEqual(author_status["milestones"][0]["status"], "open")
-        self.assertEqual(author_status["milestones"][0]["pending_checks"], ["promotion-unit"])
+        self.assertEqual(author_status["milestones"][0]["pending_checks"], ["promotion-unit", "security-signoff"])
 
         # Now t3-prom is unblocked! Also test foreign directory at worktree path is refused, not reset
         wt_conflict_path = repo.parent / f"{repo.name}.worktrees" / "rev-plan" / "t3-prom"
@@ -1849,7 +1943,12 @@ class TestImplementCLI(unittest.TestCase):
         self.assertIn("m2", fr["milestone_ready"])
         head2 = git(repo, "rev-parse", "HEAD")
         rec2 = json.dumps({"id": "prom-approve", "outcome": "pass", "tested_sha": head2, "ref": "ok-2", "summary": "approved"})
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec2)[0], 0)
+        signoff = json.dumps({"id": "security-signoff", "outcome": "pass", "tested_sha": head2,
+                              "ref": "security-ok"})
+        rc, result, err = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2",
+                                       "--record-json", rec2, "--record-json", signoff)
+        self.assertEqual(rc, 0, (result, err))
+        self.assertEqual(result["status"], "met")
 
         # Deleting a task receipt must block closeout (not be masked by code-tree equivalence)
         git(repo, "rm", f"{plan_rel}/receipts/tasks/t3-prom.json")

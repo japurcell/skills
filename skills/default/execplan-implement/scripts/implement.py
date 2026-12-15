@@ -1412,7 +1412,7 @@ def _allows_pre_promotion_record(
     if promotion_task["milestone"] != milestone["id"]:
         return False
     manual_ids = {check["id"] for check in milestone["required_checks"] if check["runner"] == "manual"}
-    if promotion["approval_check_id"] not in external_ids or not external_ids <= manual_ids:
+    if promotion.get("approval_check_id") not in external_ids or not external_ids <= manual_ids:
         return False
     _, ancestry = _check_cycles_and_reachability({t["id"]: t["prerequisites"] for t in plan["tasks"]})
     return all(tid == promotion_task["id"] or promotion_task["id"] in ancestry[tid] for tid in missing_tasks)
@@ -1445,28 +1445,32 @@ def _load_milestone_receipt(
     errs: list[str] = []
     if not isinstance(rec, dict):
         return None, ["milestone receipt must be a JSON object"]
-    if rec.get("schema_version") != 1 or rec.get("kind") != "milestone" or rec.get("milestone_id") != mid:
+    version = rec.get("schema_version")
+    if not _is_int(version) or version != 1 or rec.get("kind") != "milestone" or rec.get("milestone_id") != mid:
         errs.append(f"milestone receipt header mismatch for {mid}")
+    if not _is_nonempty_str(rec.get("recorded_at")):
+        errs.append(f"milestone {mid} receipt missing recorded_at")
     tested_sha = rec.get("tested_sha")
-    if not isinstance(tested_sha, str) or not SHA_RE.match(tested_sha):
+    if not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha):
         errs.append(f"milestone {mid} receipt tested_sha invalid")
 
-    # Verify all current member tasks are recorded AND currently have valid matching task receipts on rev
-    member_tasks = [t for t in plan["tasks"] if t["milestone"] == mid]
+    member_tasks = {t["id"]: t for t in plan["tasks"] if t["milestone"] == mid}
     tr = rec.get("task_receipts")
     if not isinstance(tr, dict):
         errs.append(f"milestone {mid} receipt task_receipts must be an object")
-    elif require_complete_tasks:
-        for t in member_tasks:
-            tid = t["id"]
-            if tid not in tr or not isinstance(tr[tid], str) or not SHA_RE.match(tr[tid]):
-                errs.append(f"milestone {mid} receipt missing valid task_receipts entry for {tid}")
-            else:
-                trec, terrs = _load_merged_task_receipt(main_repo_root, rev, plan_rel, t)
-                if trec is None:
-                    errs.append(f"milestone {mid}: current task receipt invalid for {tid}: {terrs[0]}")
-                elif trec["tested_sha"] != tr[tid]:
-                    errs.append(f"milestone {mid}: task {tid} receipt SHA changed since milestone verification")
+        tr = {}
+    if require_complete_tasks:
+        for tid in sorted(member_tasks.keys() - tr.keys()):
+            errs.append(f"milestone {mid} receipt missing valid task_receipts entry for {tid}")
+    for tid, sha in tr.items():
+        if tid not in member_tasks or not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+            errs.append(f"milestone {mid} receipt has invalid task_receipts entry for {tid}")
+            continue
+        trec, terrs = _load_merged_task_receipt(main_repo_root, rev, plan_rel, member_tasks[tid])
+        if trec is None:
+            errs.append(f"milestone {mid}: current task receipt invalid for {tid}: {terrs[0]}")
+        elif trec["tested_sha"] != sha:
+            errs.append(f"milestone {mid}: task {tid} receipt SHA changed since milestone verification")
 
     if isinstance(tested_sha, str) and SHA_RE.fullmatch(tested_sha):
         if not _git_is_ancestor(main_repo_root, tested_sha, rev):
@@ -1491,10 +1495,20 @@ def _load_milestone_receipt(
         if outcome not in ("pass", "fail", "failed", "pending"):
             errs.append(f"milestone {mid} receipt check {cid!r} has invalid outcome")
         if decl["runner"] == "local":
-            if rc.get("cmd") != decl["cmd"]:
-                errs.append(f"milestone {mid} receipt check {cid!r} cmd mismatch")
-            elif outcome == "pass" and not _is_passing_local_check(rc):
-                errs.append(f"milestone {mid} receipt check {cid!r} is not a valid passing local check")
+            exit_code = rc.get("exit_code")
+            timed_out = rc.get("timed_out")
+            summary = rc.get("summary")
+            if rc.get("cmd") != decl["cmd"] or not isinstance(timed_out, bool):
+                errs.append(f"milestone {mid} receipt check {cid!r} has incomplete local evidence")
+            elif outcome == "pending":
+                if exit_code is not None or summary is not None:
+                    errs.append(f"milestone {mid} pending local check {cid!r} contains recorded evidence")
+            elif not _is_int(exit_code) or not isinstance(summary, str):
+                errs.append(f"milestone {mid} receipt check {cid!r} has incomplete completed local evidence")
+            elif outcome == "pass" and (exit_code != 0 or timed_out):
+                errs.append(f"milestone {mid} check {cid!r}: local check pass contradicts exit evidence")
+            elif outcome in ("fail", "failed") and exit_code == 0 and not timed_out:
+                errs.append(f"milestone {mid} check {cid!r}: local check failure contradicts exit evidence")
         elif outcome == "pending":
             if any(rc.get(key) is not None for key in ("tested_sha", "ref", "summary")):
                 errs.append(f"milestone {mid} pending check {cid!r} contains recorded evidence")
@@ -1502,7 +1516,8 @@ def _load_milestone_receipt(
             external_sha = rc.get("tested_sha")
             if (not isinstance(external_sha, str) or not SHA_RE.fullmatch(external_sha)
                     or not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
-                    or not _is_nonempty_str(rc.get("ref")) or not isinstance(rc.get("summary"), str)
+                    or not _is_nonempty_str(rc.get("ref"))
+                    or (rc.get("summary") is not None and not isinstance(rc["summary"], str))
                     or _git(["cat-file", "-t", external_sha], cwd=main_repo_root).stdout != b"commit\n"
                     or not _is_code_tree_equivalent(main_repo_root, plan_rel, plan, external_sha, tested_sha)):
                 errs.append(f"milestone {mid} receipt check {cid!r} has invalid external evidence")
@@ -1510,13 +1525,15 @@ def _load_milestone_receipt(
     failed = _milestone_check_ids(milestone, by_id, ("fail", "failed"))
     pending = _milestone_check_ids(milestone, by_id, ("pending",))
     for key, expected in (("failed_checks", failed), ("pending_checks", pending)):
-        if rec.get(key) != expected:
+        actual = rec.get(key)
+        if (not isinstance(actual, list) or not all(isinstance(cid, str) for cid in actual)
+                or len(actual) != len(expected) or set(actual) != set(expected)):
             errs.append(f"milestone {mid} receipt {key} disagrees with check outcomes")
-    status = rec.get("status")
-    if status not in ("met", "open") or (status == "met" and (failed or pending)):
+    status = "met" if not failed and not pending and tr.keys() == member_tasks.keys() else "open"
+    if rec.get("status") != status:
         errs.append(f"milestone {mid} receipt status disagrees with check outcomes")
 
-    return (rec if not errs else None), errs
+    return (None, errs) if errs else ({**rec, "failed_checks": failed, "pending_checks": pending}, [])
 
 
 def _check_task_readiness(
@@ -1814,15 +1831,15 @@ def cmd_frontier(args: argparse.Namespace) -> int:
                     mrec = early
         if (mrec is not None and mrec["status"] == "open"
                 and _is_code_tree_equivalent(main_repo_root, plan_rel, plan, mrec["tested_sha"], head_sha)):
-            by_id = {check["id"]: check for check in mrec["checks"]}
-            failed = _milestone_check_ids(m, by_id, ("fail", "failed"))
-            if failed:
+            if mrec["failed_checks"]:
                 milestones_failed.append({
-                    "milestone_id": mid, "tested_sha": mrec["tested_sha"], "failed_checks": failed,
+                    "milestone_id": mid, "tested_sha": mrec["tested_sha"], "failed_checks": mrec["failed_checks"],
                 })
-            pending = _milestone_check_ids(m, by_id, ("pending",))
-            if pending and not missing_tasks:
+            external_ids = {check["id"] for check in m["required_checks"] if check["runner"] != "local"}
+            pending = [cid for cid in mrec["pending_checks"] if cid in external_ids]
+            if pending:
                 milestones_pending_external.append({"milestone_id": mid, "pending_checks": pending})
+            if mrec["pending_checks"] and not missing_tasks:
                 continue
         if not missing_tasks:
             milestone_ready.append(mid)
@@ -2596,8 +2613,8 @@ def _path_in_task_scope(path: str, task: dict[str, Any], plan_rel: str) -> bool:
     )
 
 
-def _checkout_file_state(root: Path, rel: str) -> tuple[int, str] | None:
-    """Fingerprint one path without reading through a checkout symlink."""
+def _checkout_lstat(root: Path, rel: str) -> os.stat_result | None:
+    """Read checkout path metadata without traversing a symlink parent."""
     path = root / rel
     for parent in reversed(path.parents):
         if parent == root or root not in parent.parents:
@@ -2611,9 +2628,17 @@ def _checkout_file_state(root: Path, rel: str) -> tuple[int, str] | None:
         if not stat.S_ISDIR(mode):
             return None
     try:
-        before = path.lstat()
+        return path.lstat()
     except FileNotFoundError:
         return None
+
+
+def _checkout_file_state(root: Path, rel: str) -> tuple[int, str] | None:
+    """Fingerprint one path without reading through a checkout symlink."""
+    before = _checkout_lstat(root, rel)
+    if before is None:
+        return None
+    path = root / rel
     mode = before.st_mode
     if stat.S_ISLNK(mode):
         return mode, os.readlink(path)
@@ -2669,6 +2694,22 @@ def _correction_snapshot(
 
     before = _git_tree_entries(repo, base)
     index_raw = _staged_index_entries(worktree)
+    index = {}
+    for row in index_raw.split(b"\0"):
+        if row:
+            metadata, path = row.split(b"\t", 1)
+            mode, oid, _ = metadata.split()
+            index[os.fsdecode(path)] = mode, oid.decode("ascii")
+    tracked_modes = {}
+    executable_changes = set()
+    if os.name != "nt":
+        for path, (expected, _) in index.items():
+            if expected in (b"100644", b"100755"):
+                state = _checkout_lstat(worktree, path)
+                if state is not None and stat.S_ISREG(state.st_mode):
+                    tracked_modes[path] = stat.S_IMODE(state.st_mode)
+                    if bool(state.st_mode & stat.S_IXUSR) != (expected == b"100755"):
+                        executable_changes.add(path)
     if dirty:
         staged = set(_decode_git_paths(_git(
             ["diff", "--cached", *_CHANGED_PATH_OPTIONS, base], cwd=worktree, check=True
@@ -2679,8 +2720,10 @@ def _correction_snapshot(
         untracked = set(_decode_git_paths(_git(
             ["ls-files", "--others", "--exclude-standard", "-z"], cwd=worktree, check=True
         ).stdout))
-        paths = sorted(staged | unstaged | untracked)
+        paths = sorted(staged | unstaged | untracked | executable_changes)
     else:
+        if executable_changes:
+            raise _CorrectionGate("dirty_correction", changed_paths=sorted(executable_changes))
         paths = sorted(_git_diff_names(repo, base, target))
     if not paths:
         raise _CorrectionGate("empty_correction")
@@ -2696,12 +2739,6 @@ def _correction_snapshot(
             raise _CorrectionGate("altered_contract", path=path)
 
     if dirty:
-        index = {}
-        for row in index_raw.split(b"\0"):
-            if row:
-                metadata, path = row.split(b"\t", 1)
-                mode, oid, _ = metadata.split()
-                index[os.fsdecode(path)] = mode, oid.decode("ascii")
         staged_entries = _with_directories(index)
         active_entries = dict(index)
         for path in paths:
@@ -2738,7 +2775,7 @@ def _correction_snapshot(
                else _missing_task_outputs(repo, target, task))
     if missing:
         raise _CorrectionGate("missing_outputs", missing_outputs=missing)
-    return {"changed_paths": paths, "index": index_raw, "files": states}
+    return {"changed_paths": paths, "index": index_raw, "files": states, "tracked_modes": tracked_modes}
 
 
 def cmd_verify_correction(args: argparse.Namespace) -> int:

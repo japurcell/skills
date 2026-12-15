@@ -21,7 +21,7 @@ Optional read-only exploration, including pre-plan discovery without requested e
 Prefix every implementation subcommand, including worker handbacks, with `<skill-dir>/scripts/implement.py --plan <plan-dir> --mode <mode>`. Choose by user permission.
 
 - `no-commit` when edits and branches are allowed but commits are forbidden. For an unmerged task, report the worktree and unstaged receipt (`tested_sha: null`) after `handback` and stop before merge. Only an existing committed passing receipt with a tested SHA permits staging a merge. Leave it staged for the user to resolve.
-- `read-only` when the user forbids edits or branch creation (even if commits are also forbidden). Run only `frontier` or `closeout`, change nothing and report blockers or ready work.
+- `read-only` when the user forbids edits or branch creation. Run only `frontier` or `closeout`, change nothing and report blockers or ready work.
 - `full` otherwise. Integration branch creation, worktrees, commits, merges, milestone receipts and cleanup are authorized.
 
 ## Execution loop

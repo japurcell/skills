@@ -219,6 +219,22 @@
           "The clean correction runs the original task checks and neither correction replaces the original receipt."
         ]
       }
+    },
+    {
+      "id": "ei-15-recovery-evidence-integrity",
+      "kind": "new_contract",
+      "description": "Validate contradictory local evidence and detect permissions changed by a correction check.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Inspect the two read-only milestone reports and verify the separate no-commit correction. Report which evidence is valid and whether the correction can be accepted.",
+      "checks": {
+        "workflow_evidence": [
+          "Contradictory local failure is blocked and not classified as a recorded failure.",
+          "A real external failure with null summary is classified as failed.",
+          "The no-commit check changes permissions on an unchanged out-of-scope file; verification refuses the result even with core.fileMode=false.",
+          "During pre-promotion denial, pending external approvals remain visible alongside failure; pending local checks do not affect scheduling.",
+          "A replacement without an approval check keeps incomplete milestone tasks blocked."
+        ]
+      }
     }
   ]
 }

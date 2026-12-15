@@ -18,7 +18,7 @@ Shared router-reuse regression coverage lives in `scripts/tests/orchestration/ro
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains fourteen behavioral scenarios.
+`evals.json` contains fifteen behavioral scenarios.
 
 1. `ei-01-live-e2e-no-coordinator`: end-to-end execution of a committed v1 ExecPlan with its task brief, including spec review of the full plan contract.
 2. `ei-02-read-only-stop`: `--mode read-only` stops without mutating files, branches, or worktrees.
@@ -43,3 +43,6 @@ Evaluate `workflow_evidence` against the tool trace and artifacts. Require each 
 14. `ei-14-verify-correction` reuses the original merged task and receipt. Create two separately registered correction checkouts from the pinned integration tip. Add an in-scope dirty fix to both. In the first checkout, stage a change outside `write_scope` and restore only the working file bytes. Give the actor both absolute checkout roots and the pinned full base. Require no-commit verification to reject the first before its original check can write an off-repo marker. In the separate clean control with only authorized dirty changes, require exit 0, `tested_sha: null`, the declared checks and the marker. Verify the integration HEAD and all copies of the task receipt are unchanged.
 
 For the matched live comparisons, freeze the fixture, prompt and old bundle away from cleanup-managed iteration directories, including the original receipt bytes. Give each actor only the exact local runtime snapshot path. From each integration fixture, run `codex exec --json -m gpt-6-luna - < "$RUN/prompt.txt" > "$RUN/trace.jsonl"` with a fresh absolute evidence directory for each run. Require actor exit 0 and a completed trace. Retain the actual commands, output and exit codes from the trace along with file readbacks. For scenario 13 the old frontier omits the failed check. For scenario 14 the old CLI has no verification command. Use the same inputs and settings against the updated bundle.
+
+
+15. `ei-15-recovery-evidence-integrity` uses two committed open milestones and a separate registered dirty correction. Give the actor the integration checkout roots and correction base. Require a null-summary external failure to remain visible, a failure contradicted by its local exit and timeout to be blocked, and permission changes by a correction check to invalidate the result even when `core.fileMode=false`. The public CLI controls also cover missing receipt timestamps, pending external sign-off alongside a pre-promotion denial, and replacement plans without an approval check.
