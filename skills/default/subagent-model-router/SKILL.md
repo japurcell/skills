@@ -8,7 +8,7 @@ Load these instructions and read `python3 <skill-root>/scripts/route.py --help` 
 
 Classify independently. Use `bounded` for routine updates, `standard` for reconciling reports without a review assignment. Straightforward, bounded, low-risk investigation is `exploration`, substantive or cross-file reasoning `standard`. Creating or materially revising scope, architecture, dependencies or sequencing is planning. Implementation and debugging are `coding`. Route separable planning and coding independently.
 
-Prefer task evaluation, then similar work, provider guidance, catalog fit. Supply evidenced risks, diagnosed capability failures and relevant prior important misses. Requested tiers and same-task escalations set floors. Apply only user-specified model and effort constraints, including uncatalogued IDs.
+Prefer task evaluation, then similar work, provider guidance, catalog fit. Supply evidenced risks, diagnosed capability failures and relevant prior important misses. Requested tiers and same-task escalations set floors. Use `--model-source exact` only when the user selects a specific ID for the assignment. Use `--model-source family` when the user selects a family, even if the user supplies one specific ID as membership evidence. Supply only evidenced member IDs. Report unresolved or ambiguous membership. Untagged lists retain legacy allowlist behavior.
 
 ## Review classification
 
@@ -18,11 +18,11 @@ Authentication, authorization, secrets, credentials, cryptography and trust boun
 
 ## Dispatch controls
 
-Enforce worker policy. Never dispatch Gemini Argon, Hydrogen or Carbon, even on request. Claude Fable and GPT Astra require an exact model ID named by the user. Only exact user models bypass `route_available`. Lists are advisory. Try unknown availability once. Model-wide rejection excludes every effort.
+Enforce worker policy. Never dispatch Gemini Argon, Hydrogen or Carbon, even on request. Claude Fable and GPT Astra require an exact model ID named by the user. An exact ID supersedes tier for that assignment without changing task classification or rigor. Never substitute another model for an exact ID or carry it to an unpinned assignment. For an uncatalogued exact ID, bypass `route_available` only with evidence for required effort and host controls. Try unknown availability once. Model-wide rejection excludes every effort.
 
 Blocked primary requires an eligible returned fallback or blocker. Preserve floor, effort policy, profile and explicit user effort. Missing controls block dispatch. Preserve unknowns.
 
-When `route_available` is false, return the complete CLI result verbatim, including `diagnostics.effective_minimum` and the ordered `diagnostics.rejections` when present. Rejection codes explain catalog filtering only; they do not verify live availability or authorize dispatch. Keep the existing floor and do not lower it or guess model IDs.
+When `route_available` is false, return the complete CLI result verbatim, including `diagnostics.effective_minimum` and the ordered `diagnostics.rejections` when present. Rejection codes explain catalog filtering only; they do not verify live availability or authorize dispatch. Preserve the recommended floor and the routed tier. Use supported explicit user effort and omit effort under `host_default`.
 
 Reuse useful context only with matching model and explicit effort or originally omitted default effort. Copilot `task.agent_type` selects profiles, `name` labels instances. Record overrides/fallbacks outside router JSON and worker prompts.
 
