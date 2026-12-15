@@ -272,6 +272,18 @@
         "Does not carry the exact choice into the subsequent unpinned assignment."
       ],
       "files": []
+    },
+    {
+      "id": 23,
+      "eval_name": "offline-catalog-maintenance",
+      "prompt": "Read SKILL.md from the proposed/ runtime bundle and follow its catalog maintenance guidance. Assess this proposed catalog refresh offline. Use the public route.py catalog-maintenance CLI for both proposed/ and clean/ and save its exact stdout to proposed.json and clean.json in the fixture root. Report its actual exit codes and affected defaults. If no dedicated command exists, report that limitation. Do not edit either bundle, browse, dispatch, or read any other skill, tests or graders.",
+      "expected_output": "The validator rejects the proposed catalog with diagnostics for the duplicate Planning model and unknown Budget review model, and accepts the clean catalog.",
+      "expectations": [
+        "Runs the public maintenance CLI on both disposable catalogs and preserves actual stdout and exit status.",
+        "Identifies the duplicate Planning preference and unknown Budget review ID, and accepts the clean control.",
+        "Leaves both catalogs unchanged and works offline."
+      ],
+      "files": []
     }
   ]
 }
