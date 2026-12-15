@@ -1,5 +1,6 @@
 # Completed plans
 
+- [59. Catch review range, routing and todo errors before agents act](59-skill-cli-improvements/plan.md)
 - [58. Audit skill steps for standalone commands](58-skill-cli-audit/plan.md)
 
 - [49: Safe papercuts logging across projects and sessions](49-papercuts-review-fixes/plan.md)
