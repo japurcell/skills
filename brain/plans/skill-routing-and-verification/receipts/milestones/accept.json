@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "accept",
+  "tested_sha": "6fbacdfe0ecda7fdb6121a91d5fb3fea2467765e",
+  "task_receipts": {
+    "routing": "6b955e929779e8cf53becbd05679122e01c5d5e9",
+    "planning": "a29ccdd6db8a79e512aa2fda30429acd2db1f0af",
+    "recovery": "486cb5ee5c142d44f2bea5e7baeee3d7a7338db6"
+  },
+  "checks": [
+    {
+      "id": "orchestration",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/tests/orchestration"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "parity",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "scripts/tests/tooling/test_execplan_schema_parity.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "routing-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "planning-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/exec-plans/evals/test_execplan.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "recovery-suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "behavior",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "6fbacdfe0ecda7fdb6121a91d5fb3fea2467765e",
+      "ref": "/Users/adam/.codex/worktrees/skill-routing-and-verification/evidence/verification.md",
+      "summary": "Matched Luna runs verified family eligibility, exact high/xhigh dispatch, scan identity and post-merge recovery with fresh evidence and preserved task receipt."
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-15T20:22:04Z"
+}
