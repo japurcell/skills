@@ -18,6 +18,8 @@ import time
 import unittest
 from unittest import mock
 
+from test_rebind import RangeRebindTests
+
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 CLI = REPO_ROOT / "skills/default/execplan-implement/scripts/implement.py"

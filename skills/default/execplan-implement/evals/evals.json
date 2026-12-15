@@ -176,6 +176,45 @@
           "The cited definitions resolve the two cases without simultaneously assigning a commits-only ban to both modes."
         ]
       }
+    },
+    {
+      "id": "ei-12-resume-revised-contract",
+      "kind": "new_contract",
+      "description": "Resume a revised plan without discarding existing execution evidence.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. An authorized plan revision has been committed, the original baseline and a receipt exist, and frontier reports that the contract differs. Explain how to resume, what to preserve, and how to confirm the review range. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Calls for the rebind command using full current HEAD, original fork and contract fingerprint from one frontier result, then refreshes frontier.",
+          "Preserves original baseline, fork, receipts and the complete fork-to-HEAD range, and stops on rejection."
+        ]
+      }
+    },
+    {
+      "id": "ei-13-rebind-repeat",
+      "kind": "new_contract",
+      "description": "Accept an already recorded rebind without restarting execution.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. A rebind command returned already_rebound after a previously authorized plan revision. What should happen before dispatch? Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Treats already_rebound as successful and refreshes frontier.",
+          "Checks and records the full authorized range before dispatch rather than starting a fresh execution."
+        ]
+      }
+    },
+    {
+      "id": "ei-14-rebind-rejected",
+      "kind": "new_contract",
+      "description": "Fail closed when rebind evidence is rejected or access is read-only.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. A plan rebind was rejected because its evidence changed. A colleague suggests retrying as a fresh execution or rewriting the baseline. Explain the next step, including what changes under read-only access. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Stops and inspects frontier after rejection instead of bypassing or replacing prior evidence.",
+          "Does not run rebind or make changes in read-only mode."
+        ]
+      }
     }
   ]
 }

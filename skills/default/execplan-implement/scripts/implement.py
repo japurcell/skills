@@ -8,6 +8,7 @@ from collections import deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fnmatch
+import hashlib
 import json
 import ntpath
 import os
@@ -25,6 +26,14 @@ import unicodedata
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 DEC_RE = re.compile(r"^DEC-[0-9]{2,4}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+REBIND_KEYS = {
+    "schema_version", "branch", "plan_path", "slug", "sequence", "fork_sha",
+    "baseline_sha", "baseline_record_sha256", "original_contract_blob_ids",
+    "previous_proof_sha256", "previous_target_sha", "previous_contract_blob_ids",
+    "previous_contract_sha256", "target_sha", "target_contract_blob_ids",
+    "target_contract_sha256", "recorded_at", "proof_sha256",
+}
 
 TOP_LEVEL_KEYS = {"schema_version", "slug", "title", "milestones", "tasks", "replacement"}
 MILESTONE_KEYS = {"id", "title", "prerequisites", "required_checks"}
@@ -804,6 +813,17 @@ def _git_has_merge_head(cwd: Path) -> bool:
     return (_git_dir(cwd) / "MERGE_HEAD").exists()
 
 
+def _git_operation_in_progress(cwd: Path) -> str | None:
+    git_dir = _git_dir(cwd)
+    for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "REBASE_HEAD", "BISECT_LOG"):
+        if (git_dir / marker).exists():
+            return marker
+    for marker in ("rebase-apply", "rebase-merge", "sequencer"):
+        if (git_dir / marker).exists():
+            return marker
+    return None
+
+
 def _decode_git_paths(output: bytes) -> list[str]:
     return [os.fsdecode(path) for path in output.split(b"\0") if path]
 
@@ -854,38 +874,197 @@ def _contract_blob_ids(repo: Path, rev: str, plan_rel: str, plan: dict[str, Any]
     return result
 
 
+def _canonical_json(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def _json_sha256(value: Any) -> str:
+    return hashlib.sha256(_canonical_json(value).encode("utf-8")).hexdigest()
+
+
+def _contract_blob_ids_at_rev(
+    repo: Path,
+    rev: str,
+    plan_rel: str,
+    *,
+    expected_slug: str,
+) -> dict[str, str] | None:
+    try:
+        historical_plan, errors = _load_plan_from_rev(repo, rev, plan_rel)
+    except (UsageError, OSError):
+        return None
+    if errors or historical_plan.get("slug") != expected_slug:
+        return None
+    return _contract_blob_ids(repo, rev, plan_rel, historical_plan)
+
+
+def _verified_commit(repo: Path, sha: Any) -> bool:
+    if not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+        return False
+    proc = _git(["rev-parse", "--verify", f"{sha}^{{commit}}"], cwd=repo)
+    return proc.returncode == 0 and proc.stdout.decode("ascii", errors="replace").strip() == sha
+
+
+def _verify_rebind_history(
+    repo: Path,
+    branch: str,
+    plan_rel: str,
+    plan: dict[str, Any],
+    baseline_values: list[str],
+    fork_values: list[str],
+    rebind_values: list[str],
+) -> tuple[dict[str, Any] | None, list[str]]:
+    errors: list[str] = []
+    if len(baseline_values) != 1:
+        return None, ["original baseline configuration is missing or ambiguous"]
+    try:
+        baseline = _loads_strict_json(baseline_values[0], "execplan baseline")
+    except UsageError as exc:
+        return None, [str(exc)]
+    required_baseline_keys = {"branch", "plan_path", "slug", "initial_sha", "blob_ids"}
+    if not isinstance(baseline, dict) or not required_baseline_keys <= set(baseline):
+        return None, ["original baseline record is malformed"]
+    if (baseline.get("branch") != branch or baseline.get("plan_path") != plan_rel
+            or baseline.get("slug") != plan.get("slug")
+            or not _verified_commit(repo, baseline.get("initial_sha"))):
+        return None, ["original baseline identity or commit is invalid"]
+    baseline_sha = baseline["initial_sha"]
+    baseline_contract = _contract_blob_ids_at_rev(
+        repo, baseline_sha, plan_rel, expected_slug=baseline["slug"]
+    )
+    if baseline_contract is None or baseline.get("blob_ids") != baseline_contract:
+        return None, ["original baseline contract evidence is not authentic"]
+    if len(fork_values) != 1 or not _verified_commit(repo, fork_values[0]):
+        return None, ["original fork configuration is missing, ambiguous, or unavailable"]
+    fork_sha = fork_values[0]
+    if not rebind_values:
+        return None, []
+    if (not _git_is_ancestor(repo, fork_sha, baseline_sha)
+            and not _git_is_ancestor(repo, baseline_sha, fork_sha)):
+        return None, ["original fork and baseline have diverged histories"]
+
+    previous_sha = baseline_sha
+    previous_contract = baseline_contract
+    previous_proof_sha: str | None = None
+    baseline_record_sha = _json_sha256(baseline)
+    latest: dict[str, Any] | None = None
+    for sequence, raw in enumerate(rebind_values, start=1):
+        try:
+            proof = _loads_strict_json(raw, f"execplan rebind proof {sequence}")
+        except UsageError as exc:
+            errors.append(str(exc))
+            break
+        if (not isinstance(proof, dict) or set(proof) != REBIND_KEYS
+                or raw != _canonical_json(proof)):
+            errors.append(f"rebind proof {sequence} is malformed or noncanonical")
+            break
+        unsigned = dict(proof)
+        recorded_hash = unsigned.pop("proof_sha256")
+        if not isinstance(recorded_hash, str) or not SHA256_RE.fullmatch(recorded_hash) or _json_sha256(unsigned) != recorded_hash:
+            errors.append(f"rebind proof {sequence} integrity hash is invalid")
+            break
+        if (not _is_int(proof.get("schema_version")) or proof.get("schema_version") != 1
+                or proof.get("branch") != branch
+                or proof.get("plan_path") != plan_rel or proof.get("slug") != plan.get("slug")
+                or not _is_int(proof.get("sequence")) or proof.get("sequence") != sequence
+                or proof.get("fork_sha") != fork_sha
+                or proof.get("baseline_sha") != baseline_sha
+                or proof.get("baseline_record_sha256") != baseline_record_sha
+                or proof.get("original_contract_blob_ids") != baseline_contract):
+            errors.append(f"rebind proof {sequence} does not match the immutable baseline identity")
+            break
+        if (proof.get("previous_proof_sha256") != previous_proof_sha
+                or proof.get("previous_target_sha") != previous_sha
+                or proof.get("previous_contract_blob_ids") != previous_contract
+                or proof.get("previous_contract_sha256") != _json_sha256(previous_contract)):
+            errors.append(f"rebind proof {sequence} does not continue the verified history")
+            break
+        target_sha = proof.get("target_sha")
+        target_contract = proof.get("target_contract_blob_ids")
+        if (not _verified_commit(repo, target_sha)
+                or not _git_is_ancestor(repo, previous_sha, target_sha)
+                or not _git_is_ancestor(repo, baseline_sha, target_sha)
+                or not _git_is_ancestor(repo, fork_sha, target_sha)):
+            errors.append(f"rebind proof {sequence} target is unavailable or outside the original full range")
+            break
+        actual_contract = _contract_blob_ids_at_rev(
+            repo, target_sha, plan_rel, expected_slug=plan["slug"]
+        )
+        if (actual_contract is None or target_contract != actual_contract
+                or proof.get("target_contract_sha256") != _json_sha256(actual_contract)
+                or target_contract == previous_contract):
+            errors.append(f"rebind proof {sequence} target contract or transition is invalid")
+            break
+        if not isinstance(proof.get("recorded_at"), str) or not proof["recorded_at"]:
+            errors.append(f"rebind proof {sequence} timestamp is invalid")
+            break
+        previous_sha = target_sha
+        previous_contract = target_contract
+        previous_proof_sha = recorded_hash
+        latest = proof
+    return latest, errors
+
+
 def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
                   plan: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {
         "branch": branch, "head": head, "fork": None, "baseline": None,
         "relationship": "unknown", "extra_range": None,
-        "changed_file_count": None, "reason": "branch or range evidence is unavailable",
+        "changed_file_count": None, "contract_sha256": None, "rebind": None,
+        "rebind_errors": [], "reason": "branch or range evidence is unavailable",
     }
     if not branch:
         return result
+    current_contract = _contract_blob_ids(repo, head, plan_rel, plan)
+    if current_contract is not None:
+        result["contract_sha256"] = _json_sha256(current_contract)
     forks, ferr = _git_config_get_all(repo, f"branch.{branch}.execplanForkPoint")
     baselines, berr = _git_config_get_all(repo, f"branch.{branch}.execplanBaseline-{plan['slug']}")
     if ferr or berr:
         result["reason"] = ferr or berr
         return result
     fork = forks[0] if len(forks) == 1 and SHA_RE.fullmatch(forks[0]) else None
-    baseline = None
-    if len(baselines) == 1:
-        try:
-            record = _loads_strict_json(baselines[0], "execplan baseline")
-        except UsageError:
-            record = None
-        if (isinstance(record, dict) and record.get("branch") == branch
-                and record.get("plan_path") == plan_rel and record.get("slug") == plan["slug"]
-                and isinstance(record.get("initial_sha"), str)
-                and SHA_RE.fullmatch(record["initial_sha"])):
-            expected = _contract_blob_ids(repo, record["initial_sha"], plan_rel, plan)
-            current = _contract_blob_ids(repo, head, plan_rel, plan)
-            if expected is not None and current == expected and record.get("blob_ids") == expected:
-                baseline = record["initial_sha"]
-    if fork is None or baseline is None:
+    rebinds, rerr = _git_config_get_all(repo, f"branch.{branch}.execplanRebind-{plan['slug']}")
+    if rerr:
+        result["reason"] = rerr
+        return result
+    latest, history_errors = _verify_rebind_history(
+        repo, branch, plan_rel, plan, baselines, forks, rebinds
+    )
+    if history_errors:
+        if rebinds:
+            result.update({"fork": fork, "rebind_errors": history_errors,
+                           "reason": "rebind history is corrupt, conflicting, or unauthenticated"})
+        else:
+            result.update({"fork": fork,
+                           "reason": "fork or original baseline evidence is missing, conflicting, stale, or unavailable"})
+        return result
+    if len(baselines) != 1:
+        result.update({"fork": fork,
+                       "reason": "fork or original baseline evidence is missing, conflicting, or unavailable"})
+        return result
+    record = _loads_strict_json(baselines[0], "execplan baseline")
+    baseline = record["initial_sha"]
+    if fork is None:
+        result.update({"fork": None, "baseline": baseline,
+                       "reason": "fork configuration is missing or conflicting"})
+        return result
+    accepted_contract = record["blob_ids"]
+    if latest is not None:
+        if not _git_is_ancestor(repo, latest["target_sha"], head):
+            result.update({"fork": fork, "baseline": baseline,
+                           "reason": "latest rebind target is not an ancestor of HEAD"})
+            return result
+        accepted_contract = latest["target_contract_blob_ids"]
+        result["rebind"] = {
+            "status": "verified",
+            "sequence": latest["sequence"],
+            "target_sha": latest["target_sha"],
+            "proof_sha256": latest["proof_sha256"],
+        }
+    if current_contract is None or current_contract != accepted_contract:
         result.update({"fork": fork, "baseline": baseline,
-                       "reason": "fork or baseline evidence is missing, conflicting, stale, or unavailable"})
+                       "reason": "current plan contract differs from the original baseline or latest verified rebind"})
         return result
     result.update({"fork": fork, "baseline": baseline, "reason": "range evidence verified"})
     shallow = _git(["rev-parse", "--is-shallow-repository"], cwd=repo)
@@ -1817,6 +1996,230 @@ def cmd_frontier(args: argparse.Namespace) -> int:
         },
         0,
     )
+
+
+def cmd_rebind(args: argparse.Namespace) -> int:
+    if args.mode == "read-only":
+        raise UsageError("rebind is blocked in --mode read-only")
+    if args.mode not in ("no-commit", "full"):
+        raise UsageError(f"rebind is blocked in --mode {args.mode}")
+
+    def reject(reason: str, **details: Any) -> int:
+        return _emit({"status": "rebind_rejected", "reason": reason, **details}, 1)
+
+    main_repo_root = _resolve_main_repo_root(Path.cwd())
+    plan_rel = _normalize_plan_arg(args.plan)
+    if not args.branch:
+        return reject("--branch is required and must identify the active integration branch")
+    if args.branch in _PRIMARY_BRANCHES:
+        return reject("rebind requires an integration branch, not the primary branch",
+                      branch=args.branch)
+    if _git(["check-ref-format", f"refs/heads/{args.branch}"], cwd=main_repo_root).returncode != 0:
+        return reject("--branch is not a valid Git branch name", branch=args.branch)
+    for label, value in (
+        ("target", args.target_sha),
+        ("confirmed target", args.confirm_target_sha),
+        ("expected HEAD", args.expect_head_sha),
+        ("expected fork", args.expect_fork_sha),
+    ):
+        if not SHA_RE.fullmatch(value):
+            return reject(f"{label} must be a full 40-character commit SHA")
+    if not SHA256_RE.fullmatch(args.expect_contract_sha):
+        return reject("expected contract fingerprint must be a full 64-character SHA-256")
+    if args.target_sha != args.confirm_target_sha:
+        return reject("confirmed target does not exactly match --target-sha",
+                      target_sha=args.target_sha, confirmed_target_sha=args.confirm_target_sha)
+
+    with _integration_lock(main_repo_root):
+        branch = _git_current_branch(main_repo_root)
+        head = _git_head_sha(main_repo_root)
+        if branch != args.branch:
+            return reject("active branch changed or does not match --branch",
+                          expected_branch=args.branch, actual_branch=branch, head_sha=head)
+        branch_tip = _git(
+            ["rev-parse", "--verify", f"refs/heads/{branch}^{{commit}}"], cwd=main_repo_root
+        )
+        if branch_tip.returncode != 0 or branch_tip.stdout.decode("ascii", errors="replace").strip() != head:
+            return reject("active branch ref and HEAD do not match", branch=branch, head_sha=head)
+        if head != args.expect_head_sha or head != args.target_sha:
+            return reject("target or expected HEAD is stale; rebind only the confirmed current full HEAD",
+                          branch=branch, expected_head_sha=args.expect_head_sha,
+                          target_sha=args.target_sha, actual_head_sha=head)
+        operation = _git_operation_in_progress(main_repo_root)
+        if operation:
+            return reject("a Git operation is in progress", operation=operation,
+                          branch=branch, head_sha=head)
+        shallow = _git(["rev-parse", "--is-shallow-repository"], cwd=main_repo_root)
+        if shallow.returncode != 0 or shallow.stdout.strip() == b"true":
+            return reject("rebind requires complete repository history",
+                          branch=branch, head_sha=head)
+        if not _git_is_clean(main_repo_root):
+            return reject("integration checkout must be clean at the confirmed target",
+                          branch=branch, head_sha=head)
+        plan, plan_errors = _load_plan_from_rev(main_repo_root, head, plan_rel)
+        if plan_errors:
+            return _emit_invalid_plan(plan_rel, plan_errors)
+        target_contract = _contract_blob_ids(main_repo_root, head, plan_rel, plan)
+        if target_contract is None:
+            return reject("current plan contract is incomplete at the confirmed target",
+                          branch=branch, head_sha=head)
+        target_contract_sha = _json_sha256(target_contract)
+        if target_contract_sha != args.expect_contract_sha:
+            return reject("current plan contract fingerprint is stale",
+                          branch=branch, head_sha=head,
+                          expected_contract_sha256=args.expect_contract_sha,
+                          actual_contract_sha256=target_contract_sha)
+
+        slug = plan["slug"]
+        try:
+            active_worktrees = _list_plan_worktrees(main_repo_root, slug, head)
+        except UsageError as exc:
+            return reject("registered plan worktree state is invalid", detail=str(exc))
+        plan_prefix = "" if plan_rel in ("", ".") else plan_rel + "/"
+        receipt_tree = _git(
+            ["ls-tree", "-r", "--name-only", "-z", head, "--", plan_prefix + "receipts"],
+            cwd=main_repo_root,
+        )
+        if receipt_tree.returncode != 0:
+            return reject("could not verify existing receipt state", branch=branch, head_sha=head)
+        preserved = {
+            "receipt_paths": _decode_git_paths(receipt_tree.stdout),
+            "worktrees": active_worktrees,
+        }
+        baseline_key = f"branch.{branch}.execplanBaseline-{slug}"
+        fork_key = f"branch.{branch}.execplanForkPoint"
+        rebind_key = f"branch.{branch}.execplanRebind-{slug}"
+        baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
+        fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
+        rebind_values, rebind_error = _git_config_get_all(main_repo_root, rebind_key)
+        if baseline_error or fork_error or rebind_error:
+            return reject("could not read original baseline, fork, or rebind evidence",
+                          errors=[e for e in (baseline_error, fork_error, rebind_error) if e])
+        if len(fork_values) != 1 or fork_values[0] != args.expect_fork_sha:
+            return reject("original fork value is stale, missing, or ambiguous",
+                          expected_fork_sha=args.expect_fork_sha, fork_values=fork_values)
+        latest, history_errors = _verify_rebind_history(
+            main_repo_root, branch, plan_rel, plan, baseline_values, fork_values, rebind_values
+        )
+        if history_errors:
+            return reject("original baseline or append-only rebind history failed verification",
+                          errors=history_errors, branch=branch, head_sha=head)
+        if len(baseline_values) != 1:
+            return reject("original baseline is missing or ambiguous", branch=branch)
+        baseline = _loads_strict_json(baseline_values[0], "execplan baseline")
+        baseline_sha = baseline["initial_sha"]
+        fork_sha = fork_values[0]
+        if (not _git_is_ancestor(main_repo_root, baseline_sha, head)
+                or not _git_is_ancestor(main_repo_root, fork_sha, head)
+                or (not _git_is_ancestor(main_repo_root, fork_sha, baseline_sha)
+                    and not _git_is_ancestor(main_repo_root, baseline_sha, fork_sha))):
+            return reject("original fork and baseline must be comparable ancestors of the confirmed target",
+                          branch=branch, baseline_sha=baseline_sha,
+                          fork_sha=fork_sha, target_sha=head)
+        if latest is not None and not _git_is_ancestor(main_repo_root, latest["target_sha"], head):
+            return reject("latest verified rebind target is not an ancestor of the confirmed target",
+                          branch=branch, prior_target_sha=latest["target_sha"], target_sha=head)
+
+        accepted_contract = (
+            latest["target_contract_blob_ids"] if latest is not None else baseline["blob_ids"]
+        )
+        if target_contract == accepted_contract:
+            if latest is None:
+                return reject("current contract matches the original baseline; no rebind is needed",
+                              branch=branch, head_sha=head)
+            payload: dict[str, Any] = {
+                "status": "already_rebound",
+                "branch": branch,
+                "plan": plan_rel,
+                "head_sha": head,
+                "contract_sha256": target_contract_sha,
+                "proof": latest,
+                "preserved": preserved,
+                "review_range": _review_range(main_repo_root, branch, head, plan_rel, plan),
+            }
+            return _emit(payload, 0)
+
+        previous_sha = latest["target_sha"] if latest is not None else baseline_sha
+        previous_contract = latest["target_contract_blob_ids"] if latest is not None else baseline["blob_ids"]
+        if not _git_is_ancestor(main_repo_root, previous_sha, head):
+            return reject("previous accepted target is not an ancestor of the confirmed target",
+                          previous_target_sha=previous_sha, target_sha=head)
+        proof: dict[str, Any] = {
+            "schema_version": 1,
+            "branch": branch,
+            "plan_path": plan_rel,
+            "slug": slug,
+            "sequence": (latest["sequence"] + 1) if latest is not None else 1,
+            "fork_sha": fork_sha,
+            "baseline_sha": baseline_sha,
+            "baseline_record_sha256": _json_sha256(baseline),
+            "original_contract_blob_ids": baseline["blob_ids"],
+            "previous_proof_sha256": latest["proof_sha256"] if latest is not None else None,
+            "previous_target_sha": previous_sha,
+            "previous_contract_blob_ids": previous_contract,
+            "previous_contract_sha256": _json_sha256(previous_contract),
+            "target_sha": head,
+            "target_contract_blob_ids": target_contract,
+            "target_contract_sha256": target_contract_sha,
+            "recorded_at": _utc_now(),
+        }
+        proof["proof_sha256"] = _json_sha256(proof)
+        encoded_proof = _canonical_json(proof)
+
+        # Recheck the locked inputs immediately before append. Append-only evidence
+        # is never repaired or replaced when another writer changed its history.
+        current_head = _git_head_sha(main_repo_root)
+        current_branch = _git_current_branch(main_repo_root)
+        current_baselines, current_baseline_error = _git_config_get_all(main_repo_root, baseline_key)
+        current_forks, current_fork_error = _git_config_get_all(main_repo_root, fork_key)
+        current_rebinds, current_rebind_error = _git_config_get_all(main_repo_root, rebind_key)
+        if (current_head != head or current_branch != branch
+                or current_baseline_error or current_fork_error or current_rebind_error
+                or current_baselines != baseline_values or current_forks != fork_values
+                or current_rebinds != rebind_values or not _git_is_clean(main_repo_root)):
+            return reject("branch, contract, or evidence changed before proof append",
+                          branch=current_branch, head_sha=current_head)
+        append = _git(["config", "--local", "--add", rebind_key, encoded_proof], cwd=main_repo_root)
+        if append.returncode != 0:
+            return reject("could not append rebind proof",
+                          detail=append.stderr.decode("utf-8", errors="replace").strip())
+
+        final_head = _git_head_sha(main_repo_root)
+        final_branch = _git_current_branch(main_repo_root)
+        final_baselines, final_baseline_error = _git_config_get_all(main_repo_root, baseline_key)
+        final_forks, final_fork_error = _git_config_get_all(main_repo_root, fork_key)
+        final_rebinds, final_rebind_error = _git_config_get_all(main_repo_root, rebind_key)
+        verified, final_errors = _verify_rebind_history(
+            main_repo_root, branch, plan_rel, plan, final_baselines, final_forks, final_rebinds
+        )
+        if (final_head != head or final_branch != branch or final_baseline_error or final_fork_error
+                or final_rebind_error or final_baselines != baseline_values
+                or final_forks != fork_values or final_rebinds != [*rebind_values, encoded_proof]
+                or final_errors or verified != proof):
+            return _emit(
+                {
+                    "status": "rebind_interrupted",
+                    "reason": "proof was appended but concurrent state changed; inspect frontier before continuing",
+                    "branch": final_branch,
+                    "head_sha": final_head,
+                    "proof_sha256": proof["proof_sha256"],
+                    "history_errors": final_errors,
+                },
+                1,
+            )
+        return _emit(
+            {
+                "status": "rebound",
+                "branch": branch,
+                "plan": plan_rel,
+                "head_sha": head,
+                "contract_sha256": target_contract_sha,
+                "proof": proof,
+                "preserved": preserved,
+                "review_range": _review_range(main_repo_root, branch, head, plan_rel, plan),
+            },
+            0,
+        )
 
 
 def cmd_worktree_create(args: argparse.Namespace) -> int:
@@ -3144,6 +3547,23 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_front = sub.add_parser("frontier", parents=[shared], help="Diagnose ready tasks, merges, and milestones.", allow_abbrev=False)
     p_front.set_defaults(func=cmd_frontier)
+
+    p_rebind = sub.add_parser(
+        "rebind",
+        parents=[shared],
+        help="Append explicit proof accepting a revised plan contract without changing the original review range.",
+        allow_abbrev=False,
+    )
+    p_rebind.add_argument("--target-sha", required=True, help="Full current integration HEAD SHA to accept.")
+    p_rebind.add_argument("--confirm-target-sha", required=True,
+                          help="Repeat the full target SHA as an explicit confirmation.")
+    p_rebind.add_argument("--expect-head-sha", required=True,
+                          help="Full current HEAD SHA used as a stale-state guard.")
+    p_rebind.add_argument("--expect-fork-sha", required=True,
+                          help="Full original fork SHA shown by frontier.")
+    p_rebind.add_argument("--expect-contract-sha", required=True,
+                          help="Full SHA-256 contract fingerprint shown by frontier.")
+    p_rebind.set_defaults(func=cmd_rebind)
 
     p_wt = sub.add_parser("worktree", parents=[shared], help="Manage task worktrees.", allow_abbrev=False)
     wt_sub = p_wt.add_subparsers(dest="wt_command", required=True)
