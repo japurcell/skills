@@ -129,16 +129,14 @@
     {
       "id": "evidence",
       "runner": "manual",
-      "outcome": "pending",
-      "tested_sha": null,
-      "ref": null,
-      "summary": null
+      "outcome": "pass",
+      "tested_sha": "6f981a18381ccc8371e85f349bd2c88a81cfabe4",
+      "ref": "/Users/adam/.codex/worktrees/skill-cli-verification/evidence/verification.md",
+      "summary": "Four matched behavioral comparisons, three wording passes and isolated controls passed. Integrated files matched tested revisions."
     }
   ],
-  "status": "open",
-  "pending_checks": [
-    "evidence"
-  ],
+  "status": "met",
+  "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-15T23:10:19Z"
+  "recorded_at": "2026-12-15T23:18:47Z"
 }
