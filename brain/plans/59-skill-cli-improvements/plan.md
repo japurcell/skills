@@ -89,7 +89,9 @@ The review of `main..ddc5472f` found two range defects and two evidence overstat
 - [x] Update `_review_range(repo, branch, head, plan_rel, plan)` in the ExecPlan CLI to classify sibling descendants as divergent. The public `frontier` test failed on the old classification and passed after the fix, with an in-history newer fork as the positive control.
 - [x] Publish corrected deferral interpretations. Keep assignment and discovery deferred. Limit the council comparison to what it checked. Keep the manifest wrapper and mark the consumer comparison inconclusive until a paired actual assignment trace is available.
 - [x] Add a Windows junction check for the todo scanner's root, brain directory and archive input. The original security reviewer verified its direct-target controls, empty match assertions and link-only teardown.
-- [ ] Run the existing standard-user Windows jobs in the Standalone brain hooks workflow and record the result for the tested commit. The macOS portable suite ran 80 tests with five platform skips, including the new Windows-only case. The 40 ExecPlan tests and three schema parity tests passed locally. The original correctness, test, security and spec reviewers verified the follow-up within their assigned scopes.
+- [x] Run the existing standard-user Windows jobs in the Standalone brain hooks workflow. [The first run](https://github.com/japurcell/skills/actions/runs/49556379293) passed the junction test on Python 3.12 and 3.14 but failed the archive-directory test on both. The scanner now maps `STATUS_FILE_IS_A_DIRECTORY` to `non_regular_input` before translating other Windows errors. The original security reviewer verified that correction. [The second run](https://github.com/japurcell/skills/actions/runs/49557046802) passed all six jobs at `c68bc819da1fd05658fed59ca6540ceb29775513`. Both Windows jobs ran 80 tests and passed the junction and archive-directory cases explicitly.
+
+The 40 ExecPlan tests and three schema parity tests passed locally. The original correctness, test, security and spec reviewers verified the follow-up within their assigned scopes.
 
 ### Deferral evidence corrections
 
