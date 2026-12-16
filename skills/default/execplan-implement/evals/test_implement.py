@@ -149,6 +149,21 @@ def make_plan(slug: str = "demo-plan", *, with_ci: bool = False, with_replacemen
     }
 
 
+def dirty_correction_args(base: str, correction: Path | str) -> tuple[str, ...]:
+    return ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
+            "--worktree", str(correction))
+
+
+def committed_correction_args(base: str, target: str, correction: Path) -> tuple[str, ...]:
+    return ("verify-correction", "t1", "--base", base, "--target", target,
+            "--worktree", str(correction))
+
+
+def start_execution_args(baseline: str) -> list[str]:
+    return ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
+
+
 class TestImplementCLI(unittest.TestCase):
     def make_repo(self, plan: dict, plan_rel: str = "brain/plans/demo-plan") -> Path:
         tmp = tempfile.TemporaryDirectory(prefix="impl-test-")
@@ -242,8 +257,7 @@ class TestImplementCLI(unittest.TestCase):
         output = correction / "src/a.py"
         output.unlink()
         output.mkdir()
-        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
-                "--worktree", str(correction))
+        call = dirty_correction_args(base, correction)
         rc, report, err = self.run_cli(repo, *args, *call)
         self.assertEqual(rc, 1, (report, err))
         self.assertEqual(report["status"], "missing_outputs")
@@ -263,8 +277,7 @@ class TestImplementCLI(unittest.TestCase):
     def test_verify_correction_rejects_hidden_integration_index_flags(self):
         repo, args, base, correction = self.make_correction_repo()
         (correction / "src/a.py").write_text("v = 2\n")
-        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
-                "--worktree", str(correction))
+        call = dirty_correction_args(base, correction)
         for flag in ("assume-unchanged", "skip-worktree"):
             with self.subTest(flag=flag):
                 git(repo, "update-index", f"--{flag}", ".gitignore")
@@ -284,8 +297,7 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "config", "core.fileMode", "false")
         (repo / ".gitignore").chmod(0o755)
         self.assertEqual(git(repo, "status", "--porcelain"), "")
-        rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", "verify-correction",
-                                       "t1", "--base", base, "--worktree", str(correction))
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
         self.assertEqual(rc, 1, (report, err))
         self.assertEqual(report["status"], "integration_changed")
         self.assertEqual(report["changed_paths"], [".gitignore"])
@@ -359,18 +371,12 @@ class TestImplementCLI(unittest.TestCase):
                 target = git(correction, "rev-parse", "HEAD")
                 git(repo, "config", "extensions.worktreeConfig", "true")
                 if disabled == "correction":
-                    git(correction, "config", "--worktree", "core.symlinks", "false")
-                    link.unlink()
-                    git(correction, "checkout-index", "-f", "--", "src/sub/alias")
-                    self.assertFalse(link.is_symlink())
-                    self.assertEqual(link.read_text(), "content")
+                    self.checkout_link_as_file(correction, link, "content")
                 elif disabled == "integration":
                     git(repo, "config", "--worktree", "core.symlinks", "false")
                     self.assertTrue(link.is_symlink())
                 self.assertEqual(git(correction, "status", "--porcelain"), "")
-                rc, report, err = self.run_cli(repo, *args, "verify-correction", "t1",
-                                               "--base", base, "--target", target,
-                                               "--worktree", str(correction))
+                rc, report, err = self.run_cli(repo, *args, *committed_correction_args(base, target, correction))
                 if disabled is None:
                     self.assertEqual(rc, 0, (report, err))
                     self.assertEqual(report["status"], "verified")
@@ -380,6 +386,13 @@ class TestImplementCLI(unittest.TestCase):
                     self.assertEqual(report["status"], "unsupported_symlink_materialization")
                     self.assertEqual(report["checks"], [])
                     self.assertEqual(report["paths"], ["src/sub/alias"])
+
+    def checkout_link_as_file(self, correction, link, expected):
+        git(correction, "config", "--worktree", "core.symlinks", "false")
+        link.unlink()
+        git(correction, "checkout-index", "-f", "--", link.relative_to(correction).as_posix())
+        self.assertFalse(link.is_symlink())
+        self.assertEqual(link.read_text(), expected)
 
     def make_affected_correction_link(self, case):
         repo, args, _, correction = self.make_correction_repo(scope=["src/**"])
@@ -409,11 +422,7 @@ class TestImplementCLI(unittest.TestCase):
         target = git(correction, "rev-parse", "HEAD")
         if case == "placeholder":
             git(repo, "config", "extensions.worktreeConfig", "true")
-            git(correction, "config", "--worktree", "core.symlinks", "false")
-            link.unlink()
-            git(correction, "checkout-index", "-f", "--", "src/alias")
-            self.assertFalse(link.is_symlink())
-            self.assertEqual(link.read_text(), "new")
+            self.checkout_link_as_file(correction, link, "new")
         self.assertEqual(git(repo, "status", "--porcelain"), "")
         self.assertEqual(git(correction, "status", "--porcelain"), "")
         return repo, args, base, correction, target
@@ -423,9 +432,7 @@ class TestImplementCLI(unittest.TestCase):
         for case in ("placeholder", "ignored", "deletion"):
             with self.subTest(case=case):
                 repo, args, base, correction, target = self.make_affected_correction_link(case)
-                rc, report, err = self.run_cli(repo, *args, "verify-correction", "t1",
-                                               "--base", base, "--target", target,
-                                               "--worktree", str(correction))
+                rc, report, err = self.run_cli(repo, *args, *committed_correction_args(base, target, correction))
                 self.assertEqual(rc, 0 if case == "deletion" else 1, (report, err))
                 if case == "placeholder":
                     self.assertEqual(report["status"], "unsupported_symlink_materialization")
@@ -439,7 +446,7 @@ class TestImplementCLI(unittest.TestCase):
                 if case != "deletion":
                     self.assertEqual(report["checks"], [])
 
-    def test_milestone_met_receipt_requires_pass_log_and_commit_object(self):
+    def make_verified_milestone(self):
         repo, args, base, _ = self.make_correction_repo()
         records = []
         for check_id in ("ci-linux", "owner-approval"):
@@ -447,6 +454,10 @@ class TestImplementCLI(unittest.TestCase):
                                                               tested_sha=base, ref="fixture"))))
         self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1", *records)[0], 0)
         receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        return repo, args, base, receipt
+
+    def test_milestone_met_receipt_requires_pass_log_and_commit_object(self):
+        repo, args, base, receipt = self.make_verified_milestone()
         original = receipt.read_bytes()
         git(repo, "tag", "-a", "tested-alias", "-m", "tag pointing to tested commit", base)
         tag = git(repo, "rev-parse", "refs/tags/tested-alias")
@@ -475,13 +486,7 @@ class TestImplementCLI(unittest.TestCase):
                     self.assertEqual(report["status"], "closeout_blocked")
 
     def test_frontier_rejects_met_receipt_without_recorded_at(self):
-        repo, args, base, _ = self.make_correction_repo()
-        records = []
-        for check_id in ("ci-linux", "owner-approval"):
-            records.extend(("--record-json", json.dumps(dict(id=check_id, outcome="pass",
-                                                              tested_sha=base, ref="fixture"))))
-        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1", *records)[0], 0)
-        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        repo, args, _, receipt = self.make_verified_milestone()
         data = json.loads(receipt.read_text())
         del data["recorded_at"]
         receipt.write_text(json.dumps(data))
@@ -498,8 +503,7 @@ class TestImplementCLI(unittest.TestCase):
         repo, args, base, correction = self.make_correction_repo(code)
         git(repo, "config", "core.fileMode", "false")
         (correction / "src/a.py").write_text("v = 2\n")
-        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
-                "--worktree", str(correction))
+        call = dirty_correction_args(base, correction)
         rc, result, err = self.run_cli(repo, *args, *call)
         self.assertEqual(rc, 1, (result, err))
         self.assertEqual(result["status"], "scope_violation")
@@ -582,8 +586,7 @@ class TestImplementCLI(unittest.TestCase):
         for field in ("tested_sha", "base_sha"):
             with self.subTest(field=field):
                 repo, args, base, correction = self.make_tagged_task_receipt(field)
-                rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", "verify-correction",
-                                               "t1", "--base", base, "--worktree", str(correction))
+                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
                 self.assertEqual(rc, 1, (report, err))
                 self.assertEqual(report["status"], "invalid_merged_task_receipt")
                 self.assertEqual(report["checks"], [])
@@ -602,8 +605,7 @@ class TestImplementCLI(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
     def test_verify_correction_allows_dirty_removal_of_existing_symlink(self):
         repo, args, base, correction = self.make_dirty_symlink_deletion()
-        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
-                "--worktree", str(correction))
+        call = dirty_correction_args(base, correction)
         for staged in (False, True):
             with self.subTest(staged=staged):
                 if staged:
@@ -720,8 +722,7 @@ class TestImplementCLI(unittest.TestCase):
         repo, args, base, correction = self.make_correction_repo(code)
         file = correction / "src/a.py"
         file.write_text("v = 2\n")
-        rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", "verify-correction",
-                                       "t1", "--base", base, "--worktree", str(correction))
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
         self.assertEqual(rc, 1, (report, err))
         self.assertEqual(report["status"], "correction_changed")
         self.assertEqual(file.read_text(), "v = 3\n")
@@ -730,28 +731,27 @@ class TestImplementCLI(unittest.TestCase):
         repo, args, base, correction = self.make_correction_repo()
         file = correction / "src/a.py"
         file.write_text("v = 2\n")
-        task = ("--mode", "no-commit", "verify-correction", "t1", "--base", base)
-        call = (*task, "--worktree", str(correction))
+        call = dirty_correction_args(base, correction)
         worker = git(repo, "worktree", "list", "--porcelain").splitlines()
         normal_root = next(row.removeprefix("worktree ") for row in worker
                            if row.startswith("worktree ") and row.endswith("/demo-plan/t1"))
         foreign = self.make_repo(make_plan()).resolve()
         for other in (repo.resolve(), correction / "src", foreign, Path(normal_root)):
             with self.subTest(other=other):
-                rc, report, err = self.run_cli(repo, *args, *task, "--worktree", str(other))
+                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, other))
                 self.assertEqual(rc, 1, (report, err))
                 self.assertEqual(report["status"], "invalid_correction_worktree")
                 self.assertEqual(report["checks"], [])
 
         git(Path(normal_root), "branch", "-m", "renamed-normal-task")
-        rc, report, err = self.run_cli(repo, *args, *task, "--worktree", normal_root)
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, normal_root))
         self.assertEqual(rc, 1, (report, err))
         self.assertEqual(report["status"], "invalid_correction_worktree")
 
         alias = correction.parent / "alias"
         alias.symlink_to(correction, target_is_directory=True)
         for spelling in (alias, alias / ".." / correction.name):
-            rc, report, err = self.run_cli(repo, *args, *task, "--worktree", str(spelling))
+            rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, spelling))
             self.assertEqual(rc, 1, (report, err))
             self.assertEqual(report["status"], "invalid_correction_worktree")
 
@@ -785,8 +785,7 @@ class TestImplementCLI(unittest.TestCase):
                 "value = Path('src/a.py').read_text().strip(); "
                 "time.sleep(10 if value == 'v = 2' else 0); sys.exit(value == 'v = 3')")
         repo, args, base, correction = self.make_correction_repo(code, timeout=1)
-        call = ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
-                "--worktree", str(correction))
+        call = dirty_correction_args(base, correction)
         file = correction / "src/a.py"
         for value, timed_out in ((2, True), (3, False)):
             with self.subTest(value=value):
@@ -853,11 +852,7 @@ class TestImplementCLI(unittest.TestCase):
     def test_fresh_execution_pins_selected_branch_and_reports_older_fork(self):
         repo, fork, baseline, main_tip = self.make_range_repo()
         before = git(repo, "rev-list", "--all", "--count")
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--mode", "full",
-            "--branch", "execplan/integration/demo-plan", "worktree", "create", "t1",
-            "--start-execution", baseline,
-        )
+        rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
         self.assertEqual(rc, 0, err)
         self.assertEqual(result["status"], "created")
         self.assertEqual(result["base_sha"], baseline)
@@ -915,6 +910,15 @@ class TestImplementCLI(unittest.TestCase):
                 self.assertEqual(git(repo, "config", "--local", "--list"), before_config)
                 self.assertFalse((repo.parent / f"{repo.name}.worktrees").exists())
 
+    def assert_start_rejected(self, repo, target):
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
+            "worktree", "create", "t1", "--start-execution", target,
+        )
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "start_rejected")
+        return result
+
     def test_fresh_start_rejects_changed_plan_prose_without_switching_or_config(self):
         repo = self.make_repo(make_plan())
         source = git(repo, "rev-parse", "HEAD")
@@ -928,12 +932,7 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "checkout", "main")
         before = git(repo, "rev-parse", "HEAD")
         config = git(repo, "config", "--local", "--list")
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
-            "worktree", "create", "t1", "--start-execution", target,
-        )
-        self.assertEqual(rc, 1, err)
-        self.assertEqual(result["status"], "start_rejected")
+        result = self.assert_start_rejected(repo, target)
         self.assertIn("contract", result["reason"])
         self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
         self.assertEqual(git(repo, "branch", "--show-current"), "main")
@@ -974,20 +973,12 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "config", "branch.execplan/integration/demo-plan.execplanForkPoint", source)
         git(repo, "checkout", "main")
         before = git(repo, "rev-parse", "HEAD")
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
-            "worktree", "create", "t1", "--start-execution", target,
-        )
-        self.assertEqual(rc, 1, err)
-        self.assertEqual(result["status"], "start_rejected")
+        self.assert_start_rejected(repo, target)
         self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
 
     def test_clone_without_local_baseline_keeps_range_unknown(self):
         repo, _fork, baseline, _main_tip = self.make_range_repo()
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline,
-        )
+        rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
         self.assertEqual(rc, 0, err)
         clone = repo.parent / "clone"
         subprocess.run(["git", "clone", "--quiet", str(repo), str(clone)], check=True, capture_output=True)
@@ -998,10 +989,7 @@ class TestImplementCLI(unittest.TestCase):
 
     def test_global_fork_config_is_not_used_as_local_range_evidence(self):
         repo, _fork, baseline, _main_tip = self.make_range_repo()
-        rc, _created, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline,
-        )
+        rc, _created, err = self.run_cli(repo, *start_execution_args(baseline))
         self.assertEqual(rc, 0, err)
         git(repo, "config", "--local", "--unset-all",
             "branch.execplan/integration/demo-plan.execplanForkPoint")
@@ -1065,15 +1053,30 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(frontier["review_range"]["relationship"], "newer_fork")
 
-    def test_interrupted_fork_write_reports_leftovers_and_identical_retry_recovers(self):
-        repo, _fork, baseline, _main_tip = self.make_range_repo()
-        git(repo, "config", "--local", "--unset-all",
-            "branch.execplan/integration/demo-plan.execplanForkPoint")
-        spec = importlib.util.spec_from_file_location("execplan_implement_interrupted", CLI)
+    def load_implementation(self, name):
+        spec = importlib.util.spec_from_file_location(name, CLI)
         self.assertIsNotNone(spec)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
+        return module
+
+    def run_with_config_hook(self, repo, module, argv, hook):
+        output = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with mock.patch.object(module, "_git_config_set", side_effect=hook), contextlib.redirect_stdout(output):
+                rc = module.main(argv)
+        finally:
+            os.chdir(original_cwd)
+        return rc, output
+
+    def test_interrupted_fork_write_reports_leftovers_and_identical_retry_recovers(self):
+        repo, _fork, baseline, _main_tip = self.make_range_repo()
+        git(repo, "config", "--local", "--unset-all",
+            "branch.execplan/integration/demo-plan.execplanForkPoint")
+        module = self.load_implementation("execplan_implement_interrupted")
         original = module._git_config_set
 
         def fail_fork(cwd: Path, key: str, value: str, *, append: bool = False) -> None:
@@ -1081,16 +1084,8 @@ class TestImplementCLI(unittest.TestCase):
                 raise module.UsageError("injected interrupted fork write")
             original(cwd, key, value, append=append)
 
-        argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-                "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
-        output = io.StringIO()
-        original_cwd = Path.cwd()
-        try:
-            os.chdir(repo)
-            with mock.patch.object(module, "_git_config_set", side_effect=fail_fork), contextlib.redirect_stdout(output):
-                rc = module.main(argv)
-        finally:
-            os.chdir(original_cwd)
+        argv = start_execution_args(baseline)
+        rc, output = self.run_with_config_hook(repo, module, argv, fail_fork)
         result = json.loads(output.getvalue())
         self.assertEqual(rc, 1)
         self.assertEqual(result["status"], "start_interrupted")
@@ -1106,11 +1101,7 @@ class TestImplementCLI(unittest.TestCase):
         repo, _fork, baseline, main_tip = self.make_range_repo()
         git(repo, "config", "--local", "--unset-all",
             "branch.execplan/integration/demo-plan.execplanForkPoint")
-        spec = importlib.util.spec_from_file_location("execplan_implement_moving_tip", CLI)
-        self.assertIsNotNone(spec)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
+        module = self.load_implementation("execplan_implement_moving_tip")
         original = module._git_config_set
         moved = False
 
@@ -1121,16 +1112,8 @@ class TestImplementCLI(unittest.TestCase):
                 module._git(["update-ref", "refs/heads/execplan/integration/demo-plan", main_tip], cwd=cwd, check=True)
                 moved = True
 
-        argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-                "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
-        output = io.StringIO()
-        original_cwd = Path.cwd()
-        try:
-            os.chdir(repo)
-            with mock.patch.object(module, "_git_config_set", side_effect=move_after_fork), contextlib.redirect_stdout(output):
-                rc = module.main(argv)
-        finally:
-            os.chdir(original_cwd)
+        argv = start_execution_args(baseline)
+        rc, output = self.run_with_config_hook(repo, module, argv, move_after_fork)
         result = json.loads(output.getvalue())
         self.assertEqual(rc, 1)
         self.assertEqual(result["status"], "integration_changed")
@@ -1149,11 +1132,7 @@ class TestImplementCLI(unittest.TestCase):
                 repo, _fork, baseline, _main_tip = self.make_range_repo()
                 prefix = "branch.execplan/integration/demo-plan."
                 git(repo, "config", "--local", "--unset-all", prefix + "execplanForkPoint")
-                spec = importlib.util.spec_from_file_location("execplan_implement_concurrent_metadata", CLI)
-                self.assertIsNotNone(spec)
-                module = importlib.util.module_from_spec(spec)
-                sys.modules[spec.name] = module
-                spec.loader.exec_module(module)
+                module = self.load_implementation("execplan_implement_concurrent_metadata")
                 original = module._git_config_set
 
                 def inject_concurrent_value(cwd: Path, key: str, value: str, **kwargs) -> None:
@@ -1161,16 +1140,8 @@ class TestImplementCLI(unittest.TestCase):
                         git(cwd, "config", "--local", "--add", key, foreign)
                     original(cwd, key, value, **kwargs)
 
-                argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-                        "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
-                output = io.StringIO()
-                original_cwd = Path.cwd()
-                try:
-                    os.chdir(repo)
-                    with mock.patch.object(module, "_git_config_set", side_effect=inject_concurrent_value), contextlib.redirect_stdout(output):
-                        rc = module.main(argv)
-                finally:
-                    os.chdir(original_cwd)
+                argv = start_execution_args(baseline)
+                rc, output = self.run_with_config_hook(repo, module, argv, inject_concurrent_value)
 
                 self.assertIn(foreign, git(repo, "config", "--local", "--get-all", prefix + suffix).splitlines())
                 self.assertEqual(rc, 1)

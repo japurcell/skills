@@ -76,31 +76,26 @@ class TestTestAll(unittest.TestCase):
             timeout=15, **kwargs,
         )
 
-    def test_help_works_without_suite_dependencies(self):
+    def run_without_dependencies(self, flag):
         with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run(
-                [sys.executable, str(RUNNER), "--help"],
+            return subprocess.run(
+                [sys.executable, str(RUNNER), flag],
                 cwd=directory,
                 env={**os.environ, "PATH": directory},
                 capture_output=True,
                 text=True,
                 timeout=5,
             )
+
+    def test_help_works_without_suite_dependencies(self):
+        result = self.run_without_dependencies("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--list", result.stdout)
         self.assertIn("143 SIGTERM", result.stdout)
         self.assertEqual(result.stderr, "")
 
     def test_list_covers_maintained_suites_without_running_them(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result = subprocess.run(
-                [sys.executable, str(RUNNER), "--list"],
-                cwd=directory,
-                env={**os.environ, "PATH": directory},
-                capture_output=True,
-                text=True,
-                timeout=5,
-            )
+        result = self.run_without_dependencies("--list")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         commands = [shlex.split(line) for line in result.stdout.splitlines()]
@@ -229,16 +224,25 @@ class TestTestAll(unittest.TestCase):
                 self.fail(f"Fixture never became ready: {path}")
             time.sleep(0.01)
 
+    def start_long_suite(self, body):
+        root, env = self.fixture()
+        (root / "scripts/tests/installers/test-addy-install.sh").write_text(
+            "exec python3 scripts/long-running.py\n", encoding="utf-8"
+        )
+        (root / "scripts/long-running.py").write_text(
+            "import os, pathlib, signal, subprocess, sys, time\n"
+            "pathlib.Path('suite-pid').write_text(str(os.getpid()))\n"
+            + body,
+            encoding="utf-8",
+        )
+        process = self.start_fixture(root, env)
+        self.wait_for_file(root / "descendant-ready", process)
+        return root, process
+
     def test_signals_stop_active_suite_and_its_descendant(self):
         for signum in (signal.SIGINT, signal.SIGTERM):
             with self.subTest(signal=signum):
-                root, env = self.fixture()
-                (root / "scripts/tests/installers/test-addy-install.sh").write_text(
-                    "exec python3 scripts/long-running.py\n", encoding="utf-8"
-                )
-                (root / "scripts/long-running.py").write_text(
-                    "import os, pathlib, signal, subprocess, sys, time\n"
-                    "pathlib.Path('suite-pid').write_text(str(os.getpid()))\n"
+                root, process = self.start_long_suite(
                     "child = subprocess.Popen([sys.executable, '-c', '''\n"
                     "import pathlib, signal, sys, time\n"
                     "def stop(signum, frame):\n"
@@ -255,10 +259,7 @@ class TestTestAll(unittest.TestCase):
                     "signal.signal(signal.SIGINT, stop)\n"
                     "signal.signal(signal.SIGTERM, stop)\n"
                     "while True: time.sleep(0.1)\n",
-                    encoding="utf-8",
                 )
-                process = self.start_fixture(root, env)
-                self.wait_for_file(root / "descendant-ready", process)
                 process.send_signal(signum)
                 stdout, stderr = process.communicate(timeout=8)
                 self.assertEqual(process.returncode, 128 + signum, stderr)
@@ -270,13 +271,7 @@ class TestTestAll(unittest.TestCase):
     def test_cleanup_deadline_and_second_interrupt_kill_orphaned_descendant(self):
         for force in (False, True):
             with self.subTest(second_interrupt=force):
-                root, env = self.fixture()
-                (root / "scripts/tests/installers/test-addy-install.sh").write_text(
-                    "exec python3 scripts/long-running.py\n", encoding="utf-8"
-                )
-                (root / "scripts/long-running.py").write_text(
-                    "import os, pathlib, signal, subprocess, sys, time\n"
-                    "pathlib.Path('suite-pid').write_text(str(os.getpid()))\n"
+                root, process = self.start_long_suite(
                     "def stop(signum, frame):\n"
                     "    pathlib.Path('leader-stopped').touch()\n"
                     "    sys.exit(0)\n"
@@ -288,10 +283,7 @@ class TestTestAll(unittest.TestCase):
                     "pathlib.Path('descendant-ready').touch()\n"
                     "while True: time.sleep(0.1)\n'''])\n"
                     "while True: time.sleep(0.1)\n",
-                    encoding="utf-8",
                 )
-                process = self.start_fixture(root, env)
-                self.wait_for_file(root / "descendant-ready", process)
                 started = time.monotonic()
                 process.send_signal(signal.SIGINT)
                 self.wait_for_file(root / "leader-stopped", process)

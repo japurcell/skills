@@ -205,8 +205,10 @@ def _load_catalog_facts(*, strict_json=False):
             if not isinstance(row, dict) or not required.issubset(row):
                 raise RouteError(f"{DATA.name}: malformed price row for {model!r}")
             condition = row["condition"]
-            match = re.fullmatch(r"([≤>])([0-9]+)K", condition) if isinstance(condition, str) else None
-            promo = re.fullmatch(r"promotional (through|before) ([0-9]{4}-[0-9]{2}-[0-9]{2})", condition) if isinstance(condition, str) else None
+            match = promo = None
+            if isinstance(condition, str):
+                match = re.fullmatch(r"([≤>])([0-9]+)K", condition)
+                promo = re.fullmatch(r"promotional (through|before) ([0-9]{4}-[0-9]{2}-[0-9]{2})", condition)
             if condition != "default" and match is None and promo is None:
                 raise RouteError(f"{DATA.name}: unsupported price condition {condition!r}")
             values = {key: row[key] for key in ("input", "cached_input", "cache_write", "output")}
@@ -337,7 +339,7 @@ def _cost(candidate, rates, usage):
     return round(total, 10), []
 
 
-def _default_pairs(defaults, name):
+def _validated_default(defaults, name):
     matching = [item for item in defaults if isinstance(item, dict) and item.get("name") == name]
     if len(matching) != 1 or not isinstance(matching[0].get("alternatives"), list):
         raise RouteError(f"{DATA.name}: exactly one valid {name} default is required")
@@ -345,7 +347,12 @@ def _default_pairs(defaults, name):
     if any(not isinstance(pair, dict) or set(pair) != {"model", "effort"} or
            not isinstance(pair["model"], str) or pair["effort"] not in EFFORT_ORDER for pair in pairs):
         raise RouteError(f"{DATA.name}: invalid {name} configuration")
-    return [(pair["model"], pair["effort"]) for pair in pairs]
+    return matching[0], [(pair["model"], pair["effort"]) for pair in pairs]
+
+
+def _default_pairs(defaults, name):
+    _, pairs = _validated_default(defaults, name)
+    return pairs
 
 
 def validate_catalog() -> list[str]:
@@ -370,11 +377,10 @@ def validate_catalog() -> list[str]:
     for name in ("Planning", "Bounded work", "Budget review", "General work",
                  "Demanding review", "Demanding autonomous work"):
         try:
-            pairs = _default_pairs(defaults, name)
+            default, pairs = _validated_default(defaults, name)
         except RouteError as error:
             errors.append(str(error))
             continue
-        default = next(item for item in defaults if isinstance(item, dict) and item.get("name") == name)
         tier = default.get("tier")
         if tier not in TIERS:
             errors.append(f"{DATA.name}: invalid tier for {name} default")
@@ -384,11 +390,11 @@ def validate_catalog() -> list[str]:
             for row in eligible if TIER_RANK[row["tier"]] >= TIER_RANK[tier]
             for effort in row["efforts"]
         }
-        seen = set()
+        preferences = {}
         for model, effort in pairs:
-            if model in seen:
+            if model in preferences:
                 errors.append(f"{name} default: duplicate preference for {model!r}")
-            seen.add(model)
+            preferences[model] = effort
             if model not in known_models:
                 errors.append(f"{name} default: unknown model {model!r}")
             elif model not in eligible_models:
@@ -398,7 +404,7 @@ def validate_catalog() -> list[str]:
                     f"{name} default: {model!r} does not support {effort} at {tier} or higher"
                 )
         for row_tier, order in positions.items():
-            shared = [model for model in dict.fromkeys(model for model, _ in pairs) if model in order]
+            shared = [model for model in preferences if model in order]
             if shared != sorted(shared, key=order.__getitem__):
                 errors.append(f"{name} default: preference order disagrees with {row_tier} tier: "
                               + ", ".join(shared))
@@ -559,7 +565,7 @@ def route(request):
         reason += f"; exact model choice overrides the {start} minimum and routes at {tier}"
     if tier is None:
         diagnostics = _format_diagnostics(
-            constraints.get("models"), {candidate["model"] for candidate in all_candidates},
+            requested_models, {candidate["model"] for candidate in all_candidates},
             policy_rejections, candidate_rejections, policy)
         return {"route_available": False, "availability_verified": False, "floor": floor,
                 "tier": None, "model": None, "reasoning_effort": None,
@@ -690,18 +696,11 @@ def main():
                       help="task.review; omit for no review")
     task.add_argument("--selected-tier", choices=TIERS,
                       help="task.selected_tier minimum tier (Fast, Standard, Premium)")
-    task.add_argument("--risk", dest="risk_flags", action=_StoreNamedFlag, value=True,
-                      choices=RISK_CHOICES, metavar="NAME",
-                      help="set task.risks.NAME true; repeatable")
-    task.add_argument("--no-risk", dest="risk_flags", action=_StoreNamedFlag, value=False,
-                      choices=RISK_CHOICES, metavar="NAME",
-                      help="set task.risks.NAME false; repeatable")
-    task.add_argument("--failure", dest="failure_flags", action=_StoreNamedFlag, value=True,
-                      choices=FAILURE_CHOICES, metavar="NAME",
-                      help="set task.failure.NAME true; repeatable")
-    task.add_argument("--no-failure", dest="failure_flags", action=_StoreNamedFlag, value=False,
-                      choices=FAILURE_CHOICES, metavar="NAME",
-                      help="set task.failure.NAME false; repeatable")
+    for name, field, choices in (("risk", "risks", RISK_CHOICES), ("failure", "failure", FAILURE_CHOICES)):
+        for prefix, value in (("", True), ("no-", False)):
+            task.add_argument(f"--{prefix}{name}", dest=f"{name}_flags", action=_StoreNamedFlag,
+                              value=value, choices=choices, metavar="NAME",
+                              help=f"set task.{field}.NAME {str(value).lower()}; repeatable")
     for flag, value in (("--prior-important-miss", True), ("--no-prior-important-miss", False)):
         task.add_argument(flag, dest="prior_important_miss", action="store_const", const=value,
                           default=None, help=f"set task.prior_important_miss {str(value).lower()}")

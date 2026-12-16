@@ -72,6 +72,10 @@ def _loads_strict_json(raw: str, source: str) -> Any:
         raise UsageError(f"{source}: invalid JSON: {exc}") from exc
 
 
+def _is_full_sha(value: Any) -> bool:
+    return isinstance(value, str) and SHA_RE.fullmatch(value) is not None
+
+
 def _is_int(value: Any) -> bool:
     return type(value) is int
 
@@ -783,13 +787,9 @@ def _find_dec_anchors(plan_md: str) -> set[str]:
     heading_re = re.compile(r"^\s{0,3}#{1,6}\s+(DEC-[0-9]{2,4})\b")
     list_re = re.compile(r"^\s*[-*+]\s+(DEC-[0-9]{2,4}):")
     for line in plan_md.splitlines():
-        m1 = heading_re.match(line)
-        if m1:
-            anchors.add(m1.group(1))
-            continue
-        m2 = list_re.match(line)
-        if m2:
-            anchors.add(m2.group(1))
+        match = heading_re.match(line) or list_re.match(line)
+        if match:
+            anchors.add(match.group(1))
     return anchors
 
 
@@ -1003,14 +1003,14 @@ def _validated_task_receipt_sha(receipt: dict[str, Any], task: dict[str, Any]) -
         raise ValueError("task receipt header mismatch")
     if receipt.get("outcome") != "pass":
         raise ValueError("task receipt outcome is not pass")
-    if not isinstance(receipt.get("base_sha"), str) or not SHA_RE.fullmatch(receipt["base_sha"]):
+    if not _is_full_sha(receipt.get("base_sha")):
         raise ValueError("invalid task receipt base_sha")
     tested_sha = receipt.get("tested_sha")
     dirty = receipt.get("dirty")
     if tested_sha is None:
         if dirty is not True:
             raise ValueError("task receipt with null tested_sha must be dirty")
-    elif not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha) or dirty is not False:
+    elif not _is_full_sha(tested_sha) or dirty is not False:
         raise ValueError("invalid committed task receipt tested_sha/dirty state")
     if receipt.get("outputs") != task["outputs"]:
         raise ValueError("task receipt outputs mismatch")
@@ -1060,7 +1060,7 @@ def _validated_milestone_receipt_status(
     """Validate receipt check evidence and derive status from declared checks."""
     if not (_is_int(receipt.get("schema_version")) and receipt.get("schema_version") == 1):
         raise ValueError("unsupported receipt schema_version")
-    if not isinstance(receipt.get("tested_sha"), str) or not SHA_RE.fullmatch(receipt["tested_sha"]):
+    if not _is_full_sha(receipt.get("tested_sha")):
         raise ValueError("invalid tested_sha")
     if repo_root is not None and not _git_is_commit(repo_root, receipt["tested_sha"]):
         raise ValueError("milestone tested_sha is not a commit")
@@ -1068,8 +1068,7 @@ def _validated_milestone_receipt_status(
     if not isinstance(task_receipts, dict) or not all(
         isinstance(task_id, str)
         and task_id in member_task_ids
-        and isinstance(sha, str)
-        and SHA_RE.fullmatch(sha)
+        and _is_full_sha(sha)
         and task_receipt_shas.get(task_id) == sha
         for task_id, sha in task_receipts.items()
     ):
@@ -1115,8 +1114,7 @@ def _validated_milestone_receipt_status(
             if any(check.get(key) is not None for key in ("tested_sha", "ref", "summary")):
                 raise ValueError("pending external check has completed evidence")
         elif (
-            not isinstance(check.get("tested_sha"), str)
-            or not SHA_RE.fullmatch(check["tested_sha"])
+            not _is_full_sha(check.get("tested_sha"))
             or not _is_nonempty_str(check.get("ref"))
             or ("summary" in check and check["summary"] is not None and not isinstance(check["summary"], str))
         ):
@@ -1142,19 +1140,11 @@ def _validated_milestone_receipt_status(
     derived = "met" if not pending and not failed and all_member_tasks_recorded else "open"
     if receipt.get("status") != derived:
         raise ValueError("receipt status contradicts check evidence")
-    raw_pending = receipt.get("pending_checks")
-    raw_failed = receipt.get("failed_checks")
-    if (
-        not isinstance(raw_pending, list)
-        or not all(isinstance(cid, str) for cid in raw_pending)
-        or len(raw_pending) != len(set(raw_pending))
-        or set(raw_pending) != set(pending)
-        or not isinstance(raw_failed, list)
-        or not all(isinstance(cid, str) for cid in raw_failed)
-        or len(raw_failed) != len(set(raw_failed))
-        or set(raw_failed) != set(failed)
-    ):
-        raise ValueError("receipt pending/failed check lists contradict check evidence")
+    for key, expected_ids in (("pending_checks", pending), ("failed_checks", failed)):
+        ids = receipt.get(key)
+        if (not isinstance(ids, list) or not all(isinstance(cid, str) for cid in ids)
+                or len(ids) != len(set(ids)) or set(ids) != set(expected_ids)):
+            raise ValueError("receipt pending/failed check lists contradict check evidence")
     return derived, pending, failed
 
 
@@ -1290,6 +1280,15 @@ def cmd_init(args: argparse.Namespace) -> int:
         "Pending implementation.\n"
     )
 
+    def scaffold_check(check_id: str) -> dict[str, Any]:
+        return {
+            "id": check_id,
+            "runner": "local",
+            "cmd": ["python3", "-c", "print('ok')"],
+            "cwd": ".",
+            "timeout_seconds": 120,
+        }
+
     plan_json = {
         "schema_version": 1,
         "slug": slug,
@@ -1299,15 +1298,7 @@ def cmd_init(args: argparse.Namespace) -> int:
                 "id": "m1",
                 "title": "Milestone 1",
                 "prerequisites": [],
-                "required_checks": [
-                    {
-                        "id": "m1-check",
-                        "runner": "local",
-                        "cmd": ["python3", "-c", "print('ok')"],
-                        "cwd": ".",
-                        "timeout_seconds": 120,
-                    }
-                ],
+                "required_checks": [scaffold_check("m1-check")],
             }
         ],
         "tasks": [
@@ -1318,15 +1309,7 @@ def cmd_init(args: argparse.Namespace) -> int:
                 "prerequisites": [],
                 "write_scope": ["src/example.py"],
                 "outputs": ["src/example.py"],
-                "required_checks": [
-                    {
-                        "id": "t1-check",
-                        "runner": "local",
-                        "cmd": ["python3", "-c", "print('ok')"],
-                        "cwd": ".",
-                        "timeout_seconds": 120,
-                    }
-                ],
+                "required_checks": [scaffold_check("t1-check")],
                 "decision_refs": ["DEC-01"],
                 "brief_file": None,
                 "stop_condition": "Stop after initial task outputs and checks pass.",
@@ -1366,6 +1349,13 @@ def _verify_scaffold_destination(dir_fd: int, plan_dir: Path, name: str) -> None
         raise OSError(f"scaffold destination is no longer an unlinked regular file: {plan_dir / name}")
 
 
+def _write_scaffold_content(fd: int, content: str) -> None:
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
 def _atomic_write_scaffold_windows(plan_dir: Path, name: str, content: str) -> None:
     physical_dir = plan_dir.resolve(strict=True)
     _assert_no_reparse_components(physical_dir)
@@ -1384,16 +1374,13 @@ def _atomic_write_scaffold_windows(plan_dir: Path, name: str, content: str) -> N
     verify_destination()
     fd, temp_path = tempfile.mkstemp(prefix=f".{name}.", dir=physical_dir)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_scaffold_content(fd, content)
         _assert_no_reparse_components(physical_dir)
         current = plan_dir.resolve(strict=True)
         current_info = current.stat()
         if (
             not os.path.samefile(current, physical_dir)
-            or (current_info.st_dev, current_info.st_ino) != (opened_dir.st_dev, opened_dir.st_ino)
+            or not os.path.samestat(current_info, opened_dir)
         ):
             raise OSError(f"plan directory changed during scaffold: {plan_dir}")
         verify_destination()
@@ -1420,7 +1407,7 @@ def _atomic_write_scaffold(plan_dir: Path, name: str, content: str) -> None:
         if (
             not stat.S_ISDIR(opened_dir.st_mode)
             or not stat.S_ISDIR(current_dir.st_mode)
-            or (opened_dir.st_dev, opened_dir.st_ino) != (current_dir.st_dev, current_dir.st_ino)
+            or not os.path.samestat(opened_dir, current_dir)
         ):
             raise OSError(f"plan directory changed during scaffold: {plan_dir}")
 
@@ -1440,10 +1427,7 @@ def _atomic_write_scaffold(plan_dir: Path, name: str, content: str) -> None:
         else:
             raise OSError(f"could not allocate temporary scaffold file in {plan_dir}")
 
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
+        _write_scaffold_content(fd, content)
         _verify_scaffold_destination(dir_fd, plan_dir, name)
         os.replace(temp_name, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
         os.fsync(dir_fd)
@@ -1489,6 +1473,20 @@ def cmd_validate(args: argparse.Namespace) -> int:
     else:
         _print_validation_errors(plan_rel, errors)
     return 0 if valid else 1
+
+
+def _receipt_directory_ok(path: Path, relative: str, malformed: list[str]) -> bool:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        malformed.append(relative)
+        return False
+    if not _is_plain_directory(info):
+        malformed.append(relative)
+        return False
+    return True
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -1542,31 +1540,10 @@ def cmd_status(args: argparse.Namespace) -> int:
                 else:
                     malformed_receipts.append(rel_inside)
                 break
-    else:
-        receipts_root = abs_plan_dir / "receipts"
-        try:
-            receipts_root_info = receipts_root.lstat()
-        except FileNotFoundError:
-            receipts_root_info = None
-        except OSError:
-            receipts_root_info = None
-            malformed_receipts.append("receipts")
-        receipts_root_ok = receipts_root_info is not None and _is_plain_directory(receipts_root_info)
-        if receipts_root_info is not None and not receipts_root_ok:
-            malformed_receipts.append("receipts")
+    elif _receipt_directory_ok(abs_plan_dir / "receipts", "receipts", malformed_receipts):
         for directory, declared_ids, receipts in receipt_groups:
-            if not receipts_root_ok:
-                continue
             receipt_dir = abs_plan_dir / directory
-            try:
-                directory_info = receipt_dir.lstat()
-            except FileNotFoundError:
-                continue
-            except OSError:
-                malformed_receipts.append(directory.rstrip("/"))
-                continue
-            if not _is_plain_directory(directory_info):
-                malformed_receipts.append(directory.rstrip("/"))
+            if not _receipt_directory_ok(receipt_dir, directory.rstrip("/"), malformed_receipts):
                 continue
             try:
                 paths = sorted(receipt_dir.iterdir())
@@ -1660,14 +1637,9 @@ def cmd_status(args: argparse.Namespace) -> int:
                 plan_rel=plan_rel,
                 plan_data=data,
             )
-            tested_sha = rec.get("tested_sha")
+            tested_sha = rec["tested_sha"]
             stale = False
-            if (
-                compare_sha is not None
-                and repo_root is not None
-                and isinstance(tested_sha, str)
-                and SHA_RE.match(tested_sha)
-            ):
+            if compare_sha is not None and repo_root is not None:
                 stale = not _is_code_tree_equivalent(repo_root, plan_rel, data, tested_sha, compare_sha)
             milestone_statuses.append({
                 "id": mid,
@@ -1755,17 +1727,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--force", action="store_true", help="Overwrite existing plan.md and plan.json.")
     p_init.set_defaults(func=cmd_init)
 
-    p_val = sub.add_parser("validate", help="Validate plan.json and authoring references.", allow_abbrev=False)
-    p_val.add_argument("plan_dir", help="Plan directory path.")
-    p_val.add_argument("--rev", default=None, help="Git revision to validate instead of working tree.")
-    p_val.add_argument("--json", action="store_true", help="Emit structured JSON output.")
-    p_val.set_defaults(func=cmd_validate)
-
-    p_stat = sub.add_parser("status", help="Derive progress from plan.json and receipts.", allow_abbrev=False)
-    p_stat.add_argument("plan_dir", help="Plan directory path.")
-    p_stat.add_argument("--rev", default=None, help="Git revision to inspect instead of working tree.")
-    p_stat.add_argument("--json", action="store_true", help="Emit structured JSON output.")
-    p_stat.set_defaults(func=cmd_status)
+    for command, description, action, handler in (
+        ("validate", "Validate plan.json and authoring references.", "validate", cmd_validate),
+        ("status", "Derive progress from plan.json and receipts.", "inspect", cmd_status),
+    ):
+        reader = sub.add_parser(command, help=description, allow_abbrev=False)
+        reader.add_argument("plan_dir", help="Plan directory path.")
+        reader.add_argument("--rev", default=None, help=f"Git revision to {action} instead of working tree.")
+        reader.add_argument("--json", action="store_true", help="Emit structured JSON output.")
+        reader.set_defaults(func=handler)
 
     return parser
 

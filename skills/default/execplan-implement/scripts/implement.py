@@ -94,6 +94,10 @@ def _loads_strict_json(raw: str, source: str) -> Any:
         raise UsageError(f"{source}: invalid JSON: {exc}") from exc
 
 
+def _is_full_sha(value: Any) -> bool:
+    return isinstance(value, str) and SHA_RE.fullmatch(value) is not None
+
+
 def _is_int(value: Any) -> bool:
     return type(value) is int
 
@@ -814,9 +818,12 @@ def _decode_git_paths(output: bytes) -> list[str]:
     return [os.fsdecode(path) for path in output.split(b"\0") if path]
 
 
+def _git_paths(cwd: Path, *args: str) -> list[str]:
+    return _decode_git_paths(_git(list(args), cwd=cwd, check=True).stdout)
+
+
 def _git_diff_names(cwd: Path, rev_a: str, rev_b: str) -> list[str]:
-    proc = _git(["diff", *_CHANGED_PATH_OPTIONS, rev_a, rev_b], cwd=cwd, check=True)
-    return _decode_git_paths(proc.stdout)
+    return _git_paths(cwd, "diff", *_CHANGED_PATH_OPTIONS, rev_a, rev_b)
 
 
 def _git_path_exists_at_rev(cwd: Path, rev: str, rel_path: str) -> bool:
@@ -883,8 +890,7 @@ def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
             record = None
         if (isinstance(record, dict) and record.get("branch") == branch
                 and record.get("plan_path") == plan_rel and record.get("slug") == plan["slug"]
-                and isinstance(record.get("initial_sha"), str)
-                and SHA_RE.fullmatch(record["initial_sha"])):
+                and _is_full_sha(record.get("initial_sha"))):
             expected = _contract_blob_ids(repo, record["initial_sha"], plan_rel, plan)
             current = _contract_blob_ids(repo, head, plan_rel, plan)
             if expected is not None and current == expected and record.get("blob_ids") == expected:
@@ -1243,6 +1249,15 @@ def _plan_changed(repo_root: Path, plan_rel: str, before: str, after: str) -> bo
     )
 
 
+def _head_with_unchanged_plan(repo_root: Path, plan_rel: str, before: str) -> str | None:
+    current = _git_head_sha(repo_root)
+    return None if _plan_changed(repo_root, plan_rel, before, current) else current
+
+
+def _find_by_id(rows: list[dict[str, Any]], item_id: str) -> dict[str, Any] | None:
+    return next((row for row in rows if row["id"] == item_id), None)
+
+
 def _task_receipt_rel(plan_rel: str, task_id: str) -> str:
     return f"{plan_rel}/receipts/tasks/{task_id}.json"
 
@@ -1455,8 +1470,8 @@ def _load_milestone_receipt(
     if not _is_nonempty_str(rec.get("recorded_at")):
         errs.append(f"milestone {mid} receipt missing recorded_at")
     tested_sha = rec.get("tested_sha")
-    if (not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
-            or _git_object_type(main_repo_root, tested_sha) != b"commit"):
+    valid_sha = _is_full_sha(tested_sha)
+    if not valid_sha or _git_object_type(main_repo_root, tested_sha) != b"commit":
         errs.append(f"milestone {mid} receipt tested_sha must identify a commit")
 
     member_tasks = {t["id"]: t for t in plan["tasks"] if t["milestone"] == mid}
@@ -1468,7 +1483,7 @@ def _load_milestone_receipt(
         for tid in sorted(member_tasks.keys() - tr.keys()):
             errs.append(f"milestone {mid} receipt missing valid task_receipts entry for {tid}")
     for tid, sha in tr.items():
-        if tid not in member_tasks or not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
+        if tid not in member_tasks or not _is_full_sha(sha):
             errs.append(f"milestone {mid} receipt has invalid task_receipts entry for {tid}")
             continue
         trec, terrs = _load_merged_task_receipt(main_repo_root, rev, plan_rel, member_tasks[tid])
@@ -1515,8 +1530,7 @@ def _load_milestone_receipt(
                 errs.append(f"milestone {mid} pending check {cid!r} contains recorded evidence")
         else:
             external_sha = rc.get("tested_sha")
-            if (not isinstance(external_sha, str) or not SHA_RE.fullmatch(external_sha)
-                    or not isinstance(tested_sha, str) or not SHA_RE.fullmatch(tested_sha)
+            if (not _is_full_sha(external_sha) or not valid_sha
                     or not _is_nonempty_str(rc.get("ref"))
                     or (rc.get("summary") is not None and not isinstance(rc["summary"], str))
                     or _git_object_type(main_repo_root, external_sha) != b"commit"
@@ -1899,6 +1913,10 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     )
 
 
+def _fork_point_available(repo: Path, sha: str) -> bool:
+    return _is_full_sha(sha) and _git(["cat-file", "-e", f"{sha}^{{commit}}"], cwd=repo).returncode == 0
+
+
 def cmd_worktree_create(args: argparse.Namespace) -> int:
     if args.mode == "read-only":
         raise UsageError("worktree create is blocked in --mode read-only")
@@ -1916,16 +1934,17 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         if _git_has_merge_head(main_repo_root):
             return _emit({"status": "pending_merge", "task_id": task_id}, 1)
 
-        locked_head = _git_head_sha(main_repo_root)
-        if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
+        head_sha = _head_with_unchanged_plan(main_repo_root, plan_rel, head_sha)
+        if head_sha is None:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
-        head_sha = locked_head
 
         # Select the integration branch before evaluating task readiness.
         if args.branch in _PRIMARY_BRANCHES:
             return _emit({"status": "wrong_integration_branch", "actual": args.branch}, 1)
         is_primary_branch = branch in _PRIMARY_BRANCHES
         target_int_branch = args.branch or (f"execplan/integration/{slug}" if is_primary_branch else branch)
+        baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
+        fork_key = f"branch.{target_int_branch}.execplanForkPoint"
         start_record: dict[str, Any] | None = None
         preflight_fork_values: list[str] | None = None
         if args.start_execution is not None:
@@ -1959,15 +1978,12 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             if any(receipt.stdout.strip() for receipt in receipt_results) or worker_refs.stdout.strip() or active_workers:
                 return _emit({"status": "start_rejected", "reason": "prior receipts, worker branches, or registered worktrees prove this is a resume",
                               "branch": target_int_branch, "expected_sha": expected}, 1)
-            baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
             existing, config_error = _git_config_get_all(main_repo_root, baseline_key)
-            fork_key = f"branch.{target_int_branch}.execplanForkPoint"
             fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
             if config_error or fork_error or len(existing) > 1 or len(fork_values) > 1:
                 return _emit({"status": "start_rejected", "reason": "baseline configuration is unreadable or conflicting",
                               "branch": target_int_branch}, 1)
-            if fork_values and (not SHA_RE.fullmatch(fork_values[0]) or
-                                _git(["cat-file", "-e", f"{fork_values[0]}^{{commit}}"], cwd=main_repo_root).returncode != 0):
+            if fork_values and not _fork_point_available(main_repo_root, fork_values[0]):
                 return _emit({"status": "start_rejected", "reason": "fork point is malformed or unavailable",
                               "branch": target_int_branch}, 1)
             preflight_fork_values = fork_values
@@ -1988,7 +2004,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             else:
                 _git(["checkout", "-b", target_int_branch], cwd=main_repo_root, check=True)
                 if is_primary_branch and start_record is None:
-                    _git_config_set(main_repo_root, f"branch.{target_int_branch}.execplanForkPoint", head_sha)
+                    _git_config_set(main_repo_root, fork_key, head_sha)
 
         integration_head = _git_head_sha(main_repo_root)
         plan, errs = _load_plan_from_rev(main_repo_root, integration_head, plan_rel)
@@ -1996,7 +2012,6 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             return _emit_invalid_plan(plan_rel, errs)
         if plan["slug"] != slug:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
-        fork_key = f"branch.{target_int_branch}.execplanForkPoint"
         if start_record is not None:
             actual_branch = _git_current_branch(main_repo_root)
             actual_tip = _git_head_sha(main_repo_root)
@@ -2007,14 +2022,11 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                               "expected_sha": args.start_execution, "worktree": str(main_repo_root)}, 1)
             fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
             if (fork_error or fork_values != preflight_fork_values or len(fork_values) > 1 or
-                    (fork_values and (not SHA_RE.fullmatch(fork_values[0]) or
-                                      _git(["cat-file", "-e", f"{fork_values[0]}^{{commit}}"], cwd=main_repo_root).returncode != 0))):
+                    (fork_values and not _fork_point_available(main_repo_root, fork_values[0]))):
                 return _emit({"status": "start_rejected", "reason": "fork configuration changed or became invalid during branch selection",
                               "branch": actual_branch, "head_sha": actual_tip, "fork_values": fork_values,
                               "worktree": str(main_repo_root)}, 1)
-            baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
             baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
-            encoded_record = json.dumps(start_record, sort_keys=True, separators=(",", ":"))
             if baseline_error or (baseline_values and baseline_values != [encoded_record]):
                 return _emit({"status": "start_rejected", "reason": "baseline changed while selecting branch",
                               "branch": target_int_branch, "head_sha": actual_tip, "worktree": str(main_repo_root)}, 1)
@@ -2027,14 +2039,11 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                               "blockers": readiness_blockers, "worktree": str(main_repo_root)}, 1)
             return _emit({"status": "not_ready", "task_id": task_id, "blockers": readiness_blockers}, 1)
         if start_record is not None:
-            baseline_key = f"branch.{target_int_branch}.execplanBaseline-{slug}"
             baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
             fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
-            encoded_record = json.dumps(start_record, sort_keys=True, separators=(",", ":"))
             if (baseline_error or (baseline_values and baseline_values != [encoded_record]) or
                     fork_error or fork_values != preflight_fork_values or len(fork_values) > 1 or
-                    (fork_values and (not SHA_RE.fullmatch(fork_values[0]) or
-                                      _git(["cat-file", "-e", f"{fork_values[0]}^{{commit}}"], cwd=main_repo_root).returncode != 0))):
+                    (fork_values and not _fork_point_available(main_repo_root, fork_values[0]))):
                 return _emit({"status": "start_rejected", "reason": "baseline or fork configuration changed before acceptance",
                               "branch": target_int_branch, "head_sha": integration_head,
                               "fork_values": fork_values, "baseline_values": baseline_values,
@@ -2060,9 +2069,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             _git_config_set(main_repo_root, fork_key, integration_head)
 
         accepted_fork_values, accepted_fork_error = _git_config_get_all(main_repo_root, fork_key)
-        accepted_baseline_values, accepted_baseline_error = _git_config_get_all(
-            main_repo_root, f"branch.{target_int_branch}.execplanBaseline-{slug}"
-        )
+        accepted_baseline_values, accepted_baseline_error = _git_config_get_all(main_repo_root, baseline_key)
         if start_record is not None and (
             accepted_fork_error or accepted_baseline_error
             or accepted_fork_values != (preflight_fork_values or [args.start_execution])
@@ -2149,9 +2156,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         final_contract = _contract_blob_ids(main_repo_root, final_head, plan_rel, final_plan) if not final_errors else None
         expected_contract = _contract_blob_ids(main_repo_root, integration_head, plan_rel, plan)
         fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
-        baseline_values, baseline_error = _git_config_get_all(
-            main_repo_root, f"branch.{target_int_branch}.execplanBaseline-{slug}"
-        )
+        baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
         if (final_branch != target_int_branch or final_head != integration_head or
                 final_contract != expected_contract or fork_error or baseline_error or
                 fork_values != accepted_fork_values or baseline_values != accepted_baseline_values):
@@ -2254,7 +2259,7 @@ def cmd_worktree_cleanup(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     with _integration_lock(main_repo_root):
-        if _plan_changed(main_repo_root, plan_rel, head_sha, _git_head_sha(main_repo_root)):
+        if _head_with_unchanged_plan(main_repo_root, plan_rel, head_sha) is None:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         ok, payload = _cleanup_slug_worktrees(main_repo_root, slug, force=bool(args.force))
         return _emit(payload, 0 if ok else 1)
@@ -2287,10 +2292,9 @@ def cmd_handback(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     task_id = args.task_id
-    tasks_by_id = {t["id"]: t for t in plan["tasks"]}
-    if task_id not in tasks_by_id:
+    task = _find_by_id(plan["tasks"], task_id)
+    if task is None:
         return _emit({"status": "unknown_task", "task_id": task_id}, 1)
-    task = tasks_by_id[task_id]
 
     wbranch = _worker_branch_name(slug, task_id)
     wt_root = _worker_worktree_path(main_repo_root, slug, task_id)
@@ -2441,15 +2445,18 @@ def cmd_handback(args: argparse.Namespace) -> int:
     return _emit(result, 0)
 
 
-def _git_tree_entries(repo_root: Path, tree: str) -> dict[str, tuple[bytes, str]]:
-    proc = _git(["ls-tree", "-r", "-t", "-z", tree], cwd=repo_root, check=True)
-    entries = {}
-    for record in proc.stdout.split(b"\0"):
+def _git_entry_records(raw: bytes) -> Iterator[tuple[str, bytes, bytes, bytes]]:
+    """ls-tree emits mode/type/oid, ls-files --stage emits mode/oid/stage."""
+    for record in raw.split(b"\0"):
         if record:
             metadata, path = record.split(b"\t", 1)
-            mode, _, oid = metadata.split()
-            entries[os.fsdecode(path)] = (mode, oid.decode("ascii"))
-    return entries
+            mode, second, third = metadata.split()
+            yield os.fsdecode(path), mode, second, third
+
+
+def _git_tree_entries(repo_root: Path, tree: str) -> dict[str, tuple[bytes, str]]:
+    proc = _git(["ls-tree", "-r", "-t", "-z", tree], cwd=repo_root, check=True)
+    return {path: (mode, oid.decode("ascii")) for path, mode, _, oid in _git_entry_records(proc.stdout)}
 
 
 def _checkout_alias_key(path: str) -> str:
@@ -2693,15 +2700,40 @@ def _tracked_checkout_modes(
 ) -> tuple[dict[str, int], set[str]]:
     modes = {}
     executable_changes = set()
-    if os.name != "nt":
-        for path, (expected, _) in entries.items():
-            if expected in (b"100644", b"100755"):
-                state = _checkout_lstat(root, path)
-                if state is not None and stat.S_ISREG(state.st_mode):
-                    modes[path] = stat.S_IMODE(state.st_mode)
-                    if bool(state.st_mode & stat.S_IXUSR) != (expected == b"100755"):
-                        executable_changes.add(path)
+    if os.name == "nt":
+        return modes, executable_changes
+    for path, (expected, _) in entries.items():
+        if expected not in (b"100644", b"100755"):
+            continue
+        state = _checkout_lstat(root, path)
+        if state is None or not stat.S_ISREG(state.st_mode):
+            continue
+        modes[path] = stat.S_IMODE(state.st_mode)
+        if bool(state.st_mode & stat.S_IXUSR) != (expected == b"100755"):
+            executable_changes.add(path)
     return modes, executable_changes
+
+
+def _verify_affected_links(
+    repo: Path, worktree: Path, before: dict[str, tuple[bytes, str]], affected_links: dict[str, str | None],
+) -> None:
+    mismatched = []
+    for link in affected_links:
+        state = _checkout_lstat(worktree, link)
+        if state is None or not stat.S_ISLNK(state.st_mode):
+            mismatched.append(link)
+    if mismatched:
+        raise _CorrectionGate("unsupported_symlink_materialization", paths=mismatched, checkout=str(worktree))
+    setting = _git(["config", "--type=bool", "--default=true", "--get", "core.symlinks"], cwd=repo, check=True)
+    if setting.stdout.strip() == b"false":
+        raise _CorrectionGate("unsupported_symlink_materialization", paths=list(affected_links), checkout=str(repo))
+    obstructions = [
+        f"symlink {link!r} traverses integration-only checkout path {first_missing!r}"
+        for link, first_missing in affected_links.items()
+        if first_missing is not None and first_missing not in before and _checkout_lstat(repo, first_missing) is not None
+    ]
+    if obstructions:
+        raise _CorrectionGate("symlink_violation", violations=obstructions)
 
 
 def _correction_snapshot(
@@ -2720,24 +2752,13 @@ def _correction_snapshot(
 
     before = _git_tree_entries(repo, base)
     index_raw = _staged_index_entries(worktree)
-    index = {}
-    for row in index_raw.split(b"\0"):
-        if row:
-            metadata, path = row.split(b"\t", 1)
-            mode, oid, _ = metadata.split()
-            index[os.fsdecode(path)] = mode, oid.decode("ascii")
+    index = {path: (mode, oid.decode("ascii")) for path, mode, oid, _ in _git_entry_records(index_raw)}
     tracked_modes, executable_changes = _tracked_checkout_modes(worktree, index)
     if dirty:
-        staged = set(_decode_git_paths(_git(
-            ["diff", "--cached", *_CHANGED_PATH_OPTIONS, base], cwd=worktree, check=True
-        ).stdout))
-        unstaged = set(_decode_git_paths(_git(
-            ["diff", *_CHANGED_PATH_OPTIONS], cwd=worktree, check=True
-        ).stdout))
-        untracked = set(_decode_git_paths(_git(
-            ["ls-files", "--others", "--exclude-standard", "-z"], cwd=worktree, check=True
-        ).stdout))
-        paths = sorted(staged | unstaged | untracked | executable_changes)
+        staged = _git_paths(worktree, "diff", "--cached", *_CHANGED_PATH_OPTIONS, base)
+        unstaged = _git_paths(worktree, "diff", *_CHANGED_PATH_OPTIONS)
+        untracked = set(_git_paths(worktree, "ls-files", "--others", "--exclude-standard", "-z"))
+        paths = sorted(executable_changes.union(staged, unstaged, untracked))
     else:
         if executable_changes:
             raise _CorrectionGate("dirty_correction", changed_paths=sorted(executable_changes))
@@ -2790,23 +2811,7 @@ def _correction_snapshot(
         if violations:
             raise _CorrectionGate("symlink_violation", violations=violations)
     if affected_links:
-        mismatched = []
-        for link in affected_links:
-            state = _checkout_lstat(worktree, link)
-            if state is None or not stat.S_ISLNK(state.st_mode):
-                mismatched.append(link)
-        if mismatched:
-            raise _CorrectionGate("unsupported_symlink_materialization", paths=mismatched, checkout=str(worktree))
-        setting = _git(["config", "--type=bool", "--default=true", "--get", "core.symlinks"], cwd=repo, check=True)
-        if setting.stdout.strip() == b"false":
-            raise _CorrectionGate("unsupported_symlink_materialization", paths=list(affected_links), checkout=str(repo))
-        obstructions = [
-            f"symlink {link!r} traverses integration-only checkout path {first_missing!r}"
-            for link, first_missing in affected_links.items()
-            if first_missing is not None and first_missing not in before and _checkout_lstat(repo, first_missing) is not None
-        ]
-        if obstructions:
-            raise _CorrectionGate("symlink_violation", violations=obstructions)
+        _verify_affected_links(repo, worktree, before, affected_links)
     missing = ([path for path in task["outputs"] if path not in layers[-1]] if dirty
                else _missing_task_outputs(repo, target, task))
     if missing:
@@ -2838,7 +2843,7 @@ def cmd_verify_correction(args: argparse.Namespace) -> int:
             raise _CorrectionGate("wrong_integration_branch", actual=_git_current_branch(repo))
         if head != args.base:
             raise _CorrectionGate("stale_base", actual=head)
-        task = next((row for row in plan["tasks"] if row["id"] == task_id), None)
+        task = _find_by_id(plan["tasks"], task_id)
         if task is None:
             raise _CorrectionGate("unknown_task")
         receipt, errors = _load_merged_task_receipt(repo, args.base, plan_rel, task)
@@ -2905,6 +2910,14 @@ def cmd_verify_correction(args: argparse.Namespace) -> int:
     return _emit({**result, "status": "verified", "tested_sha": args.target}, 0)
 
 
+def _integration_write_error(current: str, expected: str | None) -> dict[str, str] | None:
+    if current in _PRIMARY_BRANCHES:
+        return {"status": "wrong_integration_branch", "actual": current}
+    if expected and current != expected:
+        return {"status": "wrong_integration_branch", "expected": expected, "actual": current}
+    return None
+
+
 def cmd_merge(args: argparse.Namespace) -> int:
     if args.mode == "read-only":
         raise UsageError("merge is blocked in --mode read-only")
@@ -2914,29 +2927,23 @@ def cmd_merge(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     task_id = args.task_id
-    tasks_by_id = {t["id"]: t for t in plan["tasks"]}
-    if task_id not in tasks_by_id:
+    task = _find_by_id(plan["tasks"], task_id)
+    if task is None:
         return _emit({"status": "unknown_task", "task_id": task_id}, 1)
-    task = tasks_by_id[task_id]
 
     with _integration_lock(main_repo_root):
         cur_branch = _git_current_branch(main_repo_root)
         if cur_branch is None:
             return _emit({"status": "detached_head", "task_id": task_id}, 1)
-        if cur_branch in _PRIMARY_BRANCHES:
-            return _emit({"status": "wrong_integration_branch", "actual": cur_branch}, 1)
-        if args.branch and cur_branch != args.branch:
-            return _emit(
-                {"status": "wrong_integration_branch", "expected": args.branch, "actual": cur_branch},
-                1,
-            )
+        branch_error = _integration_write_error(cur_branch, args.branch)
+        if branch_error:
+            return _emit(branch_error, 1)
         if _git_has_merge_head(main_repo_root) or not _git_is_clean(main_repo_root):
             return _emit({"status": "dirty_integration", "task_id": task_id}, 1)
 
-        locked_head = _git_head_sha(main_repo_root)
-        if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
+        head_sha = _head_with_unchanged_plan(main_repo_root, plan_rel, head_sha)
+        if head_sha is None:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
-        head_sha = locked_head
         wbranch = _worker_branch_name(slug, task_id)
         worker_base_branch = _git_config_get(main_repo_root, f"branch.{wbranch}.execplanBaseBranch")
         if worker_base_branch is not None and worker_base_branch != cur_branch:
@@ -3102,12 +3109,18 @@ def cmd_merge(args: argparse.Namespace) -> int:
             if symlink_violations:
                 return _emit({"status": "symlink_violation", "task_id": task_id, "violations": symlink_violations}, 1)
 
+            def merge_problem() -> str | None:
+                if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
+                    return "head_moved"
+                if merge_index != _staged_index_entries(main_repo_root):
+                    return "index_changed_during_merge"
+                return None
+
             # Recheck ownership and the certified index tree before leaving the
             # merge staged for the caller or committing it.
-            if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
-                return _emit({"status": "head_moved", "task_id": task_id}, 1)
-            if merge_index != _staged_index_entries(main_repo_root):
-                return _emit({"status": "index_changed_during_merge", "task_id": task_id}, 1)
+            problem = merge_problem()
+            if problem:
+                return _emit({"status": problem, "task_id": task_id}, 1)
 
             if args.mode == "no-commit":
                 result = _emit(
@@ -3131,10 +3144,9 @@ def cmd_merge(args: argparse.Namespace) -> int:
                 ["commit-tree", tree_oid, "-p", head_sha, "-p", tip_sha, *sign_args, "-m", message],
                 cwd=main_repo_root, check=True,
             ).stdout.decode("ascii").strip()
-            if not _owns_integration_merge(main_repo_root, cur_branch, head_sha, tip_sha):
-                return _emit({"status": "head_moved", "task_id": task_id}, 1)
-            if merge_index != _staged_index_entries(main_repo_root):
-                return _emit({"status": "index_changed_during_merge", "task_id": task_id}, 1)
+            problem = merge_problem()
+            if problem:
+                return _emit({"status": problem, "task_id": task_id}, 1)
             # Publish exactly the validated tree and parents. Hooks and live
             # index entries cannot change the immutable commit object.
             _git(
@@ -3177,31 +3189,25 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
 
     slug = plan["slug"]
     mid = args.milestone_id
-    miles_by_id = {m["id"]: m for m in plan["milestones"]}
-    if mid not in miles_by_id:
+    milestone = _find_by_id(plan["milestones"], mid)
+    if milestone is None:
         return _emit({"status": "unknown_milestone", "milestone_id": mid}, 1)
-    milestone = miles_by_id[mid]
 
     with _integration_lock(main_repo_root):
         cur_branch = _git_current_branch(main_repo_root)
         if cur_branch is None:
             return _emit({"status": "detached_head", "milestone_id": mid}, 1)
-        if cur_branch in _PRIMARY_BRANCHES:
-            return _emit({"status": "wrong_integration_branch", "actual": cur_branch}, 1)
-        if args.branch and cur_branch != args.branch:
-            return _emit(
-                {"status": "wrong_integration_branch", "expected": args.branch, "actual": cur_branch},
-                1,
-            )
+        branch_error = _integration_write_error(cur_branch, args.branch)
+        if branch_error:
+            return _emit(branch_error, 1)
         if _git_has_merge_head(main_repo_root):
             return _emit({"status": "pending_merge", "milestone_id": mid}, 1)
         if not _git_is_clean(main_repo_root):
             return _emit({"status": "dirty_integration", "milestone_id": mid}, 1)
 
-        locked_head = _git_head_sha(main_repo_root)
-        if _plan_changed(main_repo_root, plan_rel, head_sha, locked_head):
+        head_sha = _head_with_unchanged_plan(main_repo_root, plan_rel, head_sha)
+        if head_sha is None:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
-        head_sha = locked_head
 
         # Verify prerequisite milestones are met
         waiting_on = _unmet_milestone_prerequisite(main_repo_root, head_sha, plan_rel, plan, milestone)
@@ -3251,7 +3257,7 @@ def cmd_verify_milestone(args: argparse.Namespace) -> int:
             summary = obj.get("summary")
             if summary is not None and not isinstance(summary, str):
                 return _emit({"status": "invalid_record", "error": "summary must be a string or null"}, 1)
-            if not isinstance(obj["tested_sha"], str) or not SHA_RE.fullmatch(obj["tested_sha"]):
+            if not _is_full_sha(obj["tested_sha"]):
                 return _emit({"status": "invalid_record", "error": "tested_sha must be a full commit SHA"}, 1)
             object_type = _git_object_type(main_repo_root, obj["tested_sha"])
             if object_type and object_type != b"commit":
@@ -3435,8 +3441,8 @@ def cmd_closeout(args: argparse.Namespace) -> int:
             )
         if _git_has_merge_head(main_repo_root) or not _git_is_clean(main_repo_root):
             return _emit({"status": "dirty_integration", "slug": slug}, 1)
-        cur_head = _git_head_sha(main_repo_root)
-        if _plan_changed(main_repo_root, plan_rel, head_sha, cur_head):
+        cur_head = _head_with_unchanged_plan(main_repo_root, plan_rel, head_sha)
+        if cur_head is None:
             return _emit({"status": "plan_changed", "plan": plan_rel}, 1)
         blockers = _evaluate_closeout_blockers(main_repo_root, cur_head, plan_rel, plan)
         if blockers:
