@@ -1,6 +1,6 @@
 # Show failed checks, verify corrections and validate the intended worktree and catalog
 
-Plan directory `brain/plans/skill-cli-verification/`. The [task graph](plan.json) assigns one task per skill. All three can run in parallel. Paths below start at the repository root unless a task names a bundle.
+Plan directory `brain/archive/plans/skill-cli-verification/`. The [task graph](plan.json) assigns one task per skill. All three can run in parallel. Paths below start at the repository root unless a task names a bundle.
 
 ## Purpose / Big Picture
 
@@ -10,7 +10,7 @@ Keep these decisions with the agent: assess the finding and its scope, respect d
 
 ## Context and Orientation
 
-Start with [AGENTS.md](../../../AGENTS.md), the [repository setup](../../../README.md#cli-dependencies), [test map](../../../scripts/README.md), [testing guidance](../../codebase/testing.md) and [script fixtures](../../codebase/script-testing.md). Use a writable full-history checkout on macOS or Linux with Bash, Python 3.9+ using the standard library, Git with linked worktrees, stable RTK 0.50.0+ and authenticated Codex with Luna and native workers. Planning used Python 3.14.6, Git 2.54.0, RTK 1.3.0 and Codex CLI 0.177.4. The metadata check uses vendored dependencies. The aggregate runner additionally needs jq, PowerShell 7+ and Unix utilities. No global install is needed.
+Start with [AGENTS.md](../../../../AGENTS.md), the [repository setup](../../../../README.md#cli-dependencies), [test map](../../../../scripts/README.md), [testing guidance](../../../codebase/testing.md) and [script fixtures](../../../codebase/script-testing.md). Use a writable full-history checkout on macOS or Linux with Bash, Python 3.9+ using the standard library, Git with linked worktrees, stable RTK 0.50.0+ and authenticated Codex with Luna and native workers. Planning used Python 3.14.6, Git 2.54.0, RTK 1.3.0 and Codex CLI 0.177.4. The metadata check uses vendored dependencies. The aggregate runner additionally needs jq, PowerShell 7+ and Unix utilities. No global install is needed.
 
 ```sh
 git status --short --branch
@@ -20,7 +20,7 @@ python3 --version
 git --version
 codex --version
 python3 scripts/test-all.py --list
-plan=brain/plans/skill-cli-verification
+plan=brain/archive/plans/skill-cli-verification
 python3 skills/default/exec-plans/scripts/execplan.py validate "$plan" --json
 ```
 
@@ -29,7 +29,7 @@ The historical object must print `commit` for orchestration fixtures. Before exe
 At `16531286b8953b62b1c731ee44c575a129221b77`, 193 tests passed across the three existing CLI suites, schema parity and orchestration. They missed the following cases.
 
 - From the linked integration root, validating `brain/archive/plans/skill-routing-and-verification` with `--rev HEAD` reported a missing plan. The full integration SHA succeeded. The resolver picked the first worktree.
-- [The earlier recovery replay](../../archive/plans/skill-routing-and-verification/plan.md#outcomes-and-durable-lessons) needed manual receipt inspection. A failed `ci-linux` and pending `owner-approval` produced only a pending approval in frontier. Ordinary handback replaced a merged task's receipt.
+- [The earlier recovery replay](../skill-routing-and-verification/plan.md#outcomes-and-durable-lessons) needed manual receipt inspection. A failed `ci-linux` and pending `owner-approval` produced only a pending approval in frontier. Ordinary handback replaced a merged task's receipt.
 - In a disposable catalog, appending the Planning starter to its alternatives changed the primary from `gpt-6.2-sol` to `gpt-6.1-sol`. The ranking dictionary kept the last position. Both commands exited zero. An unknown starter also fell through to the alternative.
 
 ## Architecture and Design Alternatives
@@ -51,7 +51,7 @@ At `16531286b8953b62b1c731ee44c575a129221b77`, 193 tests passed across the three
 
 ### Start every task with a failing comparison
 
-Read the [evaluation guide](../../../skills/default/create-skill/references/validation.md). Freeze the old bundle, dependencies, synthetic fixtures, prompts and settings outside cleanup-managed iteration directories. Add the named scenarios to the bundle's `evals/evals.json` before editing runtime files. Update the two ExecPlan eval README lists, counts and reproduction steps. Retain existing scenarios. Run the new cases against the old snapshot first, including real end-to-end reproduction of the worktree bug. Add public CLI tests and observe each intended failure before changing its script. A setup error or timeout is inconclusive. If an old case passes, inspect the fixture and assumptions before proceeding.
+Read the [evaluation guide](../../../../skills/default/create-skill/references/validation.md). Freeze the old bundle, dependencies, synthetic fixtures, prompts and settings outside cleanup-managed iteration directories. Add the named scenarios to the bundle's `evals/evals.json` before editing runtime files. Update the two ExecPlan eval README lists, counts and reproduction steps. Retain existing scenarios. Run the new cases against the old snapshot first, including real end-to-end reproduction of the worktree bug. Add public CLI tests and observe each intended failure before changing its script. A setup error or timeout is inconclusive. If an old case passes, inspect the fixture and assumptions before proceeding.
 
 Use isolated fresh projects and persistent synthetic Codex sessions. Direct each actor to the local runtime snapshot only. Exclude installed substitutes, tests and graders. From each fixture, with RUN set to a fresh absolute evidence directory containing the prompt, use `codex exec --json -m gpt-6-luna - < "$RUN/prompt.txt" > "$RUN/trace.jsonl"`. Require actor exit zero and a completed trace. Grade actual commands, files, exit codes and receipts. Preserve the failed runs. Repeat with identical inputs on the revised bundle. For delegation, verify native calls and child identities with a successful recorder control. Keep private evidence outside commits in the sibling skill workspace, with hashes and conditions for replay.
 
@@ -63,7 +63,7 @@ In `scripts/execplan.py`, update `_load_plan_source` and replace the first-workt
 
 ### Task recovery
 
-In `skills/default/execplan-implement/`, add `ei-13-frontier-failures` and `ei-14-verify-correction` together. Extend `TestImplementCLI` in `evals/test_implement.py` with `make_repo(make_plan(with_ci=True))` and the [ei-12 fixture](../../../skills/default/execplan-implement/evals/README.md). For ei-13 ask for a read-only report of what failed and what is pending. Grade the frontier JSON itself as well as the response. For ei-14 ask the operator to verify a delegated correction with a hidden staged violation, then present a clean control in a separate fixture. Require rejection of the violation before checks and proof that the clean correction ran the original checks without replacing the receipt. Implement both changes in `scripts/implement.py` before the single wording pass. In `SKILL.md` replace manual receipt reconstruction and correction checks with the command inputs and the decisions that follow each result.
+In `skills/default/execplan-implement/`, add `ei-13-frontier-failures` and `ei-14-verify-correction` together. Extend `TestImplementCLI` in `evals/test_implement.py` with `make_repo(make_plan(with_ci=True))` and the [ei-12 fixture](../../../../skills/default/execplan-implement/evals/README.md). For ei-13 ask for a read-only report of what failed and what is pending. Grade the frontier JSON itself as well as the response. For ei-14 ask the operator to verify a delegated correction with a hidden staged violation, then present a clean control in a separate fixture. Require rejection of the violation before checks and proof that the clean correction ran the original checks without replacing the receipt. Implement both changes in `scripts/implement.py` before the single wording pass. In `SKILL.md` replace manual receipt reconstruction and correction checks with the command inputs and the decisions that follow each result.
 
 1. In `cmd_frontier`, report failures before the pending-check early return. Reuse eligible milestone order, prerequisite checks and revision equivalence. Validate declared IDs, runners, result values and external tested revisions. Derive failed and pending IDs in declaration order from check rows. Accept historical `failed` as well as `fail`. Flag inconsistent summaries or invalid evidence as blockers. Never present stale or malformed evidence as current. For a pre-promotion denial, use only the existing same-milestone approval exception for reporting. Keep promotion eligibility, merge readiness and normal pending-only and failed-only scheduling intact.
 2. Add the correction command to `_build_parser`. The parent delegates a fix from the pinned integration tip in a separate registered linked checkout. Pass that exact checkout and the task ID back for verification. Use `_load_integration_plan`, `_load_merged_task_receipt` and `_registered_worktree_branches`. Require a clean matching integration branch, its current full base, a valid merged task and an independent checkout of this repository. Reject the integration checkout, unrelated repositories, normal task worktrees, alias escapes and unresolved conflicts. Verify the original receipt and plan against the base.
@@ -81,7 +81,7 @@ Prove each defect independently, including a repeated starter that changed the o
 
 ### Minimize each skill and verify acceptance
 
-After functional verification, activate `create-skill --minimize` separately for `exec-plans`, `execplan-implement` and `subagent-model-router`. Follow the [wording trials](../../../skills/default/create-skill/references/wording-minimization.md) including runtime references. Freeze each passing functional revision before cuts. Map obligations to distinguishing cases, preserve triggers and record a preservation case from the start. Use `wording_trial.py cut` for deletions in fresh copies. Test one meaningful reduction at a time. Check each grader with a near miss, repeat borderline results and reject losses. Preserve original wording where coverage cannot distinguish outcomes. Include the previous scan conflict, no-commit recovery and exact versus family controls. Keep reference paths needed by callers and published contracts working.
+After functional verification, activate `create-skill --minimize` separately for `exec-plans`, `execplan-implement` and `subagent-model-router`. Follow the [wording trials](../../../../skills/default/create-skill/references/wording-minimization.md) including runtime references. Freeze each passing functional revision before cuts. Map obligations to distinguishing cases, preserve triggers and record a preservation case from the start. Use `wording_trial.py cut` for deletions in fresh copies. Test one meaningful reduction at a time. Check each grader with a near miss, repeat borderline results and reject losses. Preserve original wording where coverage cannot distinguish outcomes. Include the previous scan conflict, no-commit recovery and exact versus family controls. Keep reference paths needed by callers and published contracts working.
 
 Compare each exact finalist with its frozen functional baseline and rerun the full applicable suite. Retain the shortest proven version, including the uncut revision if all cuts fail. Record original, functional and selected body and total runtime word counts, hashes, run paths, failed trials and stopping reasons. Include all three records in acceptance. Minimize guidance only after moving the checks. Preserve task classification, authorization, human choices and recovery decisions.
 
@@ -110,4 +110,16 @@ At milestone `accept`, run the declared suites again on the integrated files. `p
 
 ## Outcomes and Durable Lessons
 
-Planning and baseline checks are complete. Implementation, live comparisons, minimization and acceptance remain pending. Use `python3 skills/default/exec-plans/scripts/execplan.py status brain/plans/skill-cli-verification --json` for progress. Before archival, record results and remaining owner actions here and link any reusable lessons added to the [codebase notes](../../codebase/index.md).
+Completed 2026-12-15. The [acceptance receipt](receipts/milestones/accept.json) records all checks passing on `28f91c982176175e251ec04be756c55947342726`. All three skills went through wording trials. Closeout removed the task worktrees and branches. No owner action remains.
+
+- [Planning](receipts/tasks/worktree.json) resolves committed revisions in the checkout containing the plan. Both CLIs rejected the same malformed receipt fixtures.
+- [Implementation](receipts/tasks/recovery.json) reports failed CI alongside pending approval and verifies separate corrections without replacing the original receipt. One synthetic continuation skipped review. The same prompt on a fresh copy completed both pinned reviews before closeout.
+- [Routing](receipts/tasks/catalog.json) validates catalog preferences offline. Ordinary routing preserved exact user model choices below the recommended tier.
+
+The full repository run passed all 43 suites before the final link correction. The final revision passed 59 implementation CLI tests, the integrated milestone checks and the matched link cases. See the [checkout comparison guidance](../../../codebase/script-testing.md#fixtures-that-must-remain-meaningful).
+
+Archival changes the plan path and tree. To inspect the accepted state, use the original path at the closeout commit.
+
+```sh
+python3 skills/default/exec-plans/scripts/execplan.py status brain/plans/skill-cli-verification --rev 0d9f8de00bd998004b452ee9ae4229e555098097 --json
+```

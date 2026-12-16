@@ -1,5 +1,6 @@
 # Completed plans
 
+- [Show failed checks, verify corrections and validate the intended worktree and catalog](skill-cli-verification/plan.md)
 - [Respect model requests and keep verification tied to the revision tested](skill-routing-and-verification/plan.md)
 - [59. Catch review range, routing and todo errors before agents act](59-skill-cli-improvements/plan.md)
 - [58. Audit skill steps for standalone commands](58-skill-cli-audit/plan.md)
