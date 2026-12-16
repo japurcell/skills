@@ -41,7 +41,7 @@ Use matching eval names for IDs 1 and 2. Record exact source paths, model, run i
 Run the focused CLI grader for each saved run. Give it the immutable fixture as `--source-fixture` and that run's separate copy as `--fixture-root`; its checks require the creation output to be directly under `<fixture-root>/brain/sagas/<id>`, require the SAGA/PROGRESS path records to match, and compare other fixture files against the source. Resume and duplicate-avoidance runs must leave the fixture byte-identical. Missing response/transcript files and malformed CLI arguments are invalid inputs and return 2. A valid run with failed expectations still writes `grading.json` and returns 0, so inspect `summary.failed`.
 
 ```sh
-python3 skills/default/saga/evals/grade_evals.py \
+python3 skills/archive/saga/evals/grade_evals.py \
   --eval-id 0 \
   --source-fixture /path/to/immutable/cache-refresh-repo \
   --fixture-root /path/to/run/repo-copy \
@@ -61,9 +61,9 @@ These are three targeted scenarios, not a statistical benchmark or a general gua
 From the repository root, validate the manifest and grader. Activate `skill-creator`, resolve its installed skill directory, and run its validator from that location:
 
 ```sh
-python3 -m json.tool skills/default/saga/evals/evals.json >/dev/null
-python3 -m unittest discover -s skills/default/saga/evals -p test_grade_evals.py
-python3 <resolved-skill-creator-directory>/scripts/quick_validate.py skills/default/saga
+python3 -m json.tool skills/archive/saga/evals/evals.json >/dev/null
+python3 -m unittest discover -s skills/archive/saga/evals -p test_grade_evals.py
+python3 <resolved-skill-creator-directory>/scripts/quick_validate.py skills/archive/saga
 ```
 
 The JSON tool checks manifest syntax, the unittest command exercises the public grader CLI including invalid inputs, and the validator checks the skill package shape. These commands do not run a behavioral Saga evaluation.

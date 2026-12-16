@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Maintain concise, current task handoffs. MANDATORY first action whenever a task mentions a handoff or handoff.md. Load before touching handoff files; loading the skill does not authorize file changes.
+description: Maintain concise, current task handoffs. MANDATORY first action whenever a task mentions a handoff.md. Load before touching handoff.md files.
 ---
 
 # Handoff
@@ -11,12 +11,12 @@ Capture one concise handoff another agent can resume from immediately. Preserve 
 
 1. **Confirm the requested action**
    - For a read-only question, review, or audit, inspect only the relevant artifacts and report findings. Do not create or update handoff or history files.
-   - For authorized handoff maintenance or ongoing task work, follow the steps below. Reconcile the relevant handoff at resume, scope changes, milestone completion, and before stopping.
+   - For handoff maintenance or ongoing task work, follow the steps below. Reconcile the relevant handoff at resume, scope changes, milestone completion, and before stopping.
 
 2. **Reconcile current state**
    - Compare the inherited snapshot with the latest user direction, current notes, changed files, and verification results. Current evidence determines scope, status, and remaining work. Read only the artifacts needed; do not reread the whole repository.
-   - When asked to resume work, continue the inherited next step only if it remains current and authorized. Otherwise choose the current safe next action. Replace superseded active instructions instead of appending another status layer.
-   - Keep the current goal, done/in-progress/remaining status, user-provided next focus, exact next step, blockers, decisions, constraints, authorization limits, recovery path, and verification state inline.
+   - When asked to resume work, continue the inherited next step only if it remains current. Otherwise choose the current safe next action. Replace superseded active instructions instead of appending another status layer.
+   - Keep the current goal, done/in-progress/remaining status, user-provided next focus, exact next step, blockers, decisions, constraints, recovery path, and verification state inline.
    - Preserve review findings, corrected assumptions, rejected options and their reasons, unresolved questions, and risks that affect what the next agent should trust or avoid.
    - Record exact runnable commands, including the working directory and necessary arguments, and concise observed error text when needed for next work. Distinguish verified causes from hypotheses.
    - State what was run or measured, what passed or failed, and what remains unverified or needs rerunning. An older pass does not prove a later change. Include the path of any retained log or report supporting a result.

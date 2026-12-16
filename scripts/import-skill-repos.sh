@@ -43,10 +43,6 @@ run_step() {
 
 run_step "workspace repository updates" "$CHILD_SCRIPT"
 
-run_step "JuliusBrussee/caveman" "$SCRIPT_DIR/copy-from-git.sh" \
-  --repo "https://github.com/JuliusBrussee/caveman.git" \
-  "skills/caveman" "skills/default"
-
 run_step "anthropics/claude-plugins-official" "$SCRIPT_DIR/copy-from-git.sh" \
   --repo "https://github.com/anthropics/claude-plugins-official.git" \
   "plugins/frontend-design/skills/frontend-design/SKILL.md" "skills/default/frontend-design/SKILL.md" \
@@ -58,14 +54,10 @@ run_step "mattpocock/skills" "$SCRIPT_DIR/copy-from-git.sh" \
   "skills/engineering/codebase-design" "skills/default" \
   "skills/engineering/improve-codebase-architecture" "skills/default" \
   "skills/engineering/pr" "skills/default" \
-  "skills/engineering/prototype" "skills/default" \
   "skills/engineering/research" "skills/default" \
   "skills/engineering/retro" "skills/default" \
-  "skills/engineering/tdd" "skills/default" \
-  "skills/engineering/wayfinder" "skills/default" \
   "skills/productivity/grilling" "skills/default" \
-  "skills/productivity/teach" "skills/default" \
-  "skills/productivity/writing-for-agents" "skills/default"
+  "skills/productivity/teach" "skills/default"
 
 run_step "addyosmani/web-quality-skills" "$SCRIPT_DIR/copy-from-git.sh" \
   --repo "https://github.com/addyosmani/web-quality-skills.git" \
@@ -77,9 +69,9 @@ run_step "humanlayer/skills" "$SCRIPT_DIR/copy-from-git.sh" \
   --repo "https://github.com/humanlayer/skills.git" --clone-dir "humanlayer-skills" \
   "plugins/show-me/skills/show-me" "skills/default"
 
-run_step "warp/common-skills" "$SCRIPT_DIR/copy-from-git.sh" \
-  --repo "https://github.com/warpdotdev/common-skills.git" --clone-dir "warp-common-skills" \
-  ".agents/skills/saga" "skills/default"
+# run_step "warp/common-skills" "$SCRIPT_DIR/copy-from-git.sh" \
+#   --repo "https://github.com/warpdotdev/common-skills.git" --clone-dir "warp-common-skills" \
+#   ".agents/skills/saga" "skills/default"
 
 # ablate-ai-layer is locally maintained; see its README.md before importing updates.
 

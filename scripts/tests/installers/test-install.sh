@@ -1585,7 +1585,7 @@ import shlex
 import sys
 
 script, origin, repo = map(Path, sys.argv[1:])
-expected = {"caveman", "show-me"}
+expected = {"codebase-design", "show-me"}
 found = set()
 for line in script.read_text().replace("\\\n", "").splitlines():
     args = shlex.split(line)
@@ -1628,7 +1628,7 @@ PY
   done < "$workdir/mappings"
 
   HOME="$home" bash "$repo/scripts/install.sh" > "$workdir/out" 2> "$workdir/err"
-  for name in caveman show-me lavish; do
+  for name in codebase-design show-me lavish; do
     assert_file_contains "$home/.agents/skills/$name/SKILL.md" "Refreshed $name." \
       "Expected refreshed $name import to reach the flat installed skill."
     [[ ! -e "$repo/skills/$name" ]] || { echo "Expected no uncategorized $name import." >&2; exit 1; }

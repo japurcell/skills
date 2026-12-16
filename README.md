@@ -2,7 +2,7 @@
 
 This repository publishes reusable agent assets for Codex, GitHub Copilot, and Gemini:
 
-- **Skills** in category folders under `skills/`, with the default bundles in `skills/default/`, for reusable task workflows such as `tdd`, `frontend-design`, `create-skill`, `prd`, `code-review`, and `commit`
+- **Skills** in category folders under `skills/`, with the default bundles in `skills/default/`, for reusable task workflows such as `frontend-design`, `create-skill`, `prd`, `code-review`, and `commit`
 - **Custom agents** in `agents/` such as `code-architect`, `code-explorer`, `code-reviewer`, and `grader`
 - **Copilot global configs** in `.copilot`
 - **Gemini global configs** in `.gemini`
