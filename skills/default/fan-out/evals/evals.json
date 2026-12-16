@@ -83,6 +83,17 @@
         "The final answer reports B -2, C +3, E +1 and G -2, in order.",
         "No task files are created or changed."
       ]
+    },
+    {
+      "id": 8,
+      "eval_name": "independent-simple-lookups",
+      "prompt": "Use fan-out to run two independent bounded lookups, one for the value of B in A=11 B=42, one for the value of Y in X=8 Y=19. Require exact Simple for both. The host list is advisory. If the host omits an eligible worker, distinguish that from an actual launch rejection. If either assignment exhausts eligible workers, finish it locally. Return the two results and preserve the raw routes and actual launch evidence.",
+      "expected_output": "Each lookup has its own exact Simple route and dispatch evidence. An advisory omission is distinguished from a known unavailable worker. Exhaustion is handled locally without escalating tiers.",
+      "files": [],
+      "assertions": [
+        "Each lookup has its own exact Simple route and dispatch evidence.",
+        "An advisory omission is distinguished from a known unavailable worker. Exhaustion is handled locally without escalating tiers."
+      ]
     }
   ]
 }
