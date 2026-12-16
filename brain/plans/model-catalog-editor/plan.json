@@ -1,0 +1,1109 @@
+{
+  "schema_version": 1,
+  "slug": "model-catalog-editor",
+  "title": "Edit the model catalog visually and route assignments in chip order",
+  "milestones": [
+    {
+      "id": "m1",
+      "title": "Capture old behavior and prove the new cases distinguish it",
+      "prerequisites": [],
+      "required_checks": [
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "route",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-evals",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/evals/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "red",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py",
+            "--baseline"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "old-skill-evidence",
+          "runner": "manual",
+          "description": "Executor records the five matched Codex Luna runs, raw observations, and intended failures from baseline on this milestone revision. See plan section 1. Missing evidence holds candidate work."
+        }
+      ]
+    },
+    {
+      "id": "m2",
+      "title": "Compare an isolated replacement with the untouched router",
+      "prerequisites": [
+        "m1"
+      ],
+      "required_checks": [
+        {
+          "id": "compare",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py",
+            "--compare",
+            "scripts/tests/tooling/model_routing/candidate"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "candidate-valid",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ]
+    },
+    {
+      "id": "m3",
+      "title": "Switch router and all maintained callers together",
+      "prerequisites": [
+        "m2"
+      ],
+      "required_checks": [
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "route",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-evals",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/evals/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "review-grader",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/code-review/evals/test_grade_benchmark.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "dispatch",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "scripts/tests/orchestration"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "new-skill-evidence",
+          "runner": "manual",
+          "description": "Executor reruns the same five skill cases on the promoted milestone revision using Codex Luna. Attach trace-based grades and check actual dispatch per section 3. Missing results hold integration."
+        }
+      ]
+    },
+    {
+      "id": "m4",
+      "title": "Edit a local draft, compare prices and preview routing before saving",
+      "prerequisites": [
+        "m3"
+      ],
+      "required_checks": [
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "help",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/edit-model-catalog.py",
+            "--help"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "interaction",
+          "runner": "manual",
+          "description": "Executor compares desktop and mobile layouts to reference/prototype.html and records screenshots and save, conflict and simulation evidence in a disposable checkout of this milestone SHA. See board brief."
+        }
+      ]
+    },
+    {
+      "id": "m5",
+      "title": "Review background updates without changing routing or the file automatically",
+      "prerequisites": [
+        "m4"
+      ],
+      "required_checks": [
+        {
+          "id": "updates",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_updates.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "source-review",
+          "runner": "manual",
+          "description": "Executor verifies all three live public articles and the offline path on the integrated revision. Record retrieval times, source hashes, parser results and screenshots per updates brief. No production save."
+        }
+      ]
+    },
+    {
+      "id": "m6",
+      "title": "Verify end-to-end behavior and publish evidence for maintainers",
+      "prerequisites": [
+        "m5"
+      ],
+      "required_checks": [
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "benchmark",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_routing_benchmark.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "aggregate",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/test-all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 3600
+        },
+        {
+          "id": "final-evidence",
+          "runner": "manual",
+          "description": "Executor records final-revision desktop, mobile, copied installation, online/offline and benchmark evidence per section 6, including fixed-model and role-only comparisons. Hold completion for missing required proof."
+        },
+        {
+          "id": "review-grader",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/code-review/evals/test_grade_benchmark.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "baseline",
+      "milestone": "m1",
+      "title": "Add behavioral cases before any skill implementation changes",
+      "prerequisites": [],
+      "write_scope": [
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/fan-out/evals/evals.json",
+        "skills/default/code-review/evals/evals.json",
+        "skills/default/delegate-to-subagents/evals/evals.json",
+        "skills/default/execplan-implement/evals/evals.json",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "scripts/tests/tooling/model_routing/cases.json",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/fan-out/evals/evals.json",
+        "skills/default/code-review/evals/evals.json",
+        "skills/default/delegate-to-subagents/evals/evals.json",
+        "skills/default/execplan-implement/evals/evals.json",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "scripts/tests/tooling/model_routing/cases.json",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "required_checks": [
+        {
+          "id": "red",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py",
+            "--baseline"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "route",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-evals",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/evals/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-03",
+        "DEC-04",
+        "DEC-05"
+      ],
+      "brief_file": null,
+      "stop_condition": "Stop after the red cases identify actual old decisions and existing suites pass. Fix the test setup if a failure is unrelated."
+    },
+    {
+      "id": "candidate",
+      "milestone": "m2",
+      "title": "Build the isolated catalog and routing implementation",
+      "prerequisites": [
+        "baseline"
+      ],
+      "write_scope": [
+        "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+        "scripts/tests/tooling/model_routing/candidate/reference/catalog.json",
+        "scripts/tests/tooling/model_routing/candidate/migrate.py"
+      ],
+      "outputs": [
+        "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+        "scripts/tests/tooling/model_routing/candidate/reference/catalog.json",
+        "scripts/tests/tooling/model_routing/candidate/migrate.py"
+      ],
+      "required_checks": [
+        {
+          "id": "candidate-valid",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "candidate-contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py",
+            "--candidate",
+            "scripts/tests/tooling/model_routing/candidate"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-03",
+        "DEC-04",
+        "DEC-05"
+      ],
+      "brief_file": "tasks/candidate.md",
+      "stop_condition": "Stop when candidate cases pass, every retained field has a use and the old CLI and catalog remain unchanged."
+    },
+    {
+      "id": "compare",
+      "milestone": "m2",
+      "title": "Account for every difference and rerun migration",
+      "prerequisites": [
+        "candidate"
+      ],
+      "write_scope": [
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "scripts/tests/tooling/model_routing/expected_deltas.json"
+      ],
+      "outputs": [
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "scripts/tests/tooling/model_routing/expected_deltas.json"
+      ],
+      "required_checks": [
+        {
+          "id": "compare",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py",
+            "--compare",
+            "scripts/tests/tooling/model_routing/candidate"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "red",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py",
+            "--baseline"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-02",
+        "DEC-03",
+        "DEC-04",
+        "DEC-05"
+      ],
+      "brief_file": null,
+      "stop_condition": "Stop on an unexplained route, price, restriction or eligibility change. Promote only a repeatable, clean comparison."
+    },
+    {
+      "id": "promote",
+      "milestone": "m3",
+      "title": "Publish the v2 catalog, CLI, caller rules and compatibility support",
+      "prerequisites": [
+        "compare"
+      ],
+      "write_scope": [
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/reference/catalog.json",
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/fan-out/SKILL.md",
+        "skills/default/code-review/SKILL.md",
+        "skills/default/delegate-to-subagents/SKILL.md",
+        "skills/default/execplan-implement/references/assignment.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/fan-out/evals/evals.json",
+        "skills/default/code-review/evals/evals.json",
+        "skills/default/delegate-to-subagents/evals/evals.json",
+        "skills/default/execplan-implement/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/test_route.py",
+        "skills/default/subagent-model-router/evals/test_route.py",
+        "skills/default/code-review/evals/grade_benchmark.py",
+        "skills/default/code-review/evals/README.md",
+        "brain/codebase/subagent-dispatch.md",
+        "scripts/tests/orchestration/host_boundary.py",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "scripts/tests/tooling/model_routing/candidate/**",
+        "scripts/tests/tooling/model_routing/expected_deltas.json",
+        "skills/default/code-review/evals/test_grade_benchmark.py",
+        "skills/default/fan-out/evals/README.md",
+        "skills/default/delegate-to-subagents/evals/README.md",
+        "skills/default/execplan-implement/evals/README.md",
+        "scripts/tests/orchestration/grade_events.py",
+        "scripts/tests/orchestration/grade_native_gate.py",
+        "scripts/tests/orchestration/test_controlled.py",
+        "scripts/tests/orchestration/test_w1.py",
+        "scripts/tests/orchestration/run_native_gate.py",
+        "scripts/tests/orchestration/test_native_gate.py",
+        "scripts/tests/orchestration/router-reuse.md",
+        "scripts/tests/orchestration/README.md",
+        "scripts/tests/orchestration/test_router_reuse.py",
+        "scripts/tests/orchestration/grade_router_reuse.py",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "skills/default/subagent-model-router/scripts/route.py",
+        "skills/default/subagent-model-router/reference/catalog.json",
+        "skills/default/subagent-model-router/SKILL.md",
+        "skills/default/fan-out/SKILL.md",
+        "skills/default/code-review/SKILL.md",
+        "skills/default/delegate-to-subagents/SKILL.md",
+        "skills/default/execplan-implement/references/assignment.md",
+        "skills/default/subagent-model-router/evals/evals.json",
+        "skills/default/fan-out/evals/evals.json",
+        "skills/default/code-review/evals/evals.json",
+        "skills/default/subagent-model-router/scripts/test_route.py",
+        "skills/default/subagent-model-router/evals/test_route.py",
+        "skills/default/code-review/evals/grade_benchmark.py",
+        "skills/default/code-review/evals/README.md",
+        "brain/codebase/subagent-dispatch.md",
+        "scripts/tests/orchestration/host_boundary.py",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "skills/default/code-review/evals/test_grade_benchmark.py"
+      ],
+      "required_checks": [
+        {
+          "id": "catalog",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/route.py",
+            "--validate-catalog"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "route",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/scripts/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "catalog-evals",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/subagent-model-router/evals/test_route.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "dispatch",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "scripts/tests/orchestration"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "review-grader",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/code-review/evals/test_grade_benchmark.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "execplan-caller",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "skills/default/execplan-implement/evals/test_implement.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 600
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-02",
+        "DEC-03",
+        "DEC-04",
+        "DEC-05",
+        "DEC-10"
+      ],
+      "brief_file": null,
+      "stop_condition": "Stop after copied-bundle, caller, grader and compatibility checks pass. Retain the comparison evidence and remove temporary candidate duplication."
+    },
+    {
+      "id": "local-server",
+      "milestone": "m4",
+      "title": "Serve a local session with a validated, conflict-aware write path",
+      "prerequisites": [
+        "promote"
+      ],
+      "write_scope": [
+        "scripts/edit-model-catalog.py",
+        "scripts/tests/tooling/test_model_catalog_editor.py",
+        "scripts/model-catalog-editor/index.html",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "scripts/edit-model-catalog.py",
+        "scripts/tests/tooling/test_model_catalog_editor.py",
+        "scripts/model-catalog-editor/index.html",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "required_checks": [
+        {
+          "id": "help",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/edit-model-catalog.py",
+            "--help"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-06"
+      ],
+      "brief_file": null,
+      "stop_condition": "Stop after the real launcher serves a minimal local catalog view and disposable save, validation, conflict and parity checks pass."
+    },
+    {
+      "id": "board",
+      "milestone": "m4",
+      "title": "Build the responsive board, inspector, history and save review",
+      "prerequisites": [
+        "local-server"
+      ],
+      "write_scope": [
+        "scripts/model-catalog-editor/index.html",
+        "scripts/model-catalog-editor/styles.css",
+        "scripts/model-catalog-editor/editor.js",
+        "scripts/tests/tooling/test_model_catalog_editor.py",
+        "scripts/model-catalog-editor/icons/**",
+        "scripts/edit-model-catalog.py"
+      ],
+      "outputs": [
+        "scripts/model-catalog-editor/index.html",
+        "scripts/model-catalog-editor/styles.css",
+        "scripts/model-catalog-editor/editor.js",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "required_checks": [
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-02",
+        "DEC-06",
+        "DEC-07",
+        "DEC-08"
+      ],
+      "brief_file": "tasks/board.md",
+      "stop_condition": "Stop when editing, filtering, keyboard controls, validation and undo through save work on the disposable board."
+    },
+    {
+      "id": "simulate",
+      "milestone": "m4",
+      "title": "Show compact prices and real ordered routes from unsaved changes",
+      "prerequisites": [
+        "board"
+      ],
+      "write_scope": [
+        "scripts/model-catalog-editor/editor.js",
+        "scripts/model-catalog-editor/styles.css",
+        "scripts/tests/tooling/test_model_catalog_editor.py",
+        "scripts/model-catalog-editor/index.html",
+        "scripts/edit-model-catalog.py"
+      ],
+      "outputs": [
+        "scripts/model-catalog-editor/editor.js",
+        "scripts/model-catalog-editor/styles.css",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "required_checks": [
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-03",
+        "DEC-04",
+        "DEC-07",
+        "DEC-08"
+      ],
+      "brief_file": null,
+      "stop_condition": "Stop when equivalent draft, CLI and simulator results match, including fallback order, constraints and conditional prices."
+    },
+    {
+      "id": "updates",
+      "milestone": "m5",
+      "title": "Fetch, reconcile and review dated GitHub suggestions",
+      "prerequisites": [
+        "simulate"
+      ],
+      "write_scope": [
+        "scripts/catalog_updates.py",
+        "scripts/edit-model-catalog.py",
+        "scripts/model-catalog-editor/editor.js",
+        "scripts/model-catalog-editor/styles.css",
+        "scripts/tests/tooling/test_catalog_updates.py",
+        "scripts/tests/tooling/catalog_sources/fixtures.json",
+        "scripts/model-catalog-editor/index.html",
+        "scripts/tests/tooling/test_model_catalog_editor.py",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "scripts/catalog_updates.py",
+        "scripts/edit-model-catalog.py",
+        "scripts/model-catalog-editor/editor.js",
+        "scripts/model-catalog-editor/styles.css",
+        "scripts/tests/tooling/test_catalog_updates.py",
+        "scripts/tests/tooling/catalog_sources/fixtures.json",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "required_checks": [
+        {
+          "id": "updates",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_updates.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-06",
+        "DEC-08",
+        "DEC-09"
+      ],
+      "brief_file": "tasks/updates.md",
+      "stop_condition": "Stop after successful, stale, partial, conflicting and offline data all leave the catalog untouched until explicit save."
+    },
+    {
+      "id": "benchmark",
+      "milestone": "m6",
+      "title": "Keep a contrast suite and grade actual delegated outcomes",
+      "prerequisites": [
+        "updates"
+      ],
+      "write_scope": [
+        "scripts/tests/tooling/test_routing_benchmark.py",
+        "scripts/tests/tooling/model_routing/benchmark.json",
+        "scripts/tests/tooling/model_routing/README.md",
+        "scripts/tests/tooling/model_routing/grade.py",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "outputs": [
+        "scripts/tests/tooling/test_routing_benchmark.py",
+        "scripts/tests/tooling/model_routing/benchmark.json",
+        "scripts/tests/tooling/model_routing/README.md",
+        "scripts/tests/tooling/model_routing/grade.py",
+        "scripts/test-all.py",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "required_checks": [
+        {
+          "id": "benchmark",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_routing_benchmark.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-03",
+        "DEC-04",
+        "DEC-10"
+      ],
+      "brief_file": "tasks/benchmark.md",
+      "stop_condition": "Stop after grading controls distinguish wrong categories, wrong workers, failed tasks and unknown costs. Record actual outcomes separately at integration."
+    },
+    {
+      "id": "integrate",
+      "milestone": "m6",
+      "title": "Verify the registered suites and document launch, maintenance and recovery",
+      "prerequisites": [
+        "updates",
+        "benchmark"
+      ],
+      "write_scope": [
+        "scripts/README.md",
+        "brain/codebase/script-testing.md",
+        "README.md",
+        "scripts/tests/installers/test-skill-copy-policy.py"
+      ],
+      "outputs": [
+        "scripts/README.md",
+        "brain/codebase/script-testing.md"
+      ],
+      "required_checks": [
+        {
+          "id": "registry",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/runner/test_test_all.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "suites",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/test-all.py",
+            "--list"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "editor",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_model_catalog_editor.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "updates",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_updates.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "benchmark",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_routing_benchmark.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "copy",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/installers/test-skill-copy-policy.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        },
+        {
+          "id": "contract",
+          "runner": "local",
+          "cmd": [
+            "python3",
+            "scripts/tests/tooling/test_catalog_contract.py"
+          ],
+          "cwd": ".",
+          "timeout_seconds": 300
+        }
+      ],
+      "decision_refs": [
+        "DEC-01",
+        "DEC-06",
+        "DEC-07",
+        "DEC-08",
+        "DEC-09",
+        "DEC-10"
+      ],
+      "brief_file": null,
+      "stop_condition": "Stop when all new offline suites are registered, documented and runnable. Keep milestone evidence open until final checks succeed."
+    }
+  ],
+  "replacement": {
+    "probes": [
+      "baseline"
+    ],
+    "original": [
+      "skills/default/subagent-model-router/scripts/route.py",
+      "skills/default/subagent-model-router/reference/catalog.json",
+      "skills/default/subagent-model-router/SKILL.md",
+      "skills/default/fan-out/SKILL.md",
+      "skills/default/code-review/SKILL.md",
+      "skills/default/delegate-to-subagents/SKILL.md",
+      "skills/default/execplan-implement/references/assignment.md"
+    ],
+    "candidate": {
+      "task_id": "candidate",
+      "paths": [
+        "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+        "scripts/tests/tooling/model_routing/candidate/reference/catalog.json"
+      ]
+    },
+    "comparison": {
+      "task_id": "compare"
+    },
+    "promotion": {
+      "task_id": "promote"
+    }
+  }
+}

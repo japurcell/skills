@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model catalog · Router playground</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#0d1017;--panel:#151922;--lift:#1e2430;--hover:#292f3c;--line:#2a303e;--edge:#394151;--ink:#f1f4fb;--dim:#acb5c6;--mut:#939fb4;--brand:#baafff;--bright:#bfb3ff;--brandink:#211c39;--ok:#6edbb0;--warn:#ffc181;--bad:#ff918d;--p:#ff958b;--h:#f5bb78;--n:#7accff;--s:#78dfba;--u:#b2bbce;--shadow:#06080e6b}
+:root.light{color-scheme:light;--bg:#f5f6fa;--panel:white;--lift:#f7f8fc;--hover:#edeef7;--line:#dfe2eb;--edge:#cfd4df;--ink:#191d2a;--dim:#4d586c;--mut:#606b80;--brand:#6350ce;--bright:#6049c6;--brandink:white;--ok:#18735e;--warn:#925515;--bad:#b93441;--p:#be3b42;--h:#a3580e;--n:#176fac;--s:#11775c;--u:#58647a;--shadow:#25335b14}
+body{margin:0;color:var(--ink);background:var(--bg);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}
+button,.search,input,select{border-radius:8px;background:var(--panel);border:1px solid var(--edge);min-width:0;padding:0 12px;height:36px;font-size:13px}
+button,.row,.search,.flex,label.check{display:flex;align-items:center;gap:8px}
+button{justify-content:center;white-space:nowrap;font-weight:500}
+button:hover:enabled,select:hover{background:var(--hover);border-color:var(--mut)}
+button:disabled{opacity:.44;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,.search:focus-within,summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+svg{width:17px;height:17px;flex:none;vertical-align:middle}
+button.plain,.plain{border:1px solid transparent;background:transparent;color:var(--dim);padding:0 7px}
+button.plain:hover:enabled{color:var(--ink);border-color:transparent}
+button.accent{border-color:transparent;background:var(--bright);color:var(--brandink);font-weight:600}
+button.accent:hover:enabled{background:var(--bright);filter:brightness(1.08);border-color:transparent}
+button.icon{width:35px;padding:0;flex-shrink:0}
+button.active,.chosen{color:var(--brand);border-color:var(--brand)}
+.spacer{flex:1}.vr{width:1px;height:22px;background:var(--line);margin:0 5px}
+small,.sub,.help,footer{font-size:12.5px;color:var(--mut)}
+.wrap{width:min(1256px,93%);margin:auto}
+header{border-bottom:1px solid var(--line);background:var(--panel)}
+header .wrap{min-height:76px;display:flex;align-items:center;gap:10px}
+h1,h2,h3,p{margin:0}h1{font-size:22px;letter-spacing:-.75px;font-weight:650}h2{font-size:19px;letter-spacing:-.45px}h3{font-size:14px}
+.logo{width:34px;height:34px;display:grid;place-items:center;color:var(--brand);margin-right:2px}
+.logo svg{width:34px;height:34px}
+.badge,.number{font-size:11.5px;border-radius:5px;background:var(--hover);padding:2px 7px;color:var(--dim);font-weight:500}
+.number{color:var(--brand);background:color-mix(in srgb,var(--brand) 14%,transparent);font-weight:650}
+#actions{gap:5px}
+main{padding:26px 0 25px}
+.tools{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.search{gap:9px;padding:0 11px;color:var(--mut);width:clamp(185px,20vw,270px)}
+.search input{padding:0;border:none;background:none;color:var(--ink);height:32px;width:100%;outline:none}
+::placeholder{color:var(--mut)}
+kbd{font:12px -apple-system,BlinkMacSystemFont,sans-serif;padding:1px 5px;color:var(--dim);background:var(--lift);border:1px solid var(--edge);border-radius:4px}
+.segs{display:flex;gap:2px;border-radius:9px;background:var(--panel);padding:3px;border:1px solid var(--line);height:37px}
+.segs button{border:none;height:auto;background:none;font-size:12.5px;color:var(--dim);border-radius:6px}
+.segs button.on{background:var(--hover);color:var(--ink);box-shadow:0 1px 4px var(--shadow)}
+.segs button.on svg{color:var(--brand)}
+.intro{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;margin:20px 0 13px;color:var(--mut);font-size:12.5px}
+.intro svg,.tiny svg{width:14px;height:14px}.intro .row{gap:6px}
+#work{flex-wrap:wrap;justify-content:flex-end;margin-top:12px}
+#work input{max-width:100px;height:30px}
+#board{display:grid;gap:12px}
+.lane{border:1px solid var(--line);border-radius:14px;padding:15px 20px 19px;background:var(--panel);position:relative;min-width:0}
+.head{display:flex;align-items:center;gap:12px;margin-bottom:13px}
+.level{color:var(--tone);font-size:16px;font-weight:600;letter-spacing:-.25px;gap:9px;white-space:nowrap}
+.level svg{width:20px;height:20px}
+.count{color:var(--mut);font-weight:500;font-size:12px;border-radius:5px;background:var(--lift);padding:1px 6px}
+.desc{font-size:13px;color:var(--dim);border-left:1px solid var(--edge);padding-left:13px;line-height:1.35}
+.effort{display:flex;align-items:center;position:relative;margin-left:auto;font-size:12.5px;gap:6px;color:var(--dim);white-space:nowrap;border-radius:6px;min-height:27px;padding:0 4px}
+.effort svg{height:15px;width:15px;color:var(--mut)}
+.effort select{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.effort:hover{background:var(--hover)}.effort:focus-within{outline:2px solid var(--brand)}
+.chips{display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-height:38px}
+.chip{position:relative;display:inline-flex;align-items:center;border:1px solid var(--edge);background:var(--lift);border-radius:22px;max-width:100%;box-shadow:0 1px 2px var(--shadow)}
+.chip.first{border-color:color-mix(in srgb,var(--tone) 55%,var(--line));background:color-mix(in srgb,var(--tone) 7%,var(--panel))}
+.chip:hover{border-color:var(--tone)}
+.chip>button{border:0;background:none!important;border-radius:22px;height:36px;padding:0 12px;gap:8px;font-size:13.5px;cursor:grab}
+.chip .name{min-width:0;text-overflow:ellipsis;overflow:hidden;letter-spacing:-.1px;font-weight:550}
+.chip .x{height:19px;border-left:1px solid var(--edge);border-radius:0;padding:0 10px 0 8px;color:var(--mut);cursor:pointer}
+.x svg,.flag svg{width:13px;height:13px}.x:hover:enabled{color:var(--bad)}
+.price{font:12px ui-monospace,"SF Mono",Menlo,monospace;letter-spacing:-.4px;color:var(--dim);display:inline-flex;gap:4px;align-items:center;padding-left:2px}
+.price span{color:var(--mut)}
+.flag{color:var(--tone);display:flex}.policy svg{color:var(--mut);width:13px;height:13px}
+.chip .mini{font-size:10px;color:var(--warn)}
+button.place{height:31px;width:31px;border-radius:50%;border:1px dashed var(--edge);padding:0;color:var(--mut);flex:none}
+button.place:hover:enabled{color:var(--tone);border-color:var(--tone)}
+.empty{color:var(--mut);font-size:13px}
+.drag{opacity:.3}.lane.over{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 5%,var(--panel))}
+.before:before,.after:after{content:"";width:3px;border-radius:3px;background:var(--tone);position:absolute;left:-7px;height:36px}
+.after:after{right:-7px;left:auto}
+.chip>button:first-child{touch-action:pan-y;-webkit-user-select:none;user-select:none}
+#tip{position:fixed;background:var(--lift);border:1px solid var(--edge);box-shadow:0 6px 24px var(--shadow);padding:12px 15px;border-radius:10px;pointer-events:none;font-size:12px;z-index:7}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:12px}td,th{text-align:right;padding:5px 4px}td:first-child,th:first-child{text-align:left}th{color:var(--mut);font-weight:500}
+footer{padding:13px 0;display:flex;align-items:center;gap:7px;flex-wrap:wrap}footer button{font-size:12.5px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)!important}
+dialog{background:var(--panel);color:var(--ink);padding:0;margin:0 0 0 auto;position:fixed;inset:0;border:0;border-left:1px solid var(--edge);width:min(435px,100vw);max-width:100%;height:100dvh;max-height:100dvh;box-shadow:-10px 0 45px var(--shadow)}
+dialog[open],.sheet{display:flex;flex-direction:column}.sheet{height:100%;min-height:0}
+dialog::backdrop{background:#03061170}
+.top,.bottom{display:flex;gap:8px;align-items:center;padding:19px 22px;border-bottom:1px solid var(--line)}
+.bottom{border-top:1px solid var(--line);border-bottom:none;flex-wrap:wrap}
+.content{padding:22px;overflow:auto;flex:1;overscroll-behavior:contain}
+.content>*+*{margin-top:16px}
+.content .group{border-top:1px solid var(--line);padding-top:17px}
+.content label:not(.check){color:var(--dim);font-size:12.5px;display:grid;gap:5px;flex:1;min-width:0}
+.content input:not([type=checkbox]),.content select{width:100%;background:var(--bg);color:var(--ink)}
+.content .row{gap:10px}
+.content .option{width:100%;justify-content:start;height:44px;overflow:hidden;text-overflow:ellipsis;margin-top:7px}
+.content .option small{margin-left:auto}
+input[type=checkbox]{width:16px;height:16px;accent-color:var(--brand);margin:0;flex:none}
+.card{background:var(--bg);padding:15px;border:1px solid var(--line);border-radius:11px}
+.card>*+*{margin-top:9px}.card p{color:var(--dim);font-size:13px}
+.route{padding:10px 0;border-bottom:1px solid var(--line);font-size:13px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.route span:first-child{color:var(--mut);min-width:16px}.route small{margin-left:auto}
+a{color:var(--brand)}pre{white-space:pre-wrap;word-break:break-word;font-size:11px}
+summary{cursor:pointer}.help{line-height:1.6}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:11px 18px;border-radius:10px;z-index:10;font-size:13px;box-shadow:0 4px 25px var(--shadow);width:max-content;max-width:90%}
+[hidden]{display:none!important}
+@media(min-width:1500px){main{padding-top:36px}.lane{padding:19px 24px 22px}.head{margin-bottom:16px}#board{gap:15px}}
+@media(max-width:980px){.wrap{width:95%}.desc{font-size:12.5px}.tools .spacer{display:none}.tools{gap:7px}.tools .search{flex:1;min-width:160px}.tools button{padding:0 9px}.tools .segs button{padding:0 8px}header .wrap{gap:5px}.effort .muted,.compact{display:none}.lane{padding:14px 15px 16px}}
+@media(max-width:800px){.head{flex-wrap:wrap;gap:6px 9px}.desc{order:3;flex-basis:100%;border:0;padding:0}.tools .search{min-width:50%}.tools .segs{margin-right:auto}.wrap{width:calc(100% - 32px)}.intro{margin-top:14px}.intro .row{flex-wrap:wrap}.badge{display:none}.label{display:none}.tools .label{display:inline}#actions{gap:2px}.head{margin-bottom:11px}.lane{padding:12px 14px 15px}main{padding-top:18px}}
+@media(max-width:600px){header .wrap{flex-wrap:wrap;padding:10px 0 7px}#actions{flex-basis:100%}#actions .label{display:inline}#actions .vr{flex:1;background:none}#actions .vr+button{margin-left:auto}.tools .search{min-width:40%}.tools .label{display:none}.tools .segs{flex:1}.segs button{flex:1}.intro .hint{display:none}.wrap{width:calc(100% - 24px)}.chips{gap:8px}.chip>button{gap:6px;font-size:13px;padding:0 10px}.chip .x{padding:0 9px}.lane{padding:11px 12px 14px}h1{font-size:20px}.badge{display:inline}.logo,.logo svg{width:28px;height:28px}.tools .segs button{font-size:12px;padding:0 5px}.tools #sim{font-size:12px}.level{font-size:15px}.intro{font-size:12px}.top,.bottom,.content{padding:16px}footer .spacer{display:none}footer{gap:0 5px}.price{font-size:11.5px}}
+@media(max-width:380px){.segs svg,.badge,.chip .mini{display:none}.tools #sim{padding:0 6px}.content .row{flex-wrap:wrap}.effort{font-size:12px}}
+@media(max-width:380px){#actions .label{display:none}#actions{min-width:0}#actions .icon{width:31px}#actions #review{padding:0 8px}#actions #updates{padding:0 4px}.head{gap:5px}.chip>button{gap:4px;padding:0 7px}.chip .name{font-size:12.5px}.price{gap:2px}.chip .x{padding:0 6px}.intro{font-size:11px}}
+#result>.group{margin-top:16px;border:0;padding-top:0}
+.chip .name{font-weight:500}.segs button.on{font-weight:600}
+.content .card {overflow-wrap:anywhere}
+.sheet h2{overflow-wrap:anywhere}
+</style></head><body>
+<header><div class="wrap"><div class="logo"><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"><path d="m3 10 15-7 15 7-15 7Z" fill="currentColor"/><path d="m3 18 15 7 15-7" opacity=".76"/><path d="m3 26 15 7 15-7" opacity=".48"/></svg></div><h1>Model catalog</h1><span class="badge">Prototype</span><div class="spacer"></div><button class="icon plain" id="theme" aria-label="Switch theme" title="Switch theme"></button><div class="row" id="actions"></div></div></header>
+<main class="wrap">
+<div class="tools"><label class="search"><i data-i="search"></i><input aria-label="Search models" type="search" id="query" placeholder="Search models"><kbd>/</kbd></label>
+<button id="filter" title="Filter models" aria-label="Filter models"><i data-i="filter"></i><span class="label">Filter</span></button>
+<button id="add"><i data-i="plus"></i>Add model</button><div class="spacer"></div>
+<div class="segs" id="prices" aria-label="Cost display"></div>
+<button id="sim"><i data-i="play"></i>Simulate<span class="compact" style="margin-left:-4px">route</span></button></div>
+<div id="work" class="row sub" hidden>Tokens per task <label>Input <input id="wi" type="number" min="0" value="50000"></label><label>Output <input id="wo" type="number" min="0" value="5000"></label></div>
+<div class="intro"><div class="row hint"><i data-i="grip"></i>Drag to move or reorder. <kbd>⌥</kbd> drag to copy.<span class="compact"> Click a model to edit.</span></div><div class="row"><i data-i="star"></i>Primary &nbsp; · &nbsp; <span id="legend"></span></div></div>
+<div id="board"></div><footer id="footer"></footer></main>
+<div id="tip" hidden></div><div id="toast" hidden role="status"></div><dialog id="drawer" aria-labelledby="dtitle"></dialog>
+<script>
+'use strict';
+const snapshot={"gpt-6.2-astra": {"provider": "OpenAI", "name": "GPT-6.2 Astra", "policy": "Explicit only", "rates": [{"condition": "≤272K", "input": 8.0, "cached_input": 0.4, "cache_write": 10.0, "output": 40.0}, {"condition": ">272K", "input": 16.0, "cached_input": 0.8, "cache_write": 20.0, "output": 60.0}]}, "claude-fable-5.2": {"provider": "Anthropic", "name": "Claude Fable 5.2", "policy": "Explicit only", "rates": [{"condition": "default", "input": 8.0, "cached_input": 0.2, "cache_write": 10.0, "output": 40.0}]}, "gpt-6.2-sol": {"provider": "OpenAI", "name": "GPT-6.2 Sol", "policy": "Automatic", "rates": [{"condition": "≤272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0}, {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0}]}, "claude-opus-5.5": {"provider": "Anthropic", "name": "Claude Opus 5.5", "policy": "Automatic", "rates": [{"condition": "default", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 20.0}]}, "gemini-4-neon": {"provider": "Google", "name": "Gemini 4 Neon", "policy": "Automatic", "rates": [{"condition": "default", "input": 3.0, "cached_input": 0.15, "cache_write": null, "output": 15.0}]}, "gpt-6.1-terra": {"provider": "OpenAI", "name": "GPT-6.1 Terra", "policy": "Automatic", "rates": [{"condition": "≤272K", "input": 1.0, "cached_input": 0.05, "cache_write": 1.25, "output": 5.0}, {"condition": ">272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 7.5}]}, "claude-sonnet-5.5": {"provider": "Anthropic", "name": "Claude Sonnet 5.5", "policy": "Automatic", "rates": [{"condition": "default", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0}]}, "grok-4.7": {"provider": "xAI", "name": "Grok 4.7", "policy": "Automatic", "rates": [{"condition": "≤200K", "input": 2.0, "cached_input": 0.5, "cache_write": null, "output": 6.0}, {"condition": ">200K", "input": 4.0, "cached_input": 1.0, "cache_write": null, "output": 12.0}]}, "gpt-6-luna": {"provider": "OpenAI", "name": "GPT-6 Luna", "policy": "Automatic", "rates": [{"condition": "≤272K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5}, {"condition": ">272K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 0.75}]}, "claude-haiku-5.5": {"provider": "Anthropic", "name": "Claude Haiku 5.5", "policy": "Automatic", "rates": [{"condition": "≤100K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5}, {"condition": ">100K", "input": 0.5, "cached_input": 0.05, "cache_write": 0.625, "output": 2.5}]}, "mai-code-2-flash": {"provider": "Microsoft", "name": "MAI Code 2 Flash", "policy": "Automatic", "rates": [{"condition": "promotional before 2027-05-17", "input": 0.05, "cached_input": 0.005, "cache_write": null, "output": 0.25}, {"condition": "default", "input": 0.1, "cached_input": 0.01, "cache_write": null, "output": 0.5}]}, "gpt-6.1-sol": {"provider": "OpenAI", "name": "GPT-6.1 Sol", "policy": "Automatic", "rates": [{"condition": "≤272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0}, {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0}]}, "claude-sonnet-5": {"provider": "Anthropic", "name": "Claude Sonnet 5", "policy": "Automatic", "rates": [{"condition": "default", "input": 2.0, "cached_input": 0.2, "cache_write": 2.5, "output": 10.0}]}, "gemini-3.8-flash": {"provider": "Google", "name": "Gemini 3.8 Flash", "policy": "Automatic", "rates": [{"condition": "promotional through 2026-12-31", "input": 0.75, "cached_input": 0.075, "cache_write": null, "output": 3.75}]}, "gpt-5.6-luna": {"provider": "OpenAI", "name": "GPT-5.6 Luna", "policy": "Automatic", "rates": [{"condition": "≤200K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 1.2}, {"condition": ">200K", "input": 0.4, "cached_input": 0.04, "cache_write": 0.5, "output": 1.8}]}, "mai-code-1.1-flash": {"provider": "Microsoft", "name": "MAI Code 1.1 Flash", "policy": "Automatic", "rates": [{"condition": "default", "input": 0.2, "cached_input": 0.02, "cache_write": null, "output": 1.2}]}, "claude-haiku-4.5": {"provider": "Anthropic", "name": "Claude Haiku 4.5", "policy": "Automatic", "rates": [{"condition": "default", "input": 1.0, "cached_input": 0.1, "cache_write": 1.25, "output": 5.0}]}, "gpt-5.4-nano": {"provider": "OpenAI", "name": "GPT-5.4 Nano", "policy": "Automatic", "rates": [{"condition": "default", "input": 0.2, "cached_input": 0.02, "cache_write": null, "output": 1.25}]}, "gpt-6-sol": {"provider": "OpenAI", "name": "GPT-6 Sol", "policy": "Automatic", "rates": [{"condition": "≤272K", "input": 2.0, "cached_input": 0.2, "cache_write": 2.5, "output": 10.0}, {"condition": ">272K", "input": 4.0, "cached_input": 0.4, "cache_write": 5.0, "output": 15.0}]}, "gpt-5.3-codex": {"provider": "OpenAI", "name": "GPT-5.3 Codex", "policy": "Automatic", "rates": [{"condition": "default", "input": 1.75, "cached_input": 0.175, "cache_write": null, "output": 14.0}]}, "claude-sonnet-4.6": {"provider": "Anthropic", "name": "Claude Sonnet 4.6", "policy": "Automatic", "rates": [{"condition": "default", "input": 3.0, "cached_input": 0.3, "cache_write": 3.75, "output": 15.0}]}, "grok-4.6": {"provider": "xAI", "name": "Grok 4.6", "policy": "Automatic", "rates": [{"condition": "≤200K", "input": 2.0, "cached_input": 0.5, "cache_write": null, "output": 6.0}, {"condition": ">200K", "input": 4.0, "cached_input": 1.0, "cache_write": null, "output": 12.0}]}, "grok-4.5": {"provider": "xAI", "name": "Grok 4.5", "policy": "Automatic", "rates": [{"condition": "≤200K", "input": 2.0, "cached_input": 0.5, "cache_write": null, "output": 6.0}, {"condition": ">200K", "input": 4.0, "cached_input": 1.0, "cache_write": null, "output": 12.0}]}, "mai-code-2": {"provider": "Microsoft", "name": "MAI Code 2", "policy": "Automatic", "rates": [{"condition": "promotional before 2027-05-17", "input": 0.5, "cached_input": 0.025, "cache_write": null, "output": 2.5}, {"condition": "default", "input": 1.0, "cached_input": 0.05, "cache_write": null, "output": 5.0}]}, "kimi-k3": {"provider": "Moonshot AI", "name": "Kimi K3", "policy": "Automatic", "rates": [{"condition": "default", "input": 3.0, "cached_input": 0.3, "cache_write": null, "output": 15.0}]}, "gemini-4-argon": {"provider": "Google", "name": "Gemini 4 Argon", "policy": "Prohibited", "rates": [{"condition": "Unknown", "input": null, "output": null}]}, "gemini-4-hydrogen": {"provider": "Google", "name": "Gemini 4 Hydrogen", "policy": "Prohibited", "rates": [{"condition": "default", "input": 1.5, "cached_input": 0.075, "cache_write": null, "output": 7.5}]}, "gemini-4-carbon": {"provider": "Google", "name": "Gemini 4 Carbon", "policy": "Prohibited", "rates": [{"condition": "default", "input": 4.0, "cached_input": 0.2, "cache_write": null, "output": 20.0}]}, "gpt-5.6-sol": {"provider": "OpenAI", "name": "GPT-5.6 Sol", "policy": "Automatic", "rates": [{"condition": "≤272K", "input": 4.0, "cached_input": 0.4, "cache_write": 5.0, "output": 20.0}, {"condition": ">272K", "input": 8.0, "cached_input": 0.8, "cache_write": 10.0, "output": 30.0}]}, "claude-opus-4.8": {"provider": "Anthropic", "name": "Claude Opus 4.8", "policy": "Automatic", "rates": [{"condition": "default", "input": 5.0, "cached_input": 0.5, "cache_write": 6.25, "output": 25.0}]}, "claude-opus-4.8-fast": {"provider": "Anthropic", "name": "Claude Opus 4.8 Fast", "policy": "Automatic", "rates": [{"condition": "default", "input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0}]}, "gpt-6-astra": {"provider": "OpenAI", "name": "GPT-6 Astra", "policy": "Explicit only", "rates": [{"condition": "≤272K", "input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0}, {"condition": ">272K", "input": 20.0, "cached_input": 2.0, "cache_write": 25.0, "output": 75.0}]}, "claude-fable-5.1": {"provider": "Anthropic", "name": "Claude Fable 5.1", "policy": "Explicit only", "rates": [{"condition": "default", "input": 10.0, "cached_input": 0.25, "cache_write": 12.5, "output": 50.0}]}, "claude-fable-5": {"provider": "Anthropic", "name": "Claude Fable 5", "policy": "Explicit only", "rates": [{"condition": "default", "input": 10.0, "cached_input": 1.0, "cache_write": 12.5, "output": 50.0}]}};
+
+
+const $=id=>document.getElementById(id), board=$('board'), dlg=$('drawer'), copy=structuredClone, str=JSON.stringify;
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const paths={
+ search:'M17 17l5 5 M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 1 1 17 0',
+ filter:'M3 7h5m4 0h9M3 17h9m4 0h5M8 4v6M16 14v6',
+ plus:'M5 12h14M12 5v14',x:'M6 6l12 12M6 18 18 6',down:'M6 9l6 6 6-6',
+ play:'M6 4l13 8-13 8z',undo:'M9 5 3 11l6 6M3 11h11q7 0 7 8',redo:'M15 5l6 6-6 6M21 11H10q-7 0-7 8',
+ sun:'M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5',
+ moon:'M21 14A9.5 9.5 0 0 1 10 3a9.5 9.5 0 1 0 11 11Z',
+ update:'M20 11a8 8 0 0 0-14-5l-3 3m0-6v6h6M4 13a8 8 0 0 0 14 5l3-3m0 6v-6h-6',
+ check:'M4 12l5 5L20 6',valid:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6',
+ brain:'M9 21v-2c0-3-4-4-4-10a7 7 0 0 1 14 0c0 6-4 7-4 10v2zM9 17h6M12 17v-6m-2-2 2 2 2-2',
+ star:'M12 2l2.9 6.4 7 .9-5.1 5 1.4 7-6.2-3.5-6.2 3.5 1.4-7-5.1-5 7-.9z',
+ archive:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+ lock:'M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3',ban:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M6 6l12 12',
+ box:'M3 5h18v14H3zM3 13h5l2 3h4l2-3h5',cost:'M12 2v20M18 6H9a4 3 0 0 0 0 6h6a4 3 0 0 1 0 6H6',
+ copy:'M8 8h12v13H8zM4 16H3V3h12v1', left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',
+};
+function ic(n){return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="${n==='star'?'currentColor':'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${n==='grip'?[7,17].map(x=>[4,12,20].map(y=>`<circle cx="${x}" cy="${y}" r="1.9" stroke="none" fill="currentColor"/>`).join('')).join(''):`<path d="${paths[n]}"/>`}</svg>`}
+function provider(p){
+const s={
+Anthropic:Array.from({length:13},(_,i)=>`<path d="M12 2l.2 10" stroke="#e18d68" stroke-width="2.7" stroke-linecap="round" transform="rotate(${i*360/13} 12 12)"/>`).join(''),
+OpenAI:Array.from({length:6},(_,i)=>`<path d="M9 13.75V6.5a5.5 5.5 0 0 1 10.2-.7L19.8 7 13.5 10.7" transform="rotate(${i*60} 12 12)" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.65"/>`).join(''),
+Google:'<path fill="#87aaff" d="M12 0Q14 10 24 12Q14 14 12 24Q10 14 0 12Q10 10 12 0"/>',
+Microsoft:'<path fill="#ef714b" d="M2 2h9v9H2z"/><path fill="#83bb34" d="M13 2h9v9h-9z"/><path fill="#40a8ef" d="M2 13h9v9H2z"/><path fill="#ffbf34" d="M13 13h9v9h-9z"/>',
+xAI:'<path fill="currentColor" d="M1 3h5l16 19h-5zM10 10 18 2h5l-10 11zM9 14l-6 8H0l7-10z"/>'
+};return `<svg role="img" aria-label="${esc(p)}" viewBox="0 0 24 24">${Object.hasOwn(s,p)?s[p]:`<text x="12" y="18" text-anchor="middle" font-size="18" font-weight="700" fill="currentColor">${esc(p[0])}</text>`}</svg>`}
+document.querySelectorAll('[data-i]').forEach(n=>n.outerHTML=ic(n.dataset.i))
+const cats=['Premium','Hard','Normal','Simple','Not assigned'], kinds=['p','h','n','s','u'], tone=i=>'var(--'+kinds[i]+')';
+const desc=['Only when explicitly authorized','Architecture, complex diagnosis, and high-stakes decisions','Implementation, routine reviews, and reproducible bugs','Lookups, mechanical changes, and straightforward checks','Available to assign. Never selected automatically.'];
+const efforts=['Host default','Low','Medium','High','Extra high','Max','Ultra'], policies=['Automatic','Explicit only','Prohibited'];
+const initial={models:snapshot,lists:[['claude-fable-5.2','gpt-6.2-astra'],['gpt-6.2-sol','claude-opus-5.5','gemini-4-neon'],['gpt-6.1-terra','claude-sonnet-5.5','grok-4.7'],['gpt-6-luna','claude-haiku-5.5','mai-code-2-flash']],defaults:['Extra high','Extra high','Medium','Medium'],overrides:[{},{},{},{}],handled:[]};
+let saved=copy(initial), state=copy(saved),past=[],future=[],mode=0, expanded=false,filter={provider:'All',policy:'All',assigned:'All'},light=false, timer;
+const key='router-playground-1216-v2';
+try{let data=JSON.parse(localStorage.getItem(key));if(data){saved=data.saved;state=copy(saved);light=data.light;mode=data.mode;$('wi').value=data.wi;$('wo').value=data.wo}}catch{}
+function persist(){try{localStorage.setItem(key,str({saved,mode,light,wi:$('wi').value,wo:$('wo').value}));return true}catch{return false}}
+function toast(msg){clearTimeout(timer);$('toast').hidden=false;$('toast').textContent=msg;timer=setTimeout(()=>$('toast').hidden=true,2800)}
+function apply(next,msg){if(str(next)===str(state))return;past.push(state);future=[];state=next;render();if(msg)toast(msg)}
+function change(fn,msg){let n=copy(state);fn(n);apply(n,msg)}
+function historyMove(undo){const [src,dest]=undo?[past,future]:[future,past];if(!src.length)return;dest.push(state);state=src.pop();render()}
+function unassigned(){const used=new Set(state.lists.flat());return Object.keys(state.models).filter(k=>!used.has(k)&&!state.models[k].retired)}
+function names(list,s=state){return list.map(k=>s.models[k].name).join(' → ')||'Empty'}
+function effort(i,k){return state.overrides[i]?.[k]||state.defaults[i]}
+function remove(n,k,i){if(i===4)return;n.lists[i]=n.lists[i].filter(x=>x!==k);delete n.overrides[i][k]}
+function move(k,from,to,target,duplicate=false){
+ if(to===4&&from===4)return;
+ change(n=>{
+ const ov=n.overrides[from]?.[k];
+ if(to===4){for(let i=0;i<4;i++)remove(n,k,i);return}
+ if(!duplicate&&from!==to)remove(n,k,from);
+ const l=n.lists[to], old=l.indexOf(k);if(old!==-1){l.splice(old,1);if(old<target)target--}
+ l.splice(target,0,k);if(from===to&&ov)n.overrides[to][k]=ov;
+ },state.models[k].name+' · '+cats[to])
+}
+function price(v){return v==null?'?':'$'+Number(v.toFixed(6))}
+const wi=()=>Math.max(0,+$('wi').value||0),wo=()=>Math.max(0,+$('wo').value||0)
+function amount(m){let r=m.rates.find(t=>t.condition.startsWith('>')&&wi()>parseInt(t.condition.slice(1))*1000)||m.rates[0];return r.input==null||r.output==null?null:(r.input*wi()+r.output*wo())/1e6}
+function baseline(){return Math.min(...state.lists.slice(1).flat().map(k=>state.models[k]).filter(m=>m.policy==='Automatic').map(amount).filter(x=>x>0))}
+function cost(m){const r=m.rates[0],c=amount(m);return mode===0?price(r.input)+'<span>/</span>'+price(r.output):mode===1?price(c):c==null||!isFinite(baseline())?'?':+(c/baseline()).toFixed(2)+'×'}
+function rateTable(m){return `<strong>${esc(m.name)}</strong><table><thead><tr><th>Context</th><th>In</th><th>Cached</th><th>Write</th><th>Out</th></tr></thead><tbody>${m.rates.map(r=>`<tr><td>${esc(r.condition)}</td>${['input','cached_input','cache_write','output'].map(k=>'<td>'+price(r[k])+'</td>').join('')}</tr>`).join('')}</tbody></table><small>USD per 1M tokens · ? = unlisted</small>`}
+const opts=(a,v)=>a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+const signal=i=>i===4?ic('box'):`<svg aria-hidden="true" viewBox="0 0 22 20">${[0,1,2,3].map(j=>`<rect x="${j*5.7}" y="${14-j*4}" width="3.7" height="${5+j*4}" rx="1.1" fill="currentColor" opacity="${j<4-i?1:.17}"/>`).join('')}</svg>`;
+function chip(k,i,idx){const m=state.models[k],first=i<4&&idx===0,ov=state.overrides[i]?.[k];
+return `<div class="chip ${first?'first':''}" data-key="${k}" data-pos="${idx}" draggable="true"><button data-edit="${k}" aria-label="Edit ${esc(m.name)}${first?', primary':''}">${first?'<span class="flag" title="First preference">'+ic('star')+'</span>':''}${provider(m.provider)}<span class="name">${esc(m.name)}</span>${m.policy==='Automatic'?'':`<span class="policy" title="${m.policy}">${ic(m.policy==='Explicit only'?'lock':'ban')}</span>`}${ov?`<span class="mini" title="Effort override">${ov}</span>`:''}<span class="price">${cost(m)}</span></button>${i===4?'':`<button class="x" title="Remove from ${cats[i]}" aria-label="Remove ${esc(m.name)} from ${cats[i]}" data-remove="${k}">${ic('x')}</button>`}</div>`}
+function matches(k,i){const m=state.models[k];return [m.name,m.provider,k].join(' ').toLowerCase().includes($('query').value.trim().toLowerCase())&&(filter.provider==='All'||filter.provider===m.provider)&&(filter.policy==='All'||filter.policy===m.policy)&&(filter.assigned==='All'||filter.assigned===(i===4?'Unassigned':'Assigned'))}
+function boardRender(){
+ $('tip').hidden=true;
+ const filtered=Object.values(filter).some(v=>v!=='All')||$('query').value.trim();
+ $('filter').classList.toggle('active',!!Object.values(filter).some(v=>v!=='All'));
+ const lists=[...state.lists,unassigned()];
+ board.innerHTML=lists.map((list,i)=>{
+ const items=list.filter(k=>matches(k,i)),subset=i===4&&!expanded&&!filtered?items.slice(0,3):items;
+ return `<section class="lane" data-lane="${i}" style="--tone:${tone(i)}"><div class="head"><h2 class="level row">${signal(i)}${cats[i]}<span class="count">${filtered?items.length+'/':''}${list.length}</span></h2><span class="desc">${desc[i]}</span>
+ ${i<4?`<label class="effort">${ic('brain')}<span class="muted">Effort ·</span>${state.defaults[i]} ${ic('down')}<select data-default="${i}" aria-label="${cats[i]} reasoning effort">${opts(efforts,state.defaults[i])}</select></label>`:!filtered&&items.length>3?`<button class="plain tiny" style="margin-left:auto;height:27px" data-more>${expanded?'Show fewer':'Show all '+items.length} ${ic('down')}</button>`:''}
+ </div><div class="chips">${subset.map(k=>chip(k,i,list.indexOf(k))).join('')}${!items.length?`<span class="empty">${filtered?'No matches':'Drop a model here'}</span>`:''}${i<4?`<button class="place" aria-label="Assign to ${cats[i]}" title="Assign to ${cats[i]}" data-pick="${i}">${ic('plus')}</button>`:!filtered&&!expanded&&list.length>3?`<button class="plain" data-more>+${items.length-3} more</button>`:''}</div></section>`
+ }).join('');
+}
+const examples=[['astra','New model','GPT-6.3 Astra','OpenAI · $8 / $40 · Explicit only. Add to Not assigned.'],['drop','Price decrease','Grok 4.7','Output $6 → $5 per million tokens'],['end','Retirement','GPT-5.4 Nano','Move this model to Retired.']];
+function updates(){return examples.filter(([id])=>!state.handled.includes(id)&&(id==='astra'?!state.models['gpt-6.3-astra']:!state.models[id==='end'?'gpt-5.4-nano':'grok-4.7'].retired))}
+function issues(){let a=[];if(!state.lists[1].some(k=>state.models[k].policy==='Automatic'))a.push(['Error','Hard needs an automatically eligible model.',1]);state.lists.forEach((l,i)=>{if(i!==1&&!l.some(k=>i===0||state.models[k].policy==='Automatic'))a.push(['Warning',cats[i]+' has no default route.',i])});for(let [k,m] of Object.entries(state.models)){if(m.retired||m.policy==='Prohibited'&&!state.lists.some(l=>l.includes(k)))continue;if(m.rates.some(r=>r.input==null||r.output==null))a.push(['Warning',m.name+' has missing prices.',k]);if(m.policy==='Prohibited'&&state.lists.some(l=>l.includes(k)))a.push(['Warning',m.name+' is prohibited and will be skipped.',k])}return a}
+function render(){
+ const dirty=str(state)!==str(saved),u=updates().length,a=issues();
+ document.documentElement.classList.toggle('light',light);$('theme').innerHTML=ic(light?'moon':'sun')
+ $('actions').innerHTML=`<button class="plain" id="updates" aria-label="Review updates">${ic('update')}<span class="label">Updates</span>${u?`<span class="number">${u}</span>`:''}</button><span class="vr"></span><button class="plain icon" title="Undo (⌘Z)" aria-label="Undo" id="undo" ${past.length?'':'disabled'}>${ic('undo')}</button><button class="plain icon" title="Redo (⇧⌘Z)" aria-label="Redo" id="redo" ${future.length?'':'disabled'}>${ic('redo')}</button><button class="accent" style="margin-left:4px" id="review" ${dirty?'':'disabled'}>${ic('check')}${dirty?'Review changes':'Save changes'}</button>`
+ $('prices').innerHTML=['Rates','Estimate','Relative'].map((m,i)=>`<button data-mode="${i}" aria-pressed="${i===mode}" class="${i===mode?'on':''}">${m}</button>`).join('')
+ $('work').hidden=!mode;$('legend').textContent=['Input / output per 1M tokens · USD','Estimated USD per task','1× = cheapest automatic choice'][mode]
+ boardRender()
+ $('footer').innerHTML=`<button class="plain" id="validate"><span class="${a.length?'warn':'ok'}">${ic('valid')}</span>${a.length?a.length+' issues to review':'Catalog valid'}</button> <span>·</span> ${dirty?'Unsaved draft':'Local sandbox'} <span class="spacer"></span><button class="plain" id="retired">${ic('archive')}Retired (${Object.values(state.models).filter(m=>m.retired).length})</button><button class="plain" id="reset">Reset demo</button>`
+ $('undo').onclick=()=>historyMove(true);$('redo').onclick=()=>historyMove(false);$('review').onclick=review;$('updates').onclick=showUpdates;$('retired').onclick=retired;$('reset').onclick=resetDemo;$('validate').onclick=validate
+}
+$('theme').onclick=()=>{light=!light;persist();render()}
+$('prices').onclick=e=>{const b=e.target.closest('button');if(b){mode=+b.dataset.mode;persist();render()}}
+$('query').oninput=boardRender;$('wi').oninput=$('wo').oninput=()=>{persist();boardRender()}
+board.onchange=e=>{let i=+e.target.dataset.default;change(n=>n.defaults[i]=e.target.value)}
+board.onclick=e=>{let b=e.target.closest('button');if(!b)return;let i=+b.closest('section').dataset.lane,d=b.dataset
+ if(d.remove)change(n=>remove(n,d.remove,i),'Removed from '+cats[i])
+ if(d.edit)edit(d.edit,i)
+ if('more' in d){expanded=!expanded;boardRender()}
+ if('pick' in d)pick(i)
+}
+let drag=null,drop=null;
+function clearDrop(){board.querySelectorAll('.over,.before,.after').forEach(el=>el.classList.remove('over','before','after'))}
+function finish(){clearDrop();board.querySelector('.drag')?.classList.remove('drag');drag=drop=null}
+board.ondragstart=e=>{const el=e.target.closest('.chip');if(!el)return;drag={key:el.dataset.key,from:+el.closest('section').dataset.lane};e.dataTransfer.setData('text/plain',drag.key);e.dataTransfer.effectAllowed='copyMove';el.classList.add('drag');$('tip').hidden=true}
+board.ondragover=e=>{
+ if(!drag)return;e.preventDefault();clearDrop();
+ const lane=e.target.closest('section');if(!lane){drop=null;return}const to=+lane.dataset.lane;
+ const dup=(e.altKey||e.ctrlKey)&&drag.from!==to&&to!==4;
+ e.dataTransfer.dropEffect=dup?'copy':'move';lane.classList.add('over');
+ let pos=state.lists[to]?.length||0;
+ if(to!==4){
+ const chips=[...lane.querySelectorAll('.chip')];let before=chips.find(c=>{let r=c.getBoundingClientRect();return e.clientY<r.top-4||(e.clientY<=r.bottom+4&&e.clientX<r.left+r.width/2)})
+ if(before){before.classList.add('before');pos=+before.dataset.pos}else chips.at(-1)?.classList.add('after')
+ }
+ drop={to,pos,dup}
+}
+board.ondragleave=e=>{if(!board.contains(e.relatedTarget)){clearDrop();drop=null}}
+board.ondrop=e=>{if(!drag||!drop)return;e.preventDefault();const {key,from}=drag,{to,pos,dup}=drop;finish();move(key,from,to,pos,dup||e.altKey||e.ctrlKey)}
+document.addEventListener('dragend',finish)
+board.onmouseover=e=>{let p=e.target.closest('.price');if(!p||drag)return;const t=$('tip');t.innerHTML=rateTable(state.models[p.closest('.chip').dataset.key]);t.hidden=false;let r=p.getBoundingClientRect();t.style.left=Math.max(6,Math.min(innerWidth-t.offsetWidth-8,r.left-85))+'px';t.style.top=(innerHeight-r.bottom>t.offsetHeight+10?r.bottom+9:r.top-8-t.offsetHeight)+'px'}
+board.onmouseout=()=>{$('tip').hidden=true};window.addEventListener('scroll',()=>{$('tip').hidden=true})
+
+
+function sheet(title,body,yes,handler,extra=''){
+ $('tip').hidden=true;
+ dlg.innerHTML=`<form class="sheet"><div class="top"><h2 id="dtitle">${esc(title)}</h2><div class="spacer"></div><button class="plain icon" type="button" id="close" aria-label="Close">${ic('x')}</button></div><div class="content">${body}</div><div class="bottom">${extra}<div class="spacer"></div><button type="button" id="cancel">${yes?'Cancel':'Done'}</button>${yes?`<button class="accent" type="submit" id="accept">${yes}</button>`:''}</div></form>`
+ $('close').onclick=$('cancel').onclick=()=>dlg.close();
+ dlg.querySelector('form').onsubmit=e=>{e.preventDefault();if(!handler||handler()!==false)dlg.close()}
+ if(!dlg.open)dlg.showModal()
+ dlg.querySelector('.content').scrollTop=0
+}
+dlg.onclick=e=>{if(e.target===dlg&&e.clientX<dlg.getBoundingClientRect().left)dlg.close()}
+const field=(id,name,values,v)=>`<label>${name}<select id="${id}">${opts(values,v)}</select></label>`;
+const input=(id,name,v,atr='')=>`<label>${name}<input id="${id}" value="${esc(v)}" ${atr}></label>`;
+const choice=(k,txt='')=>`<button class="option" type="button" data-model="${k}">${provider(state.models[k].provider)}${esc(state.models[k].name)}<small>${esc(txt)}</small></button>`;
+const providers=()=>[...new Set(Object.values(state.models).map(m=>m.provider))].sort()
+$('filter').onclick=()=>{
+ sheet('Filter models',field('fp','Provider',['All',...providers()],filter.provider)+field('fr','Routing policy',['All',...policies],filter.policy)+field('fa','Assignment',['All','Assigned','Unassigned'],filter.assigned)+'<p class="help">Hidden models keep their position in the routing order.</p>','Apply filters',()=>{filter={provider:$('fp').value,policy:$('fr').value,assigned:$('fa').value};boardRender()},'<button type="button" id="clear" class="plain">Clear all</button>')
+ $('clear').onclick=()=>{filter={provider:'All',policy:'All',assigned:'All'};$('query').value='';boardRender();dlg.close()}
+}
+function pick(i){
+ const ids=Object.keys(state.models).filter(k=>!state.models[k].retired&&!state.lists[i].includes(k)&&state.models[k].policy!=='Prohibited')
+ sheet('Assign to '+cats[i],'<p class="help">Add as the last preference. Other assignments stay in place.</p>'+input('find','Search models','','type="search" autofocus')+'<div id="matches"></div>')
+ function refresh(){const a=ids.filter(k=>state.models[k].name.toLowerCase().includes($('find').value.toLowerCase()));$('matches').innerHTML=a.map(k=>choice(k,state.models[k].policy==='Automatic'?price(state.models[k].rates[0].input)+' / '+price(state.models[k].rates[0].output):state.models[k].policy)).join('')||'<small>No matches</small>'}
+ refresh();$('find').oninput=refresh;$('matches').onclick=e=>{const b=e.target.closest('button');if(b){move(b.dataset.model,4,i,state.lists[i].length,true);dlg.close()}}
+}
+$('add').onclick=()=>edit()
+function edit(k,from=4,clone=false){
+ const create=!k||clone,m=k?copy(state.models[k]):{provider:'OpenAI',policy:'Automatic',name:'',rates:[{condition:'default',input:null,output:null}]}
+ let order=state.lists.map(l=>create?-1:l.indexOf(k));
+ const assignments=cats.slice(0,4).map((name,i)=>{
+ let pos=order[i],len=state.lists[i].length-(pos>=0?1:0);
+ return `<div class="card"><label class="check" style="color:${tone(i)}"><input type="checkbox" id="in${i}" ${pos>=0?'checked':''}>${name}</label><div class="row" id="at${i}" ${pos<0?'hidden':''}>${field('pos'+i,'Position',Array.from({length:len+1},(_,j)=>j===0?'1 · Primary':String(j+1)),pos===0?'1 · Primary':String((pos<0?len:pos)+1))}${field('eff'+i,'Effort',['Inherit ('+state.defaults[i]+')',...efforts],create?'':state.overrides[i][k])}</div></div>`
+ }).join('')
+ const costs=m.rates.map((r,i)=>`<div class="card"><h3>${esc(r.condition)}</h3>${[['input','output'],['cached_input','cache_write']].map((fields,j)=>'<div class="row">'+fields.map((f,z)=>input(f+i,[['Input','Output'],['Cache read','Cache write']][j][z],r[f],'type="number" min="0" step="any" placeholder="Unknown"')).join('')+'</div>').join('')}</div>`).join('')
+ sheet(create?clone?'Duplicate model':'Add model':m.name,
+ `<p class="help">${create?'New models start unassigned. Select a category below to place one.':'Edit details or choose one or more categories. Clear all to unassign.'}</p>
+ ${input('mname','Display name',m.name+(clone?' copy':''),'required maxlength="50"')}
+ ${input('mid','Model ID',create?'':k,create?'required pattern="[a-z0-9][a-z0-9._\\-]*" placeholder="model-id"':'readonly')}
+ <div class="row">${input('prov','Provider',m.provider,'required list="providers"')}<datalist id="providers">${opts(providers())}</datalist>${field('policy','Routing policy',policies,m.policy)}</div>
+ <h3 class="group">Assignment & reasoning</h3>${assignments}
+ <h3 class="group">Pricing · USD per 1M tokens</h3>${costs}<p id="error" class="bad" role="alert"></p>`,
+ create?'Add to draft':'Apply changes',()=>{
+ let id=$('mid').value.trim();const fail=msg=>{$('error').textContent=msg;$('error').scrollIntoView({block:'center'});return false}
+ if(create&&Object.hasOwn(state.models,id))return fail('Choose a unique model ID.')
+ m.name=$('mname').value.trim();m.provider=$('prov').value.trim();m.policy=$('policy').value;
+ if(!m.name||!m.provider)return fail('Enter a model name and provider.')
+ m.rates.forEach((r,i)=>['input','output','cached_input','cache_write'].forEach(f=>{if($(f+i).value!==''||f in r)r[f]=$(f+i).value===''?null:+$(f+i).value}))
+ change(n=>{
+ n.models[id]=m;
+ for(let i=0;i<4;i++){
+ remove(n,id,i)
+ if($('in'+i).checked){n.lists[i].splice($('pos'+i).selectedIndex,0,id);if($('eff'+i).selectedIndex>0)n.overrides[i][id]=$('eff'+i).value}
+ }
+ },create?'Added to the draft':'Model updated')
+ },create?'':`<button type="button" class="plain bad" id="retire">Retire</button><button class="plain icon" type="button" id="clone" aria-label="Duplicate model" title="Duplicate model">${ic('copy')}</button>`)
+ for(let i=0;i<4;i++)$('in'+i).onchange=()=>$('at'+i).hidden=!$('in'+i).checked
+ if(!create){$('clone').onclick=()=>edit(k,4,true);$('retire').onclick=()=>{sheet('Retire '+m.name+'?',`<p>Remove this model from every category. You can restore it to Not assigned from the Retired list.</p><p class="help">Current assignments: ${cats.filter((_,i)=>order[i]>=0).join(', ')||'None'}</p>`,'Retire model',()=>change(n=>retire(n,k),'Retired '+m.name))}}
+}
+function retire(n,k){n.models[k].retired=true;for(let i=0;i<4;i++)remove(n,k,i)}
+function retired(){
+ let ids=Object.keys(state.models).filter(k=>state.models[k].retired)
+ sheet('Retired models',ids.length?'<p class="help">Restore a model to Not assigned.</p>'+ids.map(k=>choice(k,'Restore')).join(''):'<p>No models retired in this demo.</p><p class="help">Choose a model on the board and select Retire to try it.</p>')
+ dlg.querySelectorAll('[data-model]').forEach(b=>b.onclick=()=>{change(n=>delete n.models[b.dataset.model].retired,'Restored to Not assigned');dlg.close()})
+}
+function validate(){
+ const a=issues();sheet('Catalog checks','<p class="help">Demo checks cover prices, routing policies, and empty categories. Runtime availability and effort support are unverified.</p>'+(a.length?a.map(([severity,msg],i)=>`<div class="card"><strong class="${severity==='Error'?'bad':'warn'}">${severity}</strong><p>${esc(msg)}</p><button type="button" data-issue="${i}">Review</button></div>`).join(''):'<div class="card ok">All demo checks passed.</div>'))
+ dlg.querySelectorAll('[data-issue]').forEach(b=>b.onclick=()=>{const k=a[b.dataset.issue][2];typeof k==='string'?edit(k):pick(k)})
+}
+function showUpdates(){
+ const u=updates()
+ sheet('Catalog updates',`<p class="help">Simulated feed · No network requests. Apply selected suggestions to the draft, then review before saving.</p>`+
+ (u.length?u.map(([id,type,name,msg])=>`<div class="card"><label class="check"><input type="checkbox" id="u${id}" ${id==='drop'?'checked':''}><strong>${name}</strong><div class="spacer"></div><span class="number">${type}</span></label><p>${esc(id==='drop'?'Output '+price(state.models['grok-4.7'].rates[0].output)+' → $5 per million tokens':msg)}</p>${id==='end'?'<small>Assigned to '+(cats.filter((_,i)=>state.lists[i]?.includes('gpt-5.4-nano')).join(', ')||'no categories')+'</small>':''}</div>`).join(''):'<div class="card ok">All sample updates reviewed.</div>'),u.length?'Apply selected':'',()=>{
+ const ids=u.map(a=>a[0]).filter(id=>$('u'+id).checked)
+ change(n=>{if(ids.includes('astra'))n.models['gpt-6.3-astra']={provider:'OpenAI',name:'GPT-6.3 Astra',policy:'Explicit only',rates:copy(initial.models['gpt-6.2-astra'].rates)}
+ if(ids.includes('drop'))n.models['grok-4.7'].rates[0].output=5
+ if(ids.includes('end'))retire(n,'gpt-5.4-nano')
+ n.handled.push(...ids)},'Updates applied to draft');if(ids.includes('astra')){expanded=true;boardRender()}
+ },u.length?'<button class="plain" type="button" id="dismiss">Dismiss all</button>':'')
+ if(u.length){$('dismiss').onclick=()=>{change(n=>n.handled.push(...u.map(x=>x[0])),'Updates dismissed');dlg.close()}
+ dlg.onchange=()=>{if($('accept')&&$('dismiss'))$('accept').disabled=!dlg.querySelector('input:checked')};dlg.onchange()}
+}
+function review(){
+ let logs=[],diff=[];
+ const line=(label,b,a)=>{if(str(a)===str(b))return;logs.push(`<div class="card"><h3>${esc(label)}</h3>${b?'<p class="sub">'+esc(b)+'</p>':''}<p class="ok">${esc(a)}</p></div>`)}
+ for(let i=0;i<4;i++){
+ const summary=s=>s.lists[i].map(k=>s.models[k].name+(s.overrides[i][k]?' ('+s.overrides[i][k]+')':'')).join(' → ')||'Empty'
+ line(cats[i]+' preferences',summary(saved),summary(state));line(cats[i]+' effort',saved.defaults[i],state.defaults[i])
+ }
+ for(let [k,m] of Object.entries(state.models)){
+ const old=saved.models[k];if(!old){line('Added model','',m.name);continue}
+ if(!!m.retired!==!!old.retired)line(m.retired?'Retired':'Restored','',m.name);
+ for(let f of ['name','provider','policy'])line(m.name+' · '+f,old[f],m[f])
+ m.rates.forEach((r,i)=>{for(let f of ['input','output','cached_input','cache_write'])line(m.name+' · '+r.condition+' '+f,price(old.rates[i][f]),price(r[f]))})
+ }
+ if(str(saved.handled)!==str(state.handled))line('Update feed','',(state.handled.length-saved.handled.length)+' suggestions reviewed')
+ for(let [prop,items] of Object.entries(state))for(let key of Object.keys(items)){if(str(items[key])!==str(saved[prop][key]))diff.push(prop+'.'+key+'\n- '+str(saved[prop][key]??null)+'\n+ '+str(items[key]))}
+ let a=issues(),blocked=a.some(([s])=>s==='Error')
+ sheet('Review changes','<p class="help">Save in this browser only. Your repository catalog stays untouched.</p>'+a.map(([s,msg])=>`<p class="${s==='Error'?'bad':'warn'}">${s} · ${esc(msg)}</p>`).join('')+logs.join('')+'<details><summary>JSON changes</summary><pre>'+esc(diff.join('\n\n'))+'</pre></details>','Save locally',()=>{
+ if(blocked)return false;saved=copy(state);past=[];future=[];render();toast(persist()?'Demo saved in this browser':'Saved for this tab only')
+ },'<button type="button" class="plain bad" id="discard">Discard</button>')
+ $('accept').disabled=blocked;$('discard').onclick=()=>{change(n=>Object.assign(n,copy(saved)),'Draft discarded');dlg.close()}
+}
+function resetDemo(){sheet('Reset prototype?','<p>Restore the sample board, updates, and prices. This clears your saved demo and its current draft.</p>','Reset demo',()=>{saved=copy(initial);state=copy(initial);past=[];future=[];expanded=false;mode=0;filter={provider:'All',policy:'All',assigned:'All'};$('query').value='';$('wi').value=50000;$('wo').value=5000;persist();render();toast('Sample board restored')})}
+
+
+$('sim').onclick=()=>{
+ const dims=[['Judgment','Mechanical','Conventional','Novel trade-offs'],['Reasoning','Direct','Bounded steps','Deeply connected'],['Uncertainty','Explicit steps','Known approach','Ambiguous'],['Consequences','Low','Ordinary','High stakes']]
+ const presets=['Find a configuration key','Fix a reproducible defect','Diagnose an intermittent race','Review a consequential migration']
+ sheet('Simulate route','<p class="help">Preview the draft using the proposed rules. Price never changes the order. Availability and effort support are simulated.</p>'+field('scenario','Example assignment',presets,presets[1])+[0,2].map(j=>'<div class="row">'+dims.slice(j,j+2).map(([name,...levels],i)=>field('dim'+(i+j),name,levels,levels[1])).join('')+'</div>').join('')+'<label class="check"><input type="checkbox" id="premium">Request and authorize Premium</label><div id="exact"></div><div id="result"></div>')
+ const ids=state.lists[0].filter(k=>state.models[k].policy==='Explicit only')
+ $('exact').innerHTML=field('exactId','Optional exact model request',['No exact request',...ids],'')
+ function calculate(){
+ const vals=dims.map((d,i)=>$('dim'+i).selectedIndex),hard=vals.indexOf(2),base=hard!==-1?1:vals.some(Boolean)?2:3
+ const premium=$('premium').checked,idx=premium?0:base;$('exact').hidden=!premium;
+ const exact=premium&&$('exactId').selectedIndex>0?$('exactId').value:null, chain=[],seen=new Set()
+
+ for(let i=idx;i>=(premium?0:1);i--){
+ for(let k of state.lists[i]){
+ const m=state.models[k],ef=effort(i,k),key=k+':'+ef;
+ if(seen.has(key)||m.retired||(exact?k!==exact:m.policy!=='Automatic'))continue;
+ seen.add(key);chain.push({k,m,i,ef})
+ }}
+ const reason=hard>=0?dims[hard][0]+' · '+dims[hard][3]:base===3?'All four dimensions are bounded.':'Routine judgment with no Hard trigger.'
+ $('result').innerHTML=`<div class="card"><h2 class="level row" style="--tone:${tone(idx)}">${signal(idx)}${cats[idx]}</h2><p>${premium?'Explicit authorization. Underlying category is '+cats[base]+'. ':''}${reason}</p></div>`+(chain.length?`<div class="group"><h3>Primary and fallbacks</h3><p class="help">${wi().toLocaleString()} input / ${wo().toLocaleString()} output tokens · estimate per attempt</p>${chain.map(({m,i,ef},j)=>`<div class="route"><span>${j+1}</span>${provider(m.provider)}<div>${esc(m.name)}<br><small style="color:${tone(i)}">${cats[i]} · ${ef}</small></div><small>${price(amount(m))}</small></div>`).join('')}</div>`:'<div class="card warn">No eligible route. '+(premium?'Choose an exact ID for an explicit-only model.':'Assign an automatic model to Hard.')+'</div>')
+ }
+ $('scenario').onchange=()=>{const preset=[[0,0,0,0],[1,1,1,1],[1,2,2,1],[2,2,1,2]][$('scenario').selectedIndex];preset.forEach((v,i)=>$('dim'+i).selectedIndex=v);calculate()}
+ dlg.querySelectorAll('select:not(#scenario),input').forEach(el=>el.onchange=calculate);calculate()
+}
+document.addEventListener('keydown',e=>{
+ if(dlg.open||e.target.matches('input,select,textarea'))return
+ if(e.key==='/'){e.preventDefault();$('query').focus()}
+ if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();historyMove(!e.shiftKey)}
+})
+render();
+</script></body></html>
