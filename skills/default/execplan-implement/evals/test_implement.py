@@ -151,6 +151,21 @@ def make_plan(slug: str = "demo-plan", *, with_ci: bool = False, with_replacemen
     }
 
 
+def dirty_correction_args(base: str, correction: Path | str) -> tuple[str, ...]:
+    return ("--mode", "no-commit", "verify-correction", "t1", "--base", base,
+            "--worktree", str(correction))
+
+
+def committed_correction_args(base: str, target: str, correction: Path) -> tuple[str, ...]:
+    return ("verify-correction", "t1", "--base", base, "--target", target,
+            "--worktree", str(correction))
+
+
+def start_execution_args(baseline: str) -> list[str]:
+    return ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
+            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
+
+
 class TestImplementCLI(unittest.TestCase):
     def make_repo(self, plan: dict, plan_rel: str = "brain/plans/demo-plan") -> Path:
         tmp = tempfile.TemporaryDirectory(prefix="impl-test-")
@@ -206,6 +221,593 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "commit", "-m", "main later tip")
         return repo, base, head, git(repo, "rev-parse", "HEAD")
 
+    def make_correction_repo(self, check_code="print('original check')", timeout=10, *, scope=None):
+        plan = make_plan(with_ci=True)
+        if scope is not None:
+            plan["tasks"][0]["write_scope"] = scope
+        plan["tasks"][0]["required_checks"][0].update(
+            cmd=[sys.executable, "-c", check_code], timeout_seconds=timeout
+        )
+        repo = self.make_repo(plan)
+        git(repo, "config", "core.hooksPath", os.devnull)
+        args = ("--plan", "brain/plans/demo-plan", "--branch", "integration")
+        initial = git(repo, "rev-parse", "HEAD")
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1", "--start-execution", initial)
+        self.assertEqual(rc, 0, err)
+        worker = Path(worktree["path"])
+        (worker / "src/a.py").write_text("v = 1\n")
+        git(worker, "commit", "-am", "implement")
+        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
+        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        base = git(repo, "rev-parse", "HEAD")
+        correction = repo.parent.resolve() / "correction"
+        git(repo, "worktree", "add", "-b", "correction", str(correction), base)
+        return repo, args, base, correction
+
+    def test_verify_milestone_rejects_tree_object_before_writing_receipt(self):
+        repo, args, base, _ = self.make_correction_repo()
+        tree = git(repo, "rev-parse", "HEAD^{tree}")
+        record = json.dumps(dict(id="ci-linux", outcome="pass", tested_sha=tree, ref="fixture"))
+        rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m1", "--record-json", record)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "invalid_record")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+        self.assertFalse((repo / "brain/plans/demo-plan/receipts/milestones/m1.json").exists())
+
+    def test_verify_correction_requires_output_in_active_tree(self):
+        repo, args, base, correction = self.make_correction_repo(scope=["src/**"])
+        output = correction / "src/a.py"
+        output.unlink()
+        output.mkdir()
+        call = dirty_correction_args(base, correction)
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "missing_outputs")
+        self.assertEqual(report["checks"], [])
+
+        (output / "unused.ignored").write_text("ignored")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "missing_outputs")
+
+        (output / "result.txt").write_text("result")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 0, (report, err))
+        self.assertEqual(report["status"], "verified")
+        self.assertEqual(report["checks"][0]["outcome"], "pass")
+
+    def test_verify_correction_rejects_hidden_integration_index_flags(self):
+        repo, args, base, correction = self.make_correction_repo()
+        (correction / "src/a.py").write_text("v = 2\n")
+        call = dirty_correction_args(base, correction)
+        for flag in ("assume-unchanged", "skip-worktree"):
+            with self.subTest(flag=flag):
+                git(repo, "update-index", f"--{flag}", ".gitignore")
+                (repo / ".gitignore").write_text("invisible change\n")
+                self.assertEqual(git(repo, "status", "--porcelain"), "")
+                rc, report, err = self.run_cli(repo, *args, *call)
+                self.assertEqual(rc, 1, (report, err))
+                self.assertEqual(report["status"], "unsupported_index_flags")
+                self.assertEqual(report["checks"], [])
+                (repo / ".gitignore").write_text("*.ignored\n")
+                git(repo, "update-index", f"--no-{flag}", ".gitignore")
+
+    @unittest.skipIf(os.name == "nt", "POSIX checkout modes")
+    def test_verify_correction_rejects_hidden_integration_mode_change(self):
+        repo, args, base, correction = self.make_correction_repo()
+        (correction / "src/a.py").write_text("v = 2\n")
+        git(repo, "config", "core.fileMode", "false")
+        (repo / ".gitignore").chmod(0o755)
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "integration_changed")
+        self.assertEqual(report["changed_paths"], [".gitignore"])
+        self.assertEqual(report["checks"], [])
+
+    def test_verify_milestone_incomplete_replacement_without_approval(self):
+        for null in (False, True):
+            with self.subTest(null=null):
+                plan = make_plan(with_replacement=True)
+                promotion = plan["replacement"]["promotion"]
+                if null:
+                    promotion["approval_check_id"] = None
+                else:
+                    del promotion["approval_check_id"]
+                repo = self.make_repo(plan)
+                args = ("--plan", "brain/plans/demo-plan")
+                for tid, rel in (("t1-cand", "src/cand.py"), ("t2-cmp", "tests/cmp.py")):
+                    rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", tid)
+                    self.assertEqual(rc, 0, err)
+                    root = Path(worktree["path"])
+                    output = root / rel
+                    output.parent.mkdir(exist_ok=True)
+                    output.write_text("ok = True\n")
+                    git(root, "add", rel)
+                    git(root, "commit", "-m", tid)
+                    self.assertEqual(self.run_cli(repo, *args, "handback", tid)[0], 0)
+                    self.assertEqual(self.run_cli(repo, *args, "merge", tid)[0], 0)
+                self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1")[0], 0)
+                rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m2")
+                self.assertEqual(rc, 1, err)
+                self.assertEqual(report["status"], "incomplete_tasks")
+
+    def test_frontier_validates_local_exit_and_accepts_null_external_summary(self):
+        repo, args, base, _ = self.make_correction_repo()
+        record = json.dumps(dict(id="ci-linux", outcome="fail", tested_sha=base, ref="fixture"))
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1",
+                                      "--record-json", record)[0], 1)
+        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        data = json.loads(receipt.read_text())
+        data["checks"][1]["summary"] = None
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "absent external summary")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["milestones_failed"], [
+            {"milestone_id": "m1", "tested_sha": base, "failed_checks": ["ci-linux"]}
+        ])
+
+        data["checks"][0]["outcome"] = "fail"
+        data["failed_checks"].insert(0, "m1-unit")
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "contradict local exit")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(frontier["milestones_failed"], [])
+        self.assertTrue(any("local check failure contradicts exit evidence" in msg
+                            for msg in frontier["blockers"]))
+
+    @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
+    def test_verify_correction_requires_committed_symlink_materialization(self):
+        for disabled in ("correction", "integration", None):
+            with self.subTest(disabled=disabled):
+                repo, args, base, correction = self.make_correction_repo()
+                content = correction / "src/sub/content"
+                content.parent.mkdir()
+                content.write_text("payload")
+                link = content.with_name("alias")
+                link.symlink_to("content")
+                git(correction, "add", "src/sub")
+                git(correction, "commit", "-m", "in-scope link")
+                target = git(correction, "rev-parse", "HEAD")
+                git(repo, "config", "extensions.worktreeConfig", "true")
+                if disabled == "correction":
+                    self.checkout_link_as_file(correction, link, "content")
+                elif disabled == "integration":
+                    git(repo, "config", "--worktree", "core.symlinks", "false")
+                    self.assertTrue(link.is_symlink())
+                self.assertEqual(git(correction, "status", "--porcelain"), "")
+                rc, report, err = self.run_cli(repo, *args, *committed_correction_args(base, target, correction))
+                if disabled is None:
+                    self.assertEqual(rc, 0, (report, err))
+                    self.assertEqual(report["status"], "verified")
+                    self.assertEqual(link.read_text(), "payload")
+                else:
+                    self.assertEqual(rc, 1, (report, err))
+                    self.assertEqual(report["status"], "unsupported_symlink_materialization")
+                    self.assertEqual(report["checks"], [])
+                    self.assertEqual(report["paths"], ["src/sub/alias"])
+
+    def checkout_link_as_file(self, correction, link, expected):
+        git(correction, "config", "--worktree", "core.symlinks", "false")
+        link.unlink()
+        git(correction, "checkout-index", "-f", "--", link.relative_to(correction).as_posix())
+        self.assertFalse(link.is_symlink())
+        self.assertEqual(link.read_text(), expected)
+
+    def make_affected_correction_link(self, case):
+        repo, args, _, correction = self.make_correction_repo(scope=["src/**"])
+        if case == "placeholder":
+            (repo / "src/alias").symlink_to("new")
+            git(repo, "add", "src/alias")
+            git(repo, "commit", "-m", "track dangling alias")
+        elif case == "deletion":
+            (repo / "src/shadow").write_text("formerly tracked")
+            git(repo, "add", "src/shadow")
+            git(repo, "commit", "-m", "track target before deletion")
+        base = git(repo, "rev-parse", "HEAD")
+        git(correction, "merge", "--ff-only", base)
+        link = correction / "src/alias"
+        if case == "placeholder":
+            (correction / "src/new").write_text("tracked target")
+            git(correction, "add", "src/new")
+        elif case == "deletion":
+            git(correction, "rm", "src/shadow")
+            link.symlink_to("shadow")
+            git(correction, "add", "src/alias")
+        else:
+            (repo / "src/shadow.ignored").write_text("ignored integration content")
+            link.symlink_to("shadow.ignored")
+            git(correction, "add", "src/alias")
+        git(correction, "commit", "-m", "correction")
+        target = git(correction, "rev-parse", "HEAD")
+        if case == "placeholder":
+            git(repo, "config", "extensions.worktreeConfig", "true")
+            self.checkout_link_as_file(correction, link, "new")
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
+        self.assertEqual(git(correction, "status", "--porcelain"), "")
+        return repo, args, base, correction, target
+
+    @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
+    def test_verify_correction_checks_affected_links_in_both_checkouts(self):
+        for case in ("placeholder", "ignored", "deletion"):
+            with self.subTest(case=case):
+                repo, args, base, correction, target = self.make_affected_correction_link(case)
+                rc, report, err = self.run_cli(repo, *args, *committed_correction_args(base, target, correction))
+                self.assertEqual(rc, 0 if case == "deletion" else 1, (report, err))
+                if case == "placeholder":
+                    self.assertEqual(report["status"], "unsupported_symlink_materialization")
+                    self.assertEqual(report["paths"], ["src/alias"])
+                elif case == "ignored":
+                    self.assertEqual(report["status"], "symlink_violation")
+                    self.assertTrue(any("shadow.ignored" in text for text in report["violations"]))
+                else:
+                    self.assertEqual(report["status"], "verified")
+                    self.assertEqual(report["checks"][0]["outcome"], "pass")
+                if case != "deletion":
+                    self.assertEqual(report["checks"], [])
+
+    def make_verified_milestone(self):
+        repo, args, base, _ = self.make_correction_repo()
+        records = []
+        for check_id in ("ci-linux", "owner-approval"):
+            records.extend(("--record-json", json.dumps(dict(id=check_id, outcome="pass",
+                                                              tested_sha=base, ref="fixture"))))
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1", *records)[0], 0)
+        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        return repo, args, base, receipt
+
+    def test_milestone_met_receipt_requires_pass_log_and_commit_object(self):
+        repo, args, base, receipt = self.make_verified_milestone()
+        original = receipt.read_bytes()
+        git(repo, "tag", "-a", "tested-alias", "-m", "tag pointing to tested commit", base)
+        tag = git(repo, "rev-parse", "refs/tags/tested-alias")
+        self.assertNotEqual(tag, base)
+        self.assertEqual(git(repo, "cat-file", "-t", tag), "tag")
+
+        for label in ("missing-log", "nonnull-log", "tag", "valid"):
+            with self.subTest(label=label):
+                data = json.loads(original)
+                if label == "missing-log":
+                    del data["checks"][0]["log_path"]
+                elif label == "nonnull-log":
+                    data["checks"][0]["log_path"] = "/off-repo/failed-check.log"
+                elif label == "tag":
+                    data["tested_sha"] = tag
+                receipt.write_text(json.dumps(data))
+                git(repo, "commit", "-am", label)
+                rc, frontier, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(frontier["closeout_ready"], label == "valid", frontier)
+                rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "closeout")
+                self.assertEqual(rc, 0 if label == "valid" else 1, (report, err))
+                if label != "valid":
+                    blocker = "tested_sha" if label == "tag" else "passing local check"
+                    self.assertTrue(any(blocker in msg for msg in frontier["blockers"]))
+                    self.assertEqual(report["status"], "closeout_blocked")
+
+    def test_frontier_rejects_met_receipt_without_recorded_at(self):
+        repo, args, _, receipt = self.make_verified_milestone()
+        data = json.loads(receipt.read_text())
+        del data["recorded_at"]
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "remove timestamp")
+        rc, result, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(result["closeout_ready"])
+        self.assertTrue(any("recorded_at" in msg for msg in result["blockers"]))
+
+    @unittest.skipIf(os.name == "nt", "POSIX checkout modes")
+    def test_verify_correction_detects_mode_change_when_git_ignores_it(self):
+        code = ("from pathlib import Path; p = Path('.gitignore'); "
+                "p.chmod(0o755) if Path('src/a.py').read_text().startswith('v = 2') else None")
+        repo, args, base, correction = self.make_correction_repo(code)
+        git(repo, "config", "core.fileMode", "false")
+        (correction / "src/a.py").write_text("v = 2\n")
+        call = dirty_correction_args(base, correction)
+        rc, result, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (result, err))
+        self.assertEqual(result["status"], "scope_violation")
+        self.assertEqual(result["checks"][0]["outcome"], "pass")
+        self.assertEqual(stat.S_IMODE((correction / ".gitignore").stat().st_mode), 0o755)
+        self.assertEqual(git(correction, "status", "--porcelain"), "M src/a.py")
+        rc, result, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (result, err))
+        self.assertEqual(result["status"], "scope_violation")
+        self.assertIn(".gitignore", result["unauthorized_paths"])
+
+    def make_equivalent_receipt_history(self):
+        repo, args, base, _ = self.make_correction_repo()
+        git(repo, "checkout", "-b", "receipt-source")
+        git(repo, "commit", "--allow-empty", "-m", "source branch marker")
+        tested = git(repo, "rev-parse", "HEAD")
+        source_args = (*args[:-1], "receipt-source")
+
+        def record(cid, outcome):
+            return json.dumps(dict(id=cid, outcome=outcome, tested_sha=tested, ref="fixture"))
+
+        rc, report, err = self.run_cli(repo, *source_args, "verify-milestone", "m1",
+                                       "--record-json", record("ci-linux", "fail"))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["pending_checks"], ["owner-approval"])
+        open_commit = git(repo, "rev-parse", "HEAD")
+        rc, report, err = self.run_cli(repo, *source_args, "verify-milestone", "m1",
+                                       "--record-json", record("ci-linux", "pass"),
+                                       "--record-json", record("owner-approval", "pass"))
+        self.assertEqual(rc, 0, (report, err))
+        self.assertEqual(report["status"], "met")
+        completed_commit = git(repo, "rev-parse", "HEAD")
+
+        git(repo, "checkout", "integration")
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+        git(repo, "commit", "--allow-empty", "-m", "independent integration marker")
+        self.assertEqual(git(repo, "rev-parse", "HEAD^{tree}"), git(repo, "rev-parse", tested + "^{tree}"))
+        self.assertEqual(subprocess.run(["git", "merge-base", "--is-ancestor", tested, "HEAD"],
+                                        cwd=repo).returncode, 1)
+        git(repo, "cherry-pick", open_commit)
+        return repo, args, tested, completed_commit
+
+    def test_frontier_reports_cherry_picked_open_evidence_without_relaxing_closeout(self):
+        repo, args, tested, completed_commit = self.make_equivalent_receipt_history()
+        rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(report["milestones_failed"], [
+            {"milestone_id": "m1", "tested_sha": tested, "failed_checks": ["ci-linux"]}
+        ])
+        self.assertEqual(report["milestones_pending_external"], [
+            {"milestone_id": "m1", "pending_checks": ["owner-approval"]}
+        ])
+        self.assertFalse(report["closeout_ready"])
+
+        git(repo, "cherry-pick", completed_commit)
+        rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertFalse(report["closeout_ready"])
+        self.assertIn("m1", report["milestone_ready"])
+        self.assertTrue(any("is not an ancestor of HEAD" in blocker for blocker in report["blockers"]))
+
+    def make_tagged_task_receipt(self, field):
+        repo, args, _, correction = self.make_correction_repo()
+        path = repo / "brain/plans/demo-plan/receipts/tasks/t1.json"
+        receipt = json.loads(path.read_text())
+        oid = receipt[field]
+        git(repo, "tag", "-a", "task-receipt-pin", "-m", "tag pointing to a receipt commit", oid)
+        tag = git(repo, "rev-parse", "refs/tags/task-receipt-pin")
+        self.assertNotEqual(tag, oid)
+        self.assertEqual(git(repo, "cat-file", "-t", tag), "tag")
+        receipt[field] = tag
+        path.write_text(json.dumps(receipt))
+        git(repo, "commit", "-am", "substitute tag object for receipt pin")
+        base = git(repo, "rev-parse", "HEAD")
+        git(correction, "merge", "--ff-only", base)
+        (correction / "src/a.py").write_text("v = 2\n")
+        return repo, args, base, correction
+
+    def test_verify_correction_requires_commit_objects_in_original_receipt(self):
+        for field in ("tested_sha", "base_sha"):
+            with self.subTest(field=field):
+                repo, args, base, correction = self.make_tagged_task_receipt(field)
+                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
+                self.assertEqual(rc, 1, (report, err))
+                self.assertEqual(report["status"], "invalid_merged_task_receipt")
+                self.assertEqual(report["checks"], [])
+
+    def make_dirty_symlink_deletion(self):
+        repo, args, _, correction = self.make_correction_repo(scope=["src/**"])
+        alias = repo / "src/alias"
+        alias.symlink_to("a.py")
+        git(repo, "add", "src/alias")
+        git(repo, "commit", "-m", "add unreferenced alias")
+        base = git(repo, "rev-parse", "HEAD")
+        git(correction, "merge", "--ff-only", base)
+        (correction / "src/alias").unlink()
+        return repo, args, base, correction
+
+    @unittest.skipIf(os.name == "nt", "requires checkout symlink support")
+    def test_verify_correction_allows_dirty_removal_of_existing_symlink(self):
+        repo, args, base, correction = self.make_dirty_symlink_deletion()
+        call = dirty_correction_args(base, correction)
+        for staged in (False, True):
+            with self.subTest(staged=staged):
+                if staged:
+                    git(correction, "add", "src/alias")
+                rc, report, err = self.run_cli(repo, *args, *call)
+                self.assertEqual(rc, 0, (report, err))
+                self.assertEqual(report["changed_paths"], ["src/alias"])
+                self.assertEqual(report["checks"][0]["outcome"], "pass")
+                self.assertTrue((correction / "src/a.py").is_file())
+
+        (correction / "src/alias").symlink_to("a.py")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "unsupported_dirty_symlink_change")
+        self.assertEqual(report["checks"], [])
+
+    def test_frontier_reports_failed_and_pending_milestone_checks(self):
+        repo, args, base, _ = self.make_correction_repo()
+        def record(cid, outcome):
+            return json.dumps(dict(id=cid, outcome=outcome, tested_sha=base, ref="fixture", summary="result"))
+        rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m1",
+                                       "--record-json", record("ci-linux", "fail"))
+        self.assertEqual(rc, 1, (report, err))
+        rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", "frontier")
+        self.assertEqual(rc, 0, err)
+        expected = [{"milestone_id": "m1", "tested_sha": base, "failed_checks": ["ci-linux"]}]
+        self.assertEqual(report["milestones_failed"], expected)
+        self.assertEqual(report["milestones_pending_external"],
+                         [{"milestone_id": "m1", "pending_checks": ["owner-approval"]}])
+        self.assertNotIn("m1", report["milestone_ready"])
+
+        self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1",
+                                      "--record-json", record("owner-approval", "pass"))[0], 1)
+        _, report, _ = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(report["milestones_failed"], expected)
+        self.assertEqual(report["milestones_pending_external"], [])
+        self.assertIn("m1", report["milestone_ready"])
+
+        receipt = repo / "brain/plans/demo-plan/receipts/milestones/m1.json"
+        data = json.loads(receipt.read_text())
+        data["checks"][1]["outcome"] = "failed"
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "historical spelling")
+        _, report, _ = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(report["milestones_failed"], expected)
+
+        rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m1")
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["failed_checks"], ["ci-linux"])
+        self.assertEqual(report["status"], "open")
+
+        original = data.copy()
+        data["failed_checks"] = []
+        receipt.write_text(json.dumps(data))
+        git(repo, "commit", "-am", "inconsistent summary")
+        _, report, _ = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(report["milestones_failed"], [])
+        self.assertTrue(any("failed_checks" in blocker for blocker in report["blockers"]))
+
+        receipt.write_text(json.dumps(original))
+        (repo / "src/a.py").write_text("v = 3\n")
+        git(repo, "commit", "-am", "advance code")
+        _, report, _ = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(report["milestones_failed"], [])
+        self.assertEqual(report["milestones_pending_external"], [])
+        self.assertIn("m1", report["milestone_ready"])
+
+    def test_verify_correction_checks_both_dirty_layers_and_preserves_receipt(self):
+        repo, args, base, correction = self.make_correction_repo(
+            "from pathlib import Path; p = Path.cwd(); "
+            "marker = p.parent / ('marker-' + p.name); marker.touch()"
+        )
+        call = ("verify-correction", "t1", "--base", base, "--worktree", str(correction))
+        marker = correction.parent / "marker-correction"
+        file = correction / "src/a.py"
+        file.write_text("v = 2\n")
+        receipt_rel = "brain/plans/demo-plan/receipts/tasks/t1.json"
+        receipt = (repo / receipt_rel).read_bytes()
+        ignored = correction / ".gitignore"
+        ignored.write_text("violation\n")
+        git(correction, "add", ".gitignore")
+        ignored.write_bytes((repo / ".gitignore").read_bytes())
+        rc, report, err = self.run_cli(repo, *args, "--mode", "read-only", *call)
+        self.assertEqual(rc, 2, (report, err))
+        self.assertIsNone(report)
+        self.assertFalse(marker.exists())
+        rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertIn(".gitignore", report["changed_paths"])
+        self.assertFalse(marker.exists())
+
+        git(correction, "restore", "--staged", ".gitignore")
+        rc, report, err = self.run_cli(repo, *args, "--mode", "no-commit", *call)
+        self.assertEqual(rc, 0, (report, err))
+        self.assertTrue(report["dirty"])
+        self.assertIsNone(report["tested_sha"])
+        self.assertEqual(report["changed_paths"], ["src/a.py"])
+        self.assertEqual(report["checks"][0]["id"], "t1-check")
+        self.assertTrue(marker.exists())
+
+        git(correction, "commit", "-am", "correction")
+        target = git(correction, "rev-parse", "HEAD")
+        rc, report, err = self.run_cli(repo, *args, *call, "--target", target)
+        self.assertEqual(rc, 0, (report, err))
+        self.assertFalse(report["dirty"])
+        self.assertEqual(report["tested_sha"], target)
+        self.assertEqual((repo / receipt_rel).read_bytes(), receipt)
+        self.assertEqual((correction / receipt_rel).read_bytes(), receipt)
+        self.assertEqual(git(repo, "rev-parse", "HEAD"), base)
+
+    def test_verify_correction_rejects_content_changed_by_check(self):
+        code = ("from pathlib import Path; p = Path('src/a.py'); "
+                "p.write_text('v = 3\\n') if p.read_text().startswith('v = 2') else None")
+        repo, args, base, correction = self.make_correction_repo(code)
+        file = correction / "src/a.py"
+        file.write_text("v = 2\n")
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "correction_changed")
+        self.assertEqual(file.read_text(), "v = 3\n")
+
+    def test_verify_correction_invalid_paths_pins_and_outputs(self):
+        repo, args, base, correction = self.make_correction_repo()
+        file = correction / "src/a.py"
+        file.write_text("v = 2\n")
+        call = dirty_correction_args(base, correction)
+        worker = git(repo, "worktree", "list", "--porcelain").splitlines()
+        normal_root = next(row.removeprefix("worktree ") for row in worker
+                           if row.startswith("worktree ") and row.endswith("/demo-plan/t1"))
+        foreign = self.make_repo(make_plan()).resolve()
+        for other in (repo.resolve(), correction / "src", foreign, Path(normal_root)):
+            with self.subTest(other=other):
+                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, other))
+                self.assertEqual(rc, 1, (report, err))
+                self.assertEqual(report["status"], "invalid_correction_worktree")
+                self.assertEqual(report["checks"], [])
+
+        git(Path(normal_root), "branch", "-m", "renamed-normal-task")
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, normal_root))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "invalid_correction_worktree")
+
+        alias = correction.parent / "alias"
+        alias.symlink_to(correction, target_is_directory=True)
+        for spelling in (alias, alias / ".." / correction.name):
+            rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, spelling))
+            self.assertEqual(rc, 1, (report, err))
+            self.assertEqual(report["status"], "invalid_correction_worktree")
+
+        receipt = correction / "brain/plans/demo-plan/receipts/tasks/t1.json"
+        original = receipt.read_bytes()
+        receipt.write_bytes(original + b"\n")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "scope_violation")
+        self.assertEqual(report["checks"], [])
+        receipt.write_bytes(original)
+
+        file.unlink()
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "missing_outputs")
+        self.assertEqual(report["checks"], [])
+
+        file.write_text("v = 2\n")
+        git(correction, "commit", "-am", "move correction head")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "wrong_correction_head")
+        git(repo, "commit", "--allow-empty", "-m", "move integration head")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "stale_base")
+
+    def test_verify_correction_preserves_check_failure_logs_and_allows_retry(self):
+        code = ("from pathlib import Path; import time, sys; "
+                "value = Path('src/a.py').read_text().strip(); "
+                "time.sleep(10 if value == 'v = 2' else 0); sys.exit(value == 'v = 3')")
+        repo, args, base, correction = self.make_correction_repo(code, timeout=1)
+        call = dirty_correction_args(base, correction)
+        file = correction / "src/a.py"
+        for value, timed_out in ((2, True), (3, False)):
+            with self.subTest(value=value):
+                file.write_text(f"v = {value}\n")
+                rc, report, err = self.run_cli(repo, *args, *call)
+                self.assertEqual(rc, 1, (report, err))
+                self.assertEqual(report["status"], "checks_failed")
+                check = report["checks"][0]
+                self.assertEqual(check["timed_out"], timed_out)
+                path = Path(check["log_path"])
+                self.assertTrue(path.is_file())
+                self.assertNotIn(correction, path.parents)
+                if os.name != "nt":
+                    self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+                self.addCleanup(path.unlink)
+        file.write_text("v = 4\n")
+        rc, report, err = self.run_cli(repo, *args, *call)
+        self.assertEqual(rc, 0, (report, err))
+        self.assertEqual(report["status"], "verified")
+
     def test_frontier_selects_ready_milestone_before_blocked_or_external(self):
         plan = make_plan(with_ci=True)
         plan["milestones"].insert(0, {"id": "m2", "title": "Dependent", "prerequisites": ["m1"], "required_checks": []})
@@ -252,11 +854,7 @@ class TestImplementCLI(unittest.TestCase):
     def test_fresh_execution_pins_selected_branch_and_reports_older_fork(self):
         repo, fork, baseline, main_tip = self.make_range_repo()
         before = git(repo, "rev-list", "--all", "--count")
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--mode", "full",
-            "--branch", "execplan/integration/demo-plan", "worktree", "create", "t1",
-            "--start-execution", baseline,
-        )
+        rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
         self.assertEqual(rc, 0, err)
         self.assertEqual(result["status"], "created")
         self.assertEqual(result["base_sha"], baseline)
@@ -314,6 +912,15 @@ class TestImplementCLI(unittest.TestCase):
                 self.assertEqual(git(repo, "config", "--local", "--list"), before_config)
                 self.assertFalse((repo.parent / f"{repo.name}.worktrees").exists())
 
+    def assert_start_rejected(self, repo, target):
+        rc, result, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
+            "worktree", "create", "t1", "--start-execution", target,
+        )
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(result["status"], "start_rejected")
+        return result
+
     def test_fresh_start_rejects_changed_plan_prose_without_switching_or_config(self):
         repo = self.make_repo(make_plan())
         source = git(repo, "rev-parse", "HEAD")
@@ -327,12 +934,7 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "checkout", "main")
         before = git(repo, "rev-parse", "HEAD")
         config = git(repo, "config", "--local", "--list")
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
-            "worktree", "create", "t1", "--start-execution", target,
-        )
-        self.assertEqual(rc, 1, err)
-        self.assertEqual(result["status"], "start_rejected")
+        result = self.assert_start_rejected(repo, target)
         self.assertIn("contract", result["reason"])
         self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
         self.assertEqual(git(repo, "branch", "--show-current"), "main")
@@ -373,20 +975,12 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "config", "branch.execplan/integration/demo-plan.execplanForkPoint", source)
         git(repo, "checkout", "main")
         before = git(repo, "rev-parse", "HEAD")
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan",
-            "worktree", "create", "t1", "--start-execution", target,
-        )
-        self.assertEqual(rc, 1, err)
-        self.assertEqual(result["status"], "start_rejected")
+        self.assert_start_rejected(repo, target)
         self.assertEqual(git(repo, "rev-parse", "HEAD"), before)
 
     def test_clone_without_local_baseline_keeps_range_unknown(self):
         repo, _fork, baseline, _main_tip = self.make_range_repo()
-        rc, result, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline,
-        )
+        rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
         self.assertEqual(rc, 0, err)
         clone = repo.parent / "clone"
         subprocess.run(["git", "clone", "--quiet", str(repo), str(clone)], check=True, capture_output=True)
@@ -397,10 +991,7 @@ class TestImplementCLI(unittest.TestCase):
 
     def test_global_fork_config_is_not_used_as_local_range_evidence(self):
         repo, _fork, baseline, _main_tip = self.make_range_repo()
-        rc, _created, err = self.run_cli(
-            repo, "--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-            "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline,
-        )
+        rc, _created, err = self.run_cli(repo, *start_execution_args(baseline))
         self.assertEqual(rc, 0, err)
         git(repo, "config", "--local", "--unset-all",
             "branch.execplan/integration/demo-plan.execplanForkPoint")
@@ -464,15 +1055,30 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(frontier["review_range"]["relationship"], "newer_fork")
 
-    def test_interrupted_fork_write_reports_leftovers_and_identical_retry_recovers(self):
-        repo, _fork, baseline, _main_tip = self.make_range_repo()
-        git(repo, "config", "--local", "--unset-all",
-            "branch.execplan/integration/demo-plan.execplanForkPoint")
-        spec = importlib.util.spec_from_file_location("execplan_implement_interrupted", CLI)
+    def load_implementation(self, name):
+        spec = importlib.util.spec_from_file_location(name, CLI)
         self.assertIsNotNone(spec)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
         spec.loader.exec_module(module)
+        return module
+
+    def run_with_config_hook(self, repo, module, argv, hook):
+        output = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with mock.patch.object(module, "_git_config_set", side_effect=hook), contextlib.redirect_stdout(output):
+                rc = module.main(argv)
+        finally:
+            os.chdir(original_cwd)
+        return rc, output
+
+    def test_interrupted_fork_write_reports_leftovers_and_identical_retry_recovers(self):
+        repo, _fork, baseline, _main_tip = self.make_range_repo()
+        git(repo, "config", "--local", "--unset-all",
+            "branch.execplan/integration/demo-plan.execplanForkPoint")
+        module = self.load_implementation("execplan_implement_interrupted")
         original = module._git_config_set
 
         def fail_fork(cwd: Path, key: str, value: str, *, append: bool = False) -> None:
@@ -480,16 +1086,8 @@ class TestImplementCLI(unittest.TestCase):
                 raise module.UsageError("injected interrupted fork write")
             original(cwd, key, value, append=append)
 
-        argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-                "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
-        output = io.StringIO()
-        original_cwd = Path.cwd()
-        try:
-            os.chdir(repo)
-            with mock.patch.object(module, "_git_config_set", side_effect=fail_fork), contextlib.redirect_stdout(output):
-                rc = module.main(argv)
-        finally:
-            os.chdir(original_cwd)
+        argv = start_execution_args(baseline)
+        rc, output = self.run_with_config_hook(repo, module, argv, fail_fork)
         result = json.loads(output.getvalue())
         self.assertEqual(rc, 1)
         self.assertEqual(result["status"], "start_interrupted")
@@ -505,11 +1103,7 @@ class TestImplementCLI(unittest.TestCase):
         repo, _fork, baseline, main_tip = self.make_range_repo()
         git(repo, "config", "--local", "--unset-all",
             "branch.execplan/integration/demo-plan.execplanForkPoint")
-        spec = importlib.util.spec_from_file_location("execplan_implement_moving_tip", CLI)
-        self.assertIsNotNone(spec)
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module
-        spec.loader.exec_module(module)
+        module = self.load_implementation("execplan_implement_moving_tip")
         original = module._git_config_set
         moved = False
 
@@ -520,16 +1114,8 @@ class TestImplementCLI(unittest.TestCase):
                 module._git(["update-ref", "refs/heads/execplan/integration/demo-plan", main_tip], cwd=cwd, check=True)
                 moved = True
 
-        argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-                "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
-        output = io.StringIO()
-        original_cwd = Path.cwd()
-        try:
-            os.chdir(repo)
-            with mock.patch.object(module, "_git_config_set", side_effect=move_after_fork), contextlib.redirect_stdout(output):
-                rc = module.main(argv)
-        finally:
-            os.chdir(original_cwd)
+        argv = start_execution_args(baseline)
+        rc, output = self.run_with_config_hook(repo, module, argv, move_after_fork)
         result = json.loads(output.getvalue())
         self.assertEqual(rc, 1)
         self.assertEqual(result["status"], "integration_changed")
@@ -548,11 +1134,7 @@ class TestImplementCLI(unittest.TestCase):
                 repo, _fork, baseline, _main_tip = self.make_range_repo()
                 prefix = "branch.execplan/integration/demo-plan."
                 git(repo, "config", "--local", "--unset-all", prefix + "execplanForkPoint")
-                spec = importlib.util.spec_from_file_location("execplan_implement_concurrent_metadata", CLI)
-                self.assertIsNotNone(spec)
-                module = importlib.util.module_from_spec(spec)
-                sys.modules[spec.name] = module
-                spec.loader.exec_module(module)
+                module = self.load_implementation("execplan_implement_concurrent_metadata")
                 original = module._git_config_set
 
                 def inject_concurrent_value(cwd: Path, key: str, value: str, **kwargs) -> None:
@@ -560,16 +1142,8 @@ class TestImplementCLI(unittest.TestCase):
                         git(cwd, "config", "--local", "--add", key, foreign)
                     original(cwd, key, value, **kwargs)
 
-                argv = ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
-                        "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
-                output = io.StringIO()
-                original_cwd = Path.cwd()
-                try:
-                    os.chdir(repo)
-                    with mock.patch.object(module, "_git_config_set", side_effect=inject_concurrent_value), contextlib.redirect_stdout(output):
-                        rc = module.main(argv)
-                finally:
-                    os.chdir(original_cwd)
+                argv = start_execution_args(baseline)
+                rc, output = self.run_with_config_hook(repo, module, argv, inject_concurrent_value)
 
                 self.assertIn(foreign, git(repo, "config", "--local", "--get-all", prefix + suffix).splitlines())
                 self.assertEqual(rc, 1)
@@ -1522,6 +2096,7 @@ class TestImplementCLI(unittest.TestCase):
                     "required_checks": [
                         {"id": "prom-approve", "runner": "manual", "description": "Owner approval"},
                         {"id": "promotion-unit", "runner": "local", "cmd": [sys.executable, "-c", "pass"]},
+                        {"id": "security-signoff", "runner": "manual", "description": "Security sign-off"},
                     ],
                 },
                 {"id": "m1", "title": "M1", "prerequisites": [], "required_checks": []},
@@ -1578,20 +2153,51 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(blk["status"], "not_ready")
 
+        # A denial is visible even though the promotion task cannot merge yet.
+        head = git(repo, "rev-parse", "HEAD")
+        denial = json.dumps({"id": "prom-approve", "outcome": "fail", "tested_sha": head,
+                             "ref": "denied-1", "summary": "denied"})
+        rc, report, err = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2",
+                                       "--record-json", denial)
+        self.assertEqual(rc, 1, (report, err))
+        rc, report, err = self.run_cli(repo, "--plan", plan_rel, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(report["milestones_failed"], [
+            {"milestone_id": "m2", "tested_sha": head, "failed_checks": ["prom-approve"]}
+        ])
+        self.assertEqual(report["milestones_pending_external"], [
+            {"milestone_id": "m2", "pending_checks": ["security-signoff"]}
+        ])
+        self.assertNotIn("m2", report["milestone_ready"])
+        self.assertNotIn("t3-prom", [entry["task_id"] for entry in report["dispatch_ready"]])
+
+        receipt_path = repo / plan_rel / "receipts/milestones/m2.json"
+        original = receipt_path.read_bytes()
+        invalid = json.loads(original)
+        next(check for check in invalid["checks"] if check["id"] == "promotion-unit")["timed_out"] = True
+        receipt_path.write_text(json.dumps(invalid))
+        git(repo, "commit", "-am", "contradict pending local evidence")
+        rc, report, err = self.run_cli(repo, "--plan", plan_rel, "frontier")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(report["milestones_failed"], [])
+        self.assertEqual(report["milestones_pending_external"], [])
+        receipt_path.write_bytes(original)
+        git(repo, "commit", "-am", "restore genuine denial receipt")
+
         # Record pre-promotion manual approval on m2 while t3-prom is still unmerged
         head = git(repo, "rev-parse", "HEAD")
         rec = json.dumps({"id": "prom-approve", "outcome": "pass", "tested_sha": head, "ref": "ok-1", "summary": "approved"})
         rc, vm_pre, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec)
         self.assertEqual(rc, 0)
         self.assertEqual(vm_pre["status"], "open")
-        self.assertEqual(vm_pre["pending_checks"], ["promotion-unit"])
+        self.assertEqual(vm_pre["pending_checks"], ["promotion-unit", "security-signoff"])
         author_status = json.loads(subprocess.check_output(
             [sys.executable, str(AUTHOR_CLI), "status", plan_rel, "--rev", "HEAD", "--json"],
             cwd=repo, text=True, timeout=15,
         ))
         self.assertEqual(author_status["malformed_receipts"], [])
         self.assertEqual(author_status["milestones"][0]["status"], "open")
-        self.assertEqual(author_status["milestones"][0]["pending_checks"], ["promotion-unit"])
+        self.assertEqual(author_status["milestones"][0]["pending_checks"], ["promotion-unit", "security-signoff"])
 
         # Now t3-prom is unblocked! Also test foreign directory at worktree path is refused, not reset
         wt_conflict_path = repo.parent / f"{repo.name}.worktrees" / "rev-plan" / "t3-prom"
@@ -1628,7 +2234,12 @@ class TestImplementCLI(unittest.TestCase):
         self.assertIn("m2", fr["milestone_ready"])
         head2 = git(repo, "rev-parse", "HEAD")
         rec2 = json.dumps({"id": "prom-approve", "outcome": "pass", "tested_sha": head2, "ref": "ok-2", "summary": "approved"})
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2", "--record-json", rec2)[0], 0)
+        signoff = json.dumps({"id": "security-signoff", "outcome": "pass", "tested_sha": head2,
+                              "ref": "security-ok"})
+        rc, result, err = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m2",
+                                       "--record-json", rec2, "--record-json", signoff)
+        self.assertEqual(rc, 0, (result, err))
+        self.assertEqual(result["status"], "met")
 
         # Deleting a task receipt must block closeout (not be masked by code-tree equivalence)
         git(repo, "rm", f"{plan_rel}/receipts/tasks/t3-prom.json")

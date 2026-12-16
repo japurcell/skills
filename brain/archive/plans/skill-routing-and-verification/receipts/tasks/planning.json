@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "planning",
+  "base_sha": "db7926cd851fb7e7cbd8c417f13f2d442655c388",
+  "tested_sha": "a29ccdd6db8a79e512aa2fda30429acd2db1f0af",
+  "dirty": false,
+  "outputs": [
+    "skills/default/exec-plans/SKILL.md",
+    "skills/default/exec-plans/evals/evals.json",
+    "skills/default/exec-plans/evals/README.md"
+  ],
+  "checks": [
+    {
+      "id": "scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import json, sys\nrows = json.load(open(sys.argv[1], encoding='utf-8'))['evals']\nids = [row['id'] for row in rows]\nif len(set(ids)) != len(ids) or not set([\"ep-09-scan-evidence\"]).issubset(ids):\n    sys.exit('Missing scenario or duplicate ID')\nprint(len(ids), 'distinct scenarios including the new cases')",
+        "skills/default/exec-plans/evals/evals.json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "9 distinct scenarios including the new cases",
+      "log_path": null
+    },
+    {
+      "id": "metadata",
+      "runner": "local",
+      "cmd": [
+        "env",
+        "PYTHONPATH=scripts/vendor",
+        "python3",
+        "-B",
+        "skills/default/skill-creator/scripts/quick_validate.py",
+        "skills/default/exec-plans"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Skill is valid!",
+      "log_path": null
+    },
+    {
+      "id": "suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/exec-plans/evals/test_execplan.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-15T20:06:57Z"
+}

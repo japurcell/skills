@@ -20,13 +20,13 @@ Optional read-only exploration, including pre-plan discovery without requested e
 
 Prefix every implementation subcommand, including worker handbacks, with `<skill-dir>/scripts/implement.py --plan <plan-dir> --mode <mode>`. Choose by user permission.
 
-- `no-commit` when edits and branches are allowed but commits are forbidden. After `handback`, report the worktree and unstaged receipt (`tested_sha: null`). Stop before merge. Only an existing committed passing receipt with a tested SHA permits staging a merge. Leave it staged for the user to resolve.
-- `read-only` when the user forbids edits or branch creation (even if commits are also forbidden). Run only `frontier` or `closeout`, change nothing and report blockers or ready work.
+- `no-commit` when edits and branches are allowed but commits are forbidden. For an unmerged task, report the worktree and unstaged receipt (`tested_sha: null`) after `handback` and stop before merge. Only an existing committed passing receipt with a tested SHA permits staging a merge. Leave it staged for the user to resolve.
+- `read-only` when the user forbids edits or branch creation. Run only `frontier` or `closeout`, change nothing and report blockers or ready work.
 - `full` otherwise. Integration branch creation, worktrees, commits, merges, milestone receipts and cleanup are authorized.
 
 ## Execution loop
 
-1. Run `frontier` to inspect `review_range`, `integration_fork_point`, `active_milestone`, `merge_ready`, `active_worktrees`, `dispatch_ready`, `milestone_ready`, `milestones_pending_external`, and `closeout_ready`. Never infer freshness from `HEAD`, branch tip, first invocation or absent receipts. For an unknown initial range, check fresh-start eligibility before deciding whether to stop.
+1. Run `frontier` to inspect `review_range`, `integration_fork_point`, `active_milestone`, `merge_ready`, `active_worktrees`, `dispatch_ready`, `milestone_ready`, `milestones_failed`, `milestones_pending_external`, and `closeout_ready`. Never infer freshness from `HEAD`, branch tip, first invocation or absent receipts. For an unknown initial range, check fresh-start eligibility before deciding whether to stop.
 
 2. **Prepare and dispatch.**
 
@@ -43,6 +43,12 @@ Prefix every implementation subcommand, including worker handbacks, with `<skill
 
 4. **Verify milestones.** Run `verify-milestone <m-id>` for each `milestone_ready` entry. For real external `ci` or `manual` evidence on a code-tree-equivalent SHA, append `--record-json '{"id":"<check-id>","outcome":"<pass-or-fail>","tested_sha":...,"ref":...,"summary":...}'`. Use the declared check ID and literal `pass` or `fail`.
 
+   Use `milestones_failed` and `milestones_pending_external` together. Pending or unavailable evidence calls for fresh external evidence. Honor denials and get owner authorization for any new scope.
+
+   For a defect within a merged task's authorized scope, delegate from the pinned integration tip. Create a separate registered checkout on a dedicated branch with `git worktree add -b <correction-branch> <path> <base>`. Give the worker the original task scope and authorization mode, and ask for the exact checkout root and, in full mode, its full committed target. Keep the checkout until acceptance and confirm all writers stopped. Preserve the plan, original task receipt and authorized review base. Reserve `handback` for unmerged tasks.
+
+   On the clean integration branch, run `--branch <branch> verify-correction <task-id> --base <full-sha> --worktree <path>`. In `no-commit`, omit `--target`, then report the verified uncommitted checkout and checks and stop. In `full`, add `--target <full-sha>` for the clean committed correction. Fix or report failed gates before integration. Recheck both tips, the integration branch and cleanliness immediately before running `git merge --ff-only --no-overwrite-ignore <target>`. If either tip moved or the merge would diverge, stop, reassess scope and verify again from the new base. Confirm the resulting tree and original receipt bytes. Rerun affected milestone checks, obtain fresh CI and revision-bound approvals, and keep the milestone open until verified. Review the original authorized range through the new target.
+
    **Promotion gated by its own milestone.** Record real approval with `verify-milestone <m-id> --record-json ...` **before** `milestone_ready`. Approval leaves the milestone `open` until promotion completes. Refresh `frontier`. Dispatch promotion on `dispatch_ready` without waiting for `milestone_ready`.
 
 5. **Review and fix** (maximum three iterations). Once all tasks and required milestones verify, refresh `frontier` on the selected branch. Match branch and full head to the pinned review target. For unknown or changed ranges, stop and record why and the chosen full base and target before review. Narrow only with approval.
@@ -52,6 +58,6 @@ Prefix every implementation subcommand, including worker handbacks, with `<skill
    - `git diff <BASE_SHA>...<TARGET_SHA>`
    - `git log <BASE_SHA>..<TARGET_SHA> --oneline`
 
-   Give the Spec reviewer the contract (`plan.md`, `plan.json` and its referenced task briefs). Wait for both results before closeout. If evidence shows another target, stop and repeat review on pinned IDs before acceptance. Reject out-of-scope suggestions. Activate the `commit` skill for in-scope fixes and rerun `verify-milestone` for affected milestones.
+   Give the Spec reviewer the contract (`plan.md`, `plan.json` and its referenced task briefs). Wait for both results before closeout. If evidence shows another target, stop and repeat review on pinned IDs before acceptance. Reject out-of-scope suggestions. Activate the `commit` skill for in-scope fixes and rerun `verify-milestone` for affected milestones. Prefer the original reviewer to verify each fix, substituting when necessary. Require both independent reviews on the corrected target.
 
-6. **Close out.** Run `closeout` to verify every milestone is `met` and code-tree-equivalent where required, and clean up plan worker worktrees and branches while preserving the integration branch.
+6. **Close out.** In `full`, document any review fixes and verification results in `<plan-dir>/accomplishment-report.md` and commit it. Run `closeout` to verify every milestone is `met` and code-tree-equivalent where required, and clean up plan worker worktrees and branches while preserving the integration branch.

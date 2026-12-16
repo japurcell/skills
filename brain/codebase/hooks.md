@@ -1,6 +1,6 @@
 # Shared hook rules
 
-- Edit canonical `hooks/families/` sources and `hooks/manifest.py`, then run `rtk python3 scripts/generate-hooks.py --write` and `--check`.
+- Edit canonical `hooks/families/` sources and `hooks/manifest.py`, then run `python3 scripts/generate-hooks.py --write` and `--check`.
 - Never hand-edit generated outputs. Build-time sharing is allowed; deployed scripts must not import another provider tree.
 - Keep stdout valid provider JSON; diagnostics go to stderr. Emit UTF-8 bytes through `sys.stdout.buffer`.
 - Read one complete bounded JSON object without waiting for EOF. Reject buffered non-whitespace trailing data; bound idle and total input time.

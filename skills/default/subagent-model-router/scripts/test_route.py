@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from datetime import date
 from pathlib import Path
@@ -31,7 +32,116 @@ def decision(value):
     return json.loads(result.stdout)
 
 
+@contextmanager
+def copied_skill():
+    with tempfile.TemporaryDirectory() as temporary:
+        yield shutil.copytree(SKILL, Path(temporary) / "skill")
+
+
+@contextmanager
+def copied_catalog():
+    with copied_skill() as skill:
+        path = skill / "reference" / "catalog.json"
+        yield skill / "scripts" / "route.py", path, json.loads(path.read_text())
+
+
+def exact_model(model, effort=None):
+    constraints = {"models": [model], "model_source": "exact"}
+    if effort:
+        constraints["efforts"] = [effort]
+    return constraints
+
+
 class RouterCliTests(unittest.TestCase):
+    def test_exact_model_overrides_tier_and_retains_effort(self):
+        for task, expected_floor, minimum, effort, expected_effort in (
+            ({"work": "review", "review": "security"}, "Premium", "Premium", None, "high"),
+            ({"work": "review", "review": "security"}, "Premium", "Premium", "xhigh", "xhigh"),
+            ({"work": "standard", "selected_tier": "Premium"}, "Standard", "Premium", None, None),
+            ({"work": "coding", "failure": {"reasoning_gap": True}}, "Premium", "Premium", None, None),
+            ({"work": "planning"}, "Standard", "Standard", None, "high"),
+        ):
+            with self.subTest(task=task, effort=effort):
+                actual = decision({"task": task, "constraints": exact_model("gpt-6-luna", effort)})
+                self.assertTrue(actual["route_available"])
+                self.assertEqual((actual["model"], actual["floor"], actual["tier"], actual["reasoning_effort"]),
+                                 ("gpt-6-luna", expected_floor, "Standard", expected_effort))
+                if minimum == "Premium":
+                    self.assertIn("Premium", actual["reason"])
+                    self.assertIn("Standard", actual["reason"])
+                if actual["fallback"] != "none":
+                    self.assertEqual(actual["fallback"]["model"], "gpt-6-luna")
+
+    def test_family_tags_respect_policy_and_stay_within_membership(self):
+        members = ["gpt-6-luna", "gpt-5.6-luna"]
+        for task, models, expected_code in (
+            ({"work": "planning"}, members, "outside_planning_pool"),
+            ({"work": "review", "review": "security"}, members, "below_minimum"),
+            ({"work": "coding"}, ["gpt-6.2-astra"], "policy_excluded"),
+            ({"work": "bounded"}, ["unknown", "gemini-4-argon"], None),
+        ):
+            with self.subTest(task=task, models=models):
+                actual = decision({"task": task, "constraints": {"models": models, "model_source": "family"}})
+                self.assertFalse(actual["route_available"])
+                rejections = actual["diagnostics"]["rejections"]
+                self.assertEqual([item["model"] for item in rejections], models)
+                if expected_code:
+                    self.assertTrue(all(expected_code in item["codes"] for item in rejections))
+                else:
+                    self.assertEqual([item["codes"] for item in rejections],
+                                     [["not_in_catalog"], ["policy_excluded"]])
+        bounded = decision({"task": {"work": "bounded"},
+                            "constraints": {"models": members, "model_source": "family"}})
+        self.assertIn(bounded["model"], members)
+        self.assertIn(bounded["fallback"]["model"], members)
+
+    def test_exact_does_not_override_policy_or_effort(self):
+        for model, effort, expected_code in (
+            ("abc-nonexistent", None, "not_in_catalog"),
+            ("gemini-4-argon", None, "policy_excluded"),
+            ("gpt-6-luna", "low", "effort_mismatch"),
+        ):
+            with self.subTest(model=model):
+                actual = decision({"task": {"review": "security"}, "constraints": exact_model(model, effort)})
+                self.assertFalse(actual["route_available"])
+                self.assertIn(expected_code, actual["diagnostics"]["rejections"][0]["codes"])
+        astra = decision({"constraints": exact_model("gpt-6.2-astra")})
+        self.assertEqual(astra["model"], "gpt-6.2-astra")
+
+    def test_model_source_flag_and_json_precedence(self):
+        task = {"work": "review", "review": "security"}
+        request = {"task": task, "constraints": exact_model("gpt-6-luna")}
+        expected = run_route(request)
+        flagged = run_cli("--work", "review", "--review", "security",
+                          "--model", "gpt-6-luna", "--model-source", "exact")
+        self.assertEqual((expected.returncode, flagged.returncode), (0, 0))
+        self.assertEqual(flagged.stdout, expected.stdout)
+        preserved = run_cli("--input", "-", "--review", "security", input_text=json.dumps(request))
+        self.assertEqual(preserved.stdout, expected.stdout)
+        legacy = run_cli("--input", "-", "--model", "gpt-6-luna", input_text=json.dumps(request))
+        self.assertFalse(json.loads(legacy.stdout)["route_available"])
+        replacement = run_cli("--input", "-", "--model-source", "family", "--model", "gpt-6-luna",
+                              "--model", "gpt-5.6-luna", input_text=json.dumps(request))
+        self.assertEqual(replacement.stdout, run_route({
+            "task": task, "constraints": {"models": ["gpt-6-luna", "gpt-5.6-luna"], "model_source": "family"},
+        }).stdout)
+        source_only = run_cli("--input", "-", "--model-source", "family", input_text=json.dumps(request))
+        self.assertEqual(source_only.returncode, 2)
+        self.assertIn("--model", source_only.stderr)
+
+    def test_invalid_model_sources(self):
+        for constraints in (
+            {"model_source": "exact"}, {"model_source": "family", "models": []},
+            {"model_source": "exact", "models": ["a", "b"]}, {"model_source": "exact", "models": [" "]},
+            {"model_source": "exact", "models": "a"}, {"model_source": "family", "models": [None]},
+            {"model_source": "typo", "models": ["a"]}, {"model_source": None, "models": ["a"]},
+        ):
+            with self.subTest(constraints=constraints):
+                result = run_route({"constraints": constraints})
+                self.assertEqual(result.returncode, 2)
+                field = "models" if constraints["model_source"] in ("family", "exact") else "model_source"
+                self.assertIn(f"constraints.{field}", result.stderr)
+
     def test_effort_policy_is_selective_across_public_cli(self):
         cases = (
             (("--work", "coding"), "gpt-6.2-sol", "Standard", "host_default", None),
@@ -181,16 +291,12 @@ class RouterCliTests(unittest.TestCase):
         ])
 
     def test_planning_pool_and_escalated_minimum_diagnostics(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            skill = Path(temporary) / "skill"
-            shutil.copytree(SKILL, skill)
-            path = skill / "reference" / "catalog.json"
-            data = json.loads(path.read_text())
+        with copied_catalog() as (route, path, data):
             planning = next(item for item in data["task_defaults"] if item["name"] == "Planning")
             planning["starting"] = {"model": "not-a-candidate", "effort": "medium"}
             planning["alternatives"] = []
             path.write_text(json.dumps(data))
-            result = run_cli("--work", "planning", script=skill / "scripts" / "route.py")
+            result = run_cli("--work", "planning", script=route)
             self.assertEqual(result.returncode, 0, result.stderr)
             output = json.loads(result.stdout)
             self.assertEqual(output["diagnostics"]["rejections"][0]["codes"],
@@ -222,14 +328,10 @@ class RouterCliTests(unittest.TestCase):
         self.assertEqual(empty["diagnostics"]["rejections"], [
             {"model": None, "codes": ["not_in_catalog"], "tiers": [], "efforts": []}
         ])
-        with tempfile.TemporaryDirectory() as temporary:
-            skill = Path(temporary) / "skill"
-            shutil.copytree(SKILL, skill)
-            path = skill / "reference" / "catalog.json"
-            data = json.loads(path.read_text())
+        with copied_catalog() as (route, path, data):
             data["routing_policy"]["never_route"] = ["*"]
             path.write_text(json.dumps(data))
-            result = run_cli("--work", "standard", script=skill / "scripts" / "route.py")
+            result = run_cli("--work", "standard", script=route)
         self.assertEqual(result.returncode, 0, result.stderr)
         aggregate = json.loads(result.stdout)["diagnostics"]["rejections"][0]
         self.assertIsNone(aggregate["model"])
@@ -382,12 +484,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertTrue(result["fallback_restrictions"])
 
     def test_promotion_expiry_boundaries(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            skill = Path(temporary) / "skill"
-            shutil.copytree(SKILL, skill)
-            path = skill / "reference" / "catalog.json"
-            data = json.loads(path.read_text())
-            route = skill / "scripts" / "route.py"
+        with copied_catalog() as (route, path, data):
             request = {"task": {"work": "standard"}, "constraints": {"models": ["gemini-4-neon"]},
                        "usage": {"input_tokens": 1000, "output_tokens": 1000}}
             data["rates"]["gemini-4-neon"][0]["condition"] = f"promotional before {date.today().isoformat()}"
@@ -408,19 +505,15 @@ class RouterCliTests(unittest.TestCase):
             self.assertEqual(json.loads(run_route(request, route).stdout)["estimated_cost_usd"], 0.024)
 
     def test_catalog_drift_and_retired_candidate_fail_closed(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            skill = Path(temporary) / "skill"
-            shutil.copytree(SKILL, skill)
-            path = skill / "reference" / "catalog.json"
-            data = json.loads(path.read_text())
+        with copied_catalog() as (route, path, data):
             data["tiers"]["Fast"][0]["model"] = "gpt-5.4"
             path.write_text(json.dumps(data))
-            result = run_route({}, skill / "scripts" / "route.py")
+            result = run_route({}, route)
             self.assertEqual(result.returncode, 2)
             self.assertIn("retired", result.stderr)
             data["tiers"].pop("Fast")
             path.write_text(json.dumps(data))
-            result = run_route({}, skill / "scripts" / "route.py")
+            result = run_route({}, route)
             self.assertEqual(result.returncode, 2)
             self.assertIn("tiers must contain", result.stderr)
 
@@ -433,47 +526,36 @@ class RouterCliTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, "")
             self.assertNotIn("Traceback", result.stderr)
-        invalid = subprocess.run([sys.executable, str(ROUTE)], input="{", text=True, capture_output=True)
+        invalid = run_cli(input_text="{")
         self.assertEqual(invalid.returncode, 2)
         self.assertIn("invalid JSON", invalid.stderr)
 
     def test_help_tty_and_copied_skill_file(self):
-        help_result = subprocess.run([sys.executable, str(ROUTE), "--help"], text=True, capture_output=True)
+        help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("Examples:", help_result.stdout)
-        master, slave = pty.openpty()
-        try:
-            process = subprocess.Popen([sys.executable, str(ROUTE)], stdin=slave,
-                                       stdout=slave, stderr=slave, close_fds=True)
-            os.close(slave)
-            ready, _, _ = select.select([master], [], [], 2)
-            self.assertTrue(ready)
-            self.assertIn("use --input FILE or pipe", os.read(master, 4096).decode())
-            self.assertEqual(process.wait(timeout=2), 2)
-        finally:
-            os.close(master)
-        master, slave = pty.openpty()
-        try:
-            process = subprocess.Popen([sys.executable, str(ROUTE), "--input", "-", "--work", "bounded"],
-                                       stdin=slave, stdout=slave, stderr=slave, close_fds=True)
-            os.close(slave)
-            ready, _, _ = select.select([master], [], [], 2)
-            self.assertTrue(ready)
-            self.assertIn("use --input FILE or pipe", os.read(master, 4096).decode())
-            self.assertEqual(process.wait(timeout=2), 2)
-        finally:
-            os.close(master)
-        with tempfile.TemporaryDirectory() as temporary:
-            skill = Path(temporary) / "skill"
-            shutil.copytree(SKILL, skill)
+        for flags in ((), ("--input", "-", "--work", "bounded")):
+            with self.subTest(flags=flags):
+                master, slave = pty.openpty()
+                try:
+                    process = subprocess.Popen([sys.executable, str(ROUTE), *flags], stdin=slave,
+                                               stdout=slave, stderr=slave, close_fds=True)
+                    os.close(slave)
+                    ready, _, _ = select.select([master], [], [], 2)
+                    self.assertTrue(ready)
+                    self.assertIn("use --input FILE or pipe", os.read(master, 4096).decode())
+                    self.assertEqual(process.wait(timeout=2), 2)
+                finally:
+                    os.close(master)
+        with copied_skill() as skill:
+            route = skill / "scripts" / "route.py"
             request = {"task": {"work": "planning"}, "constraints": {}, "usage": {}}
-            request_path = Path(temporary) / "request.json"
+            request_path = skill.parent / "request.json"
             request_path.write_text(json.dumps(request))
-            result = run_cli("--input", str(request_path), script=skill / "scripts" / "route.py")
+            result = run_cli("--input", str(request_path), script=route)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)["model"], "gpt-6.2-sol")
-        missing = subprocess.run([sys.executable, str(ROUTE), "--input", "/missing/route.json"],
-                                 text=True, capture_output=True)
+        missing = run_cli("--input", "/missing/route.json")
         self.assertEqual(missing.returncode, 2)
         self.assertNotIn("Traceback", missing.stderr)
 

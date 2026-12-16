@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "recovery",
+  "base_sha": "db7926cd851fb7e7cbd8c417f13f2d442655c388",
+  "tested_sha": "486cb5ee5c142d44f2bea5e7baeee3d7a7338db6",
+  "dirty": false,
+  "outputs": [
+    "skills/default/execplan-implement/SKILL.md",
+    "skills/default/execplan-implement/evals/evals.json",
+    "skills/default/execplan-implement/evals/README.md"
+  ],
+  "checks": [
+    {
+      "id": "scenarios",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "-c",
+        "import json, sys\nrows = json.load(open(sys.argv[1], encoding='utf-8'))['evals']\nids = [row['id'] for row in rows]\nif len(set(ids)) != len(ids) or not set([\"ei-12-external-finding\"]).issubset(ids):\n    sys.exit('Missing scenario or duplicate ID')\nprint(len(ids), 'distinct scenarios including the new cases')",
+        "skills/default/execplan-implement/evals/evals.json"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "12 distinct scenarios including the new cases",
+      "log_path": null
+    },
+    {
+      "id": "metadata",
+      "runner": "local",
+      "cmd": [
+        "env",
+        "PYTHONPATH=scripts/vendor",
+        "python3",
+        "-B",
+        "skills/default/skill-creator/scripts/quick_validate.py",
+        "skills/default/execplan-implement"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Skill is valid!",
+      "log_path": null
+    },
+    {
+      "id": "suite",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-B",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-15T20:20:09Z"
+}

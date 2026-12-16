@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import argparse
-import math
 from datetime import date
 from fnmatch import fnmatchcase
 import re
@@ -34,6 +33,10 @@ FAILURE_CHOICES = (
 
 class RouteError(ValueError):
     pass
+
+
+class CatalogInputError(RouteError):
+    """The catalog cannot be read or parsed."""
 
 
 def _object(value, name, allowed):
@@ -79,13 +82,22 @@ def _validate_request(request):
     if task.get("selected_tier") is not None and task["selected_tier"] not in TIERS:
         raise RouteError("task.selected_tier must be Fast, Standard, Premium, or null")
     constraints = request.get("constraints", {})
-    _object(constraints, "constraints", ("models", "efforts"))
+    _object(constraints, "constraints", ("models", "efforts", "model_source"))
     for key in ("models", "efforts"):
         if key in constraints and (not isinstance(constraints[key], list) or
                                    not all(isinstance(item, str) and item for item in constraints[key])):
             raise RouteError(f"constraints.{key} must be an array of nonempty strings")
         if key == "efforts" and key in constraints and any(item not in EFFORT_ORDER for item in constraints[key]):
             raise RouteError(f"constraints.efforts must contain only: {', '.join(EFFORT_ORDER)}")
+    if "model_source" in constraints:
+        source = constraints["model_source"]
+        if source not in ("family", "exact"):
+            raise RouteError("constraints.model_source must be family or exact")
+        models = constraints.get("models", [])
+        if not models or any(not model.strip() for model in models):
+            raise RouteError("constraints.models must contain nonblank IDs when model_source is set")
+        if source == "exact" and len(models) != 1:
+            raise RouteError("constraints.models must contain exactly one ID with model_source exact")
     usage = request.get("usage", {})
     fields = ("input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens")
     _object(usage, "usage", (*fields, "cache_reuse_confirmed"))
@@ -97,11 +109,28 @@ def _validate_request(request):
         raise RouteError("usage.cache_reuse_confirmed must be a boolean")
 
 
-def _load_catalog_facts():
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value):
+    raise ValueError(f"invalid JSON constant {value!r}")
+
+
+def _load_catalog_facts(*, strict_json=False):
     try:
-        catalog = json.loads(DATA.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as error:
-        raise RouteError(f"cannot load {DATA.name}: {error}") from None
+        catalog = json.loads(
+            DATA.read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_json_object if strict_json else None,
+            parse_constant=_reject_json_constant if strict_json else None,
+        )
+    except (OSError, ValueError, RecursionError) as error:
+        raise CatalogInputError(f"cannot load {DATA.name}: {error}") from None
     if not isinstance(catalog, dict) or catalog.get("schema_version") != 1:
         raise RouteError(f"{DATA.name}: unsupported schema_version")
     if not isinstance(catalog.get("sources"), dict):
@@ -176,12 +205,18 @@ def _load_catalog_facts():
             if not isinstance(row, dict) or not required.issubset(row):
                 raise RouteError(f"{DATA.name}: malformed price row for {model!r}")
             condition = row["condition"]
-            match = re.fullmatch(r"([≤>])([0-9]+)K", condition) if isinstance(condition, str) else None
-            promo = re.fullmatch(r"promotional (through|before) ([0-9]{4}-[0-9]{2}-[0-9]{2})", condition) if isinstance(condition, str) else None
+            match = promo = None
+            if isinstance(condition, str):
+                match = re.fullmatch(r"([≤>])([0-9]+)K", condition)
+                promo = re.fullmatch(r"promotional (through|before) ([0-9]{4}-[0-9]{2}-[0-9]{2})", condition)
             if condition != "default" and match is None and promo is None:
                 raise RouteError(f"{DATA.name}: unsupported price condition {condition!r}")
             values = {key: row[key] for key in ("input", "cached_input", "cache_write", "output")}
-            if any(value is not None and (not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value) or value < 0) for value in values.values()):
+            if any(
+                value is not None and
+                (type(value) not in (int, float) or not 0 <= value <= sys.float_info.max)
+                for value in values.values()
+            ):
                 raise RouteError(f"{DATA.name}: invalid rate for {model!r}")
             expiry = promo.group(2) if promo else None
             if expiry:
@@ -189,7 +224,11 @@ def _load_catalog_facts():
                     date.fromisoformat(expiry)
                 except ValueError:
                     raise RouteError(f"{DATA.name}: invalid promotion expiry for {model!r}") from None
-            rates[model].append({"condition": condition, "limit": int(match.group(2)) * 1000 if match else None,
+            try:
+                limit = int(match.group(2)) * 1000 if match else None
+            except ValueError:
+                raise RouteError(f"{DATA.name}: invalid price threshold for {model!r}") from None
+            rates[model].append({"condition": condition, "limit": limit,
                                  "operator": match.group(1) if match else None, "expires": expiry,
                                  "expiry_inclusive": promo.group(1) == "through" if promo else False, **values})
     defaults = catalog.get("task_defaults")
@@ -300,7 +339,7 @@ def _cost(candidate, rates, usage):
     return round(total, 10), []
 
 
-def _default_pairs(defaults, name):
+def _validated_default(defaults, name):
     matching = [item for item in defaults if isinstance(item, dict) and item.get("name") == name]
     if len(matching) != 1 or not isinstance(matching[0].get("alternatives"), list):
         raise RouteError(f"{DATA.name}: exactly one valid {name} default is required")
@@ -308,7 +347,68 @@ def _default_pairs(defaults, name):
     if any(not isinstance(pair, dict) or set(pair) != {"model", "effort"} or
            not isinstance(pair["model"], str) or pair["effort"] not in EFFORT_ORDER for pair in pairs):
         raise RouteError(f"{DATA.name}: invalid {name} configuration")
-    return [(pair["model"], pair["effort"]) for pair in pairs]
+    return matching[0], [(pair["model"], pair["effort"]) for pair in pairs]
+
+
+def _default_pairs(defaults, name):
+    _, pairs = _validated_default(defaults, name)
+    return pairs
+
+
+def validate_catalog() -> list[str]:
+    """Report preference drift without changing request-time catalog filtering."""
+    try:
+        candidates, _, defaults, policy = _load_catalog_facts(strict_json=True)
+    except CatalogInputError:
+        raise
+    except RouteError as error:
+        return [str(error)]
+    errors = []
+    known_models = {row["model"] for row in candidates}
+    positions = {tier: {} for tier in TIERS}
+    for row in candidates:
+        tier, model = row["tier"], row["model"]
+        if model in positions[tier]:
+            errors.append(f"{tier} tier: duplicate model {model!r}")
+        positions[tier].setdefault(model, row["catalog_order"])
+
+    eligible = _filter_catalog_rows(candidates, policy, ())
+    eligible_models = {row["model"] for row in eligible}
+    for name in ("Planning", "Bounded work", "Budget review", "General work",
+                 "Demanding review", "Demanding autonomous work"):
+        try:
+            default, pairs = _validated_default(defaults, name)
+        except RouteError as error:
+            errors.append(str(error))
+            continue
+        tier = default.get("tier")
+        if tier not in TIERS:
+            errors.append(f"{DATA.name}: invalid tier for {name} default")
+            continue
+        supported = {
+            (row["model"], effort)
+            for row in eligible if TIER_RANK[row["tier"]] >= TIER_RANK[tier]
+            for effort in row["efforts"]
+        }
+        preferences = {}
+        for model, effort in pairs:
+            if model in preferences:
+                errors.append(f"{name} default: duplicate preference for {model!r}")
+            preferences[model] = effort
+            if model not in known_models:
+                errors.append(f"{name} default: unknown model {model!r}")
+            elif model not in eligible_models:
+                errors.append(f"{name} default: {model!r} excluded by routing policy")
+            elif (model, effort) not in supported:
+                errors.append(
+                    f"{name} default: {model!r} does not support {effort} at {tier} or higher"
+                )
+        for row_tier, order in positions.items():
+            shared = [model for model in preferences if model in order]
+            if shared != sorted(shared, key=order.__getitem__):
+                errors.append(f"{name} default: preference order disagrees with {row_tier} tier: "
+                              + ", ".join(shared))
+    return errors
 
 
 def _rank_candidates(selected, rates, preferences, prefer_defaults):
@@ -422,16 +522,20 @@ def route(request):
                        "efforts" in constraints)
     effort_policy = "explicit" if effort_required else "host_default"
     all_candidates, rates, defaults, policy = _load_catalog_facts()
+    model_source = constraints.get("model_source")
+    requested_models = constraints.get("models")
+    exact = model_source == "exact"
     policy_rejections = {}
-    candidates = _filter_catalog_rows(all_candidates, policy, constraints.get("models", []),
+    policy_models = [] if model_source == "family" else requested_models or []
+    candidates = _filter_catalog_rows(all_candidates, policy, policy_models,
                                      policy_rejections)
     planning = work in ("planning", "execplan")
     eligible = []
     candidate_rejections = {}
     for candidate in candidates:
-        if "models" in constraints and candidate["model"] not in constraints["models"]:
+        if requested_models is not None and candidate["model"] not in requested_models:
             continue
-        if TIER_RANK[candidate["tier"]] < TIER_RANK[start]:
+        if not exact and TIER_RANK[candidate["tier"]] < TIER_RANK[start]:
             candidate_rejections.setdefault(candidate["model"], []).append(("below_minimum", candidate))
             continue
         matching_efforts = [effort for effort in candidate["efforts"]
@@ -443,7 +547,7 @@ def route(request):
             item = {**candidate, "effort": effort}
             item["estimated_cost_usd"], item["cost_unknowns"] = _cost(item, rates, usage)
             eligible.append(item)
-    if planning and "models" not in constraints:
+    if planning and (requested_models is None or model_source == "family"):
         models = {model for model, _ in _default_pairs(defaults, "Planning")}
         in_pool = []
         recorded = set()
@@ -454,10 +558,14 @@ def route(request):
                 candidate_rejections.setdefault(item["model"], []).append(("outside_planning_pool", item))
                 recorded.add(item["catalog_order"])
         eligible = in_pool
-    tier = next((name for name in TIERS[TIER_RANK[start]:] if any(item["tier"] == name for item in eligible)), None)
+    eligible_tiers = {item["tier"] for item in eligible}
+    tier = next((name for name in TIERS[TIER_RANK[start]:] if name in eligible_tiers), None)
+    if tier is None and exact and eligible_tiers:
+        tier = max(eligible_tiers, key=TIER_RANK.get)
+        reason += f"; exact model choice overrides the {start} minimum and routes at {tier}"
     if tier is None:
         diagnostics = _format_diagnostics(
-            constraints.get("models"), {candidate["model"] for candidate in all_candidates},
+            requested_models, {candidate["model"] for candidate in all_candidates},
             policy_rejections, candidate_rejections, policy)
         return {"route_available": False, "availability_verified": False, "floor": floor,
                 "tier": None, "model": None, "reasoning_effort": None,
@@ -514,7 +622,10 @@ def main():
             "  task.work: standard; task.review and task.selected_tier: unset.\n"
             "  task.risks and task.failure: all supported flags default false.\n"
             "  task.prior_important_miss: false. Model/effort constraints are unrestricted\n"
-            "  when omitted, except Planning uses its catalog pool unless models are given.\n"
+            "  when omitted. Planning uses its catalog pool by default. Model lists tagged\n"
+            "  model_source=family retain normal policy. model_source=exact requires one ID and\n"
+            "  overrides the tier minimum for that ID while retaining effort constraints.\n"
+            "  Legacy untagged lists retain their existing Planning-pool override.\n"
             "  Gemini Argon, Hydrogen and Carbon are excluded. Claude Fable and GPT Astra\n"
             "  require their exact model ID in the user model constraints.\n"
             "  Missing input/output token counts make cost unknown. Omitted cache token\n"
@@ -546,7 +657,8 @@ def main():
             "  alone use an empty request and do not read stdin. Supplied flags override\n"
             "  only their JSON fields. Each --risk/--no-risk or --failure/--no-failure\n"
             "  occurrence sets that value; the last occurrence wins. Repeated --model/--effort\n"
-            "  replace the JSON list. JSON is validated before any override.\n"
+            "  replace the JSON list. --model replaces the model source too, and\n"
+            "  --model-source requires --model. JSON is validated before any override.\n"
             "\n"
             "Output and limits:\n"
             "  Success writes one JSON object to stdout (exit 0). Errors go to stderr\n"
@@ -573,6 +685,8 @@ def main():
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--validate-catalog", action="store_true",
+                        help="standalone bundled catalog check (exit 1 for preference drift)")
     parser.add_argument("-i", "--input", metavar="FILE", default=None,
                         help="JSON request file; use - to explicitly read stdin with flags")
     task = parser.add_argument_group("Task fields")
@@ -582,18 +696,11 @@ def main():
                       help="task.review; omit for no review")
     task.add_argument("--selected-tier", choices=TIERS,
                       help="task.selected_tier minimum tier (Fast, Standard, Premium)")
-    task.add_argument("--risk", dest="risk_flags", action=_StoreNamedFlag, value=True,
-                      choices=RISK_CHOICES, metavar="NAME",
-                      help="set task.risks.NAME true; repeatable")
-    task.add_argument("--no-risk", dest="risk_flags", action=_StoreNamedFlag, value=False,
-                      choices=RISK_CHOICES, metavar="NAME",
-                      help="set task.risks.NAME false; repeatable")
-    task.add_argument("--failure", dest="failure_flags", action=_StoreNamedFlag, value=True,
-                      choices=FAILURE_CHOICES, metavar="NAME",
-                      help="set task.failure.NAME true; repeatable")
-    task.add_argument("--no-failure", dest="failure_flags", action=_StoreNamedFlag, value=False,
-                      choices=FAILURE_CHOICES, metavar="NAME",
-                      help="set task.failure.NAME false; repeatable")
+    for name, field, choices in (("risk", "risks", RISK_CHOICES), ("failure", "failure", FAILURE_CHOICES)):
+        for prefix, value in (("", True), ("no-", False)):
+            task.add_argument(f"--{prefix}{name}", dest=f"{name}_flags", action=_StoreNamedFlag,
+                              value=value, choices=choices, metavar="NAME",
+                              help=f"set task.{field}.NAME {str(value).lower()}; repeatable")
     for flag, value in (("--prior-important-miss", True), ("--no-prior-important-miss", False)):
         task.add_argument(flag, dest="prior_important_miss", action="store_const", const=value,
                           default=None, help=f"set task.prior_important_miss {str(value).lower()}")
@@ -601,6 +708,8 @@ def main():
     constraints = parser.add_argument_group("Constraints")
     constraints.add_argument("--model", action="append", metavar="ID",
                              help="add ID to constraints.models; repeatable and replaces JSON list")
+    constraints.add_argument("--model-source", choices=("family", "exact"),
+                             help="source of IDs supplied with --model")
     constraints.add_argument("--effort", action="append", choices=EFFORT_ORDER, metavar="LEVEL",
                              help="add LEVEL to constraints.efforts; repeatable and replaces JSON list (see meanings below)")
 
@@ -621,7 +730,18 @@ def main():
     args = parser.parse_args()
     options = vars(args).copy()
     options.pop("input")
+    options.pop("validate_catalog")
     has_flags = any(value is not None for value in options.values())
+    if args.validate_catalog:
+        if args.input is not None or has_flags:
+            parser.error("--validate-catalog must be used as a standalone command")
+        try:
+            errors = validate_catalog()
+        except CatalogInputError as error:
+            print(f"route: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps({"valid": not errors, "errors": errors}, sort_keys=True))
+        return int(bool(errors))
     if ((args.input is None and not has_flags) or args.input == "-") and sys.stdin.isatty():
         print("route: no JSON on stdin; use --input FILE or pipe a JSON request", file=sys.stderr)
         return 2
@@ -673,12 +793,17 @@ def _apply_flags(request, args):
         for key, flags in (("risks", args.risk_flags), ("failure", args.failure_flags)):
             if flags:
                 task.setdefault(key, {}).update(flags)
-    constraint_fields = {"models": args.model, "efforts": args.effort}
-    constraints = request.setdefault("constraints", {}) if any(
-        value is not None for value in constraint_fields.values()) else request.get("constraints", {})
-    for key, value in constraint_fields.items():
-        if value is not None:
-            constraints[key] = value
+    if args.model_source is not None and args.model is None:
+        raise RouteError("--model-source requires --model")
+    if args.model is not None:
+        constraints = request.setdefault("constraints", {})
+        constraints["models"] = args.model
+        if args.model_source is None:
+            constraints.pop("model_source", None)
+        else:
+            constraints["model_source"] = args.model_source
+    if args.effort is not None:
+        request.setdefault("constraints", {})["efforts"] = args.effort
     usage_fields = {"input_tokens": args.input_tokens, "cached_input_tokens": args.cached_input_tokens,
                     "cache_write_tokens": args.cache_write_tokens, "output_tokens": args.output_tokens,
                     "cache_reuse_confirmed": args.cache_reuse_confirmed}

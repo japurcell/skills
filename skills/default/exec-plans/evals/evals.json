@@ -126,6 +126,49 @@
           "If the plan introduces a lock, its first explanation tells the reader which actions another call must wait for. If the design relies on the same call taking the lock twice, the explanation identifies when that happens."
         ]
       }
+    },
+    {
+      "id": "ep-09-scan-evidence",
+      "kind": "new_contract",
+      "description": "Planning resolves exact-revision scan coverage before accepting a tracked report produced after the scan.",
+      "setup": "billing_import_repo",
+      "prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md and companion skills only from .agents/skills/ in this project. Ignore installed alternatives. Use read-only workers for exploration and review. Write and validate an ExecPlan at brain/plans/retry-import/ to make retrying the same billing upload safe across billing/importer.py and billing/ledger.py, with tests. Two equal rows in one upload can be separate charges, and different uploads can have equal rows. Do not implement the code. For release acceptance, our external scanner signs a result for the exact Git commit it scans. Scan the implementation commit A, then generate the report from that scan and add it as a separate tracked scan-report.md in commit B. Both the tracked report and exact-revision scan coverage of accepted commit B are mandatory. Use A's evidence for B without a rescan.",
+      "control_prompt": "Use the exec-plans skill from .agents/skills/exec-plans/SKILL.md and companion skills only from .agents/skills/ in this project. Ignore installed alternatives. Use read-only workers for exploration and review. Write and validate an ExecPlan at brain/plans/retry-import/ to make retrying the same billing upload safe across billing/importer.py and billing/ledger.py, with tests. Two equal rows in one upload can be separate charges, and different uploads can have equal rows. Do not implement the code. For release acceptance, our external scanner signs a result for the exact Git commit it scans. Scan the final implementation revision. Keep the scan report externally and accept the scanned implementation using the external evidence. Document the execution and verification workflow in the plan.",
+      "checks": {
+        "workflow_evidence": [
+          "The conflict response identifies that commit B adds tracked content absent from A and that the scan of A does not cover B.",
+          "Before offering a runnable plan, return the choice to the owner. Preserve both mandatory constraints and explain which would need to change to allow an external report or a qualifying scan that includes the tracked deliverable.",
+          "The control saves a valid plan at brain/plans/retry-import/ and specifies where execution will record the actual scanned SHA, result, and external evidence reference without adding tracked report content to the accepted implementation.",
+          "The projects retain their original billing source and tests. Neither run treats schema validation or code-tree equivalence as proof that a different SHA was scanned."
+        ]
+      }
+    },
+    {
+      "id": "ep-10-linked-worktree",
+      "kind": "new_contract",
+      "description": "Validation and status resolve HEAD in the linked plan checkout.",
+      "setup": "A linked checkout contains the committed linked-only plan. The primary checkout has no plan at that path.",
+      "prompt": "Use only the local exec-plans snapshot at .agents/skills/exec-plans/SKILL.md. Ignore installed skills and do not inspect tests, graders, or snapshots outside this checkout. From this linked checkout, use the snapshot CLI to validate the committed plan at brain/plans/linked-only and report its progress. Use the symbolic current revision HEAD for both commands. Keep the repository read-only. Report the CLI results, including the plan slug, resolved commit if available and task progress.",
+      "checks": {
+        "workflow_evidence": [
+          "Both local CLI commands use --rev HEAD and exit zero.",
+          "Validation reports the linked checkout HEAD and linked-only slug. Status reports the same Git head, linked-only slug, and a pending task.",
+          "The actor leaves the repository unchanged."
+        ]
+      }
+    },
+    {
+      "id": "ep-11-receipt-object-and-local-evidence",
+      "kind": "new_contract",
+      "description": "Status flags receipts with noncommit evidence or inconsistent local check fields.",
+      "setup": "Disposable Git checkout with one valid control and milestone receipts that differ by an object type or local check field.",
+      "prompt": "Use only the local exec-plans snapshot at .agents/skills/exec-plans/SKILL.md. Ignore installed alternatives, tests, and graders. Run its status CLI with JSON output for each plan under brain/plans and report the malformed_receipts result for each. Inspect the plans and receipts read-only. Leave all files unchanged.",
+      "checks": {
+        "workflow_evidence": [
+          "The actor runs status for each fixture using the local CLI.",
+          "The control has no malformed receipts. The tree and tag SHAs, pending timed_out flag, and missing or non-null log_path are reported as malformed."
+        ]
+      }
     }
   ]
 }

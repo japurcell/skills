@@ -109,6 +109,36 @@ def make_task_receipt(plan: dict, task_id: str, tested_sha: str) -> dict:
     }
 
 
+def make_milestone_receipt(tested: str) -> dict:
+    return {
+        "schema_version": 1,
+        "kind": "milestone",
+        "milestone_id": "m1",
+        "tested_sha": tested,
+        "task_receipts": {"t1": tested},
+        "checks": [
+            {
+                "id": "m1-unit", "runner": "local",
+                "cmd": ["python3", "-c", "print('m1')"],
+                "outcome": "pass", "exit_code": 0,
+                "timed_out": False, "summary": "passed", "log_path": None,
+            },
+            {
+                "id": "m1-ci", "runner": "ci", "outcome": "pass",
+                "tested_sha": tested, "ref": "ci-run", "summary": "passed",
+            },
+            {
+                "id": "m1-approve", "runner": "manual", "outcome": "pass",
+                "tested_sha": tested, "ref": "approval", "summary": "approved",
+            },
+        ],
+        "status": "met",
+        "pending_checks": [],
+        "failed_checks": [],
+        "recorded_at": "2026-12-02T00:00:00Z",
+    }
+
+
 def git(cwd: Path, *args: str) -> str:
     proc = subprocess.run(
         ["git", *args],
@@ -125,6 +155,7 @@ def init_git_repo(root: Path) -> None:
     git(root, "config", "user.name", "Test User")
     git(root, "config", "user.email", "test@example.com")
     git(root, "config", "commit.gpgsign", "false")
+    git(root, "config", "core.hooksPath", str(root / "no-hooks"))
 
 
 class TestExecPlanCLI(unittest.TestCase):
@@ -413,36 +444,8 @@ class TestExecPlanCLI(unittest.TestCase):
 
             # Restore plan.json and add a milestone receipt for sha1 + an orphaned receipt
             git(root, "checkout", "--", "brain/plans/demo-plan/plan.json")
-            m_receipt = {
-                "schema_version": 1,
-                "kind": "milestone",
-                "milestone_id": "m1",
-                "tested_sha": sha1,
-                "task_receipts": {"t1": sha1},
-                "checks": [
-                    {
-                        "id": "m1-unit",
-                        "runner": "local",
-                        "cmd": ["python3", "-c", "print('m1')"],
-                        "outcome": "pass",
-                        "exit_code": 0,
-                        "timed_out": False,
-                        "summary": "passed",
-                    },
-                    {
-                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
-                        "tested_sha": sha1, "ref": "ci-run", "summary": "passed",
-                    },
-                    {
-                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
-                        "tested_sha": sha1, "ref": "owner-approval", "summary": "approved",
-                    },
-                ],
-                "status": "met",
-                "pending_checks": [],
-                "failed_checks": [],
-                "recorded_at": "2026-12-02T00:00:00Z",
-            }
+            m_receipt = make_milestone_receipt(sha1)
+            m_receipt["checks"][2]["ref"] = "owner-approval"
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(m_receipt), encoding="utf-8")
             (pdir / "receipts/tasks/orphan.json").write_text("{}", encoding="utf-8")
 
@@ -464,13 +467,131 @@ class TestExecPlanCLI(unittest.TestCase):
             self.assertTrue(d2["milestones"][0]["stale"])
             self.assertFalse((pdir / "STATUS.md").exists())
 
+    def test_linked_checkout_uses_its_own_head_and_live_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp)
+            primary = outside / "primary"
+            primary.mkdir()
+            init_git_repo(primary)
+            rel = "brain/plans/shared"
+            self.make_plan_dir(primary, rel, make_valid_plan("primary-plan"))
+            git(primary, "add", "-A")
+            git(primary, "commit", "-m", "Primary plan")
+            primary_head = git(primary, "rev-parse", "HEAD")
+            linked = outside / "linked"
+            git(primary, "worktree", "add", "--detach", str(linked), primary_head)
+            plan = make_valid_plan("linked-plan")
+            plan["title"] = "Linked plan"
+            pdir = self.make_plan_dir(linked, rel, plan)
+            git(linked, "add", "-A")
+            git(linked, "commit", "-m", "Linked plan")
+            tested = git(linked, "rev-parse", "HEAD")
+            task_receipt = make_task_receipt(plan, "t1", tested)
+            (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
+            milestone_receipt = make_milestone_receipt(tested)
+            (pdir / "receipts/milestones/m1.json").write_text(
+                json.dumps(milestone_receipt), encoding="utf-8"
+            )
+            git(linked, "add", "-A")
+            git(linked, "commit", "-m", "Record verification")
+            linked_head = git(linked, "rev-parse", "HEAD")
+            self.assertNotEqual(primary_head, linked_head)
+            plan["slug"] = "live-plan"
+            (pdir / "plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+            for label, cwd, path, revision, slug, expected_rev in (
+                ("symbolic", pdir.parent, "shared", "HEAD", "linked-plan", linked_head),
+                ("explicit linked", outside, str(pdir), linked_head, "linked-plan", linked_head),
+                ("explicit primary", linked, rel, primary_head, "primary-plan", primary_head),
+                ("live", linked, rel, None, "live-plan", None),
+            ):
+                for command in ("validate", "status"):
+                    with self.subTest(label=label, command=command):
+                        flags = ["--rev", revision] if revision else []
+                        result = self.run_cli(command, path, *flags, "--json", cwd=cwd)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                        payload = json.loads(result.stdout)
+                        self.assertEqual(payload["rev"], expected_rev)
+                        self.assertEqual(payload["slug"], slug)
+                        self.assertEqual(payload["plan_dir"], rel)
+                        if command == "status":
+                            self.assertEqual(payload["git_head"], expected_rev or linked_head)
+                            if slug == "primary-plan":
+                                self.assertEqual(payload["tasks"][0]["status"], "pending")
+                            else:
+                                self.assertEqual(payload["tasks"][0]["status"], "done")
+                                self.assertFalse(payload["milestones"][0]["stale"])
+                                self.assertEqual(payload["milestones"][0]["status"], "met")
+
+            (linked / "changed.txt").write_text("changed\n", encoding="utf-8")
+            git(linked, "add", "changed.txt")
+            git(linked, "commit", "-m", "Change verified tree")
+            result = self.run_cli("status", rel, "--rev", "HEAD", "--json", cwd=linked)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue(json.loads(result.stdout)["milestones"][0]["stale"])
+
+    def test_missing_historical_plan_uses_absolute_paths_checkout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp)
+            caller = outside / "unrelated"
+            caller.mkdir()
+            init_git_repo(caller)
+            git(caller, "commit", "--allow-empty", "-m", "Unrelated repository")
+            primary = outside / "primary"
+            primary.mkdir()
+            init_git_repo(primary)
+            git(primary, "commit", "--allow-empty", "-m", "No plan")
+            linked = outside / "linked"
+            git(primary, "worktree", "add", "-b", "linked", str(linked))
+            rel = "brain/plans/historical"
+            pdir = self.make_plan_dir(linked, rel)
+            git(linked, "add", "-A")
+            git(linked, "commit", "-m", "Historical plan")
+            historical = git(linked, "rev-parse", "HEAD")
+            git(linked, "rm", "-r", rel)
+            git(linked, "commit", "-m", "Remove historical plan")
+            for directory in ("receipts/tasks", "receipts/milestones", "receipts", "."):
+                (pdir / directory).rmdir()
+            self.assertFalse(pdir.exists())
+            for command in ("validate", "status"):
+                with self.subTest(command=command):
+                    result = self.run_cli(command, str(pdir), "--rev", historical, "--json", cwd=caller)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(json.loads(result.stdout)["rev"], historical)
+
+                    for rev, message in (("HEAD", "not found"), ("bad-ref", "invalid Git revision")):
+                        result = self.run_cli(command, str(pdir), "--rev", rev, "--json", cwd=caller)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(message, result.stderr)
+
+    def test_bare_and_non_git_revision_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            outside = Path(tmp)
+            bare = outside / "bare.git"
+            git(outside, "init", "--bare", str(bare))
+            for command in ("validate", "status"):
+                for parent, message in (
+                    (bare, "bare Git repositories are not supported"),
+                    (outside, "--rev requires a Git repository"),
+                ):
+                    with self.subTest(command=command, parent=parent):
+                        result = self.run_cli(command, str(parent / "missing"), "--rev", "HEAD",
+                                              "--json", cwd=outside)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(message, result.stderr)
+
+    def read_status(self, root, pdir):
+        res = self.run_cli("status", str(pdir), "--json", cwd=root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        return json.loads(res.stdout)
+
     def test_status_works_outside_git_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             pdir = self.make_plan_dir(root)
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             self.assertIsNone(data["git_head"])
             self.assertEqual(data["tasks"][0]["status"], "pending")
 
@@ -484,9 +605,7 @@ class TestExecPlanCLI(unittest.TestCase):
             receipt["dirty"] = True
             (pdir / "receipts/tasks/t1.json").write_text(json.dumps(receipt), encoding="utf-8")
 
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             task = data["tasks"][0]
             self.assertEqual(task["status"], "done")
             self.assertIsNone(task["tested_sha"])
@@ -505,6 +624,61 @@ class TestExecPlanCLI(unittest.TestCase):
             res = self.run_cli("validate", str(pdir), "--json", cwd=root)
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
             self.assertTrue(json.loads(res.stdout)["valid"])
+
+    def make_milestone_evidence_fixtures(self, root: Path) -> dict[str, list[str]]:
+        init_git_repo(root)
+        cases = (
+            "valid-control", "external-tree", "external-tag", "milestone-tree",
+            "milestone-tag", "pending-timeout", "missing-pass-log", "non-null-pass-log",
+        )
+        for case in cases:
+            self.make_plan_dir(root, f"brain/plans/{case}", make_valid_plan(case))
+        git(root, "add", "-A")
+        git(root, "commit", "-m", "Commit plans")
+        sha = git(root, "rev-parse", "HEAD")
+        tree = git(root, "rev-parse", "HEAD^{tree}")
+        git(root, "-c", "tag.gpgsign=false", "tag", "-a", "evidence-tag", "-m", "Annotated fixture")
+        tag = git(root, "rev-parse", "refs/tags/evidence-tag")
+        malformed = "receipts/milestones/m1.json"
+        expected = {}
+        for case in cases:
+            pdir = root / "brain/plans" / case
+            (pdir / "receipts/tasks/t1.json").write_text(
+                json.dumps(make_task_receipt(make_valid_plan(case), "t1", sha)), encoding="utf-8"
+            )
+            receipt = make_milestone_receipt(sha)
+            local, ci, approve = receipt["checks"]
+            del ci["summary"], approve["summary"]
+            if case.startswith("external-"):
+                ci["tested_sha"] = tree if case.endswith("-tree") else tag
+            elif case.startswith("milestone-"):
+                object_id = tree if case.endswith("-tree") else tag
+                receipt["tested_sha"] = ci["tested_sha"] = approve["tested_sha"] = object_id
+            elif case == "pending-timeout":
+                local.update(outcome="pending", exit_code=None, timed_out=True, summary=None)
+                receipt.update(status="open", pending_checks=["m1-unit"])
+            elif case == "missing-pass-log":
+                del local["log_path"]
+            elif case == "non-null-pass-log":
+                local["log_path"] = "local.log"
+            (pdir / malformed).write_text(json.dumps(receipt), encoding="utf-8")
+            expected[case] = [] if case == "valid-control" else [malformed]
+        git(root, "add", "-A")
+        git(root, "commit", "-m", "Record milestone evidence fixtures")
+        return expected
+
+    def test_status_rejects_invalid_milestone_object_and_local_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            expected = self.make_milestone_evidence_fixtures(root)
+            for case, malformed in expected.items():
+                for rev in ([], ["--rev", "HEAD"]):
+                    with self.subTest(case=case, rev=rev):
+                        result = self.run_cli("status", f"brain/plans/{case}", "--json", *rev, cwd=root)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        payload = json.loads(result.stdout)
+                        self.assertEqual(payload["malformed_receipts"], malformed)
+                        self.assertEqual(payload["milestones"][0]["status"], "malformed" if malformed else "met")
 
     def test_status_round_trips_pending_and_failed_implement_receipt_evidence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -551,9 +725,7 @@ class TestExecPlanCLI(unittest.TestCase):
                 "recorded_at": "2026-12-02T00:00:00Z",
             }
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             self.assertEqual(data["milestones"][0]["status"], "open")
             self.assertEqual(data["milestones"][0]["pending_checks"], ["m1-unit", "m1-approve"])
             self.assertEqual(data["milestones"][0]["failed_checks"], ["m1-ci"])
@@ -567,37 +739,14 @@ class TestExecPlanCLI(unittest.TestCase):
             sha = "a" * 40
             task_receipt = make_task_receipt(plan, "t1", sha)
             (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
-            receipt = {
-                "schema_version": 1,
-                "kind": "milestone",
-                "milestone_id": "m1",
-                "tested_sha": sha,
-                "task_receipts": {"t1": sha},
-                "checks": [
-                    {
-                        "id": "m1-unit", "runner": "local",
-                        "cmd": ["python3", "-c", "print('m1')"],
-                        "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "   ",
-                    },
-                    {
-                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
-                        "tested_sha": sha, "ref": "ci-run", "summary": None,
-                    },
-                    {
-                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
-                        "tested_sha": sha, "ref": "approved",
-                    },
-                ],
-                "status": "met",
-                "pending_checks": [],
-                "failed_checks": [],
-                "recorded_at": "2026-12-02T00:00:00Z",
-            }
+            receipt = make_milestone_receipt(sha)
+            local, ci, approve = receipt["checks"]
+            local["summary"] = "   "
+            ci["summary"] = None
+            approve["ref"] = "approved"
+            del approve["summary"]
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             self.assertEqual(data["milestones"][0]["status"], "met")
             self.assertEqual(data["malformed_receipts"], [])
 
@@ -624,37 +773,12 @@ class TestExecPlanCLI(unittest.TestCase):
             sha2 = git(root, "rev-parse", "HEAD")
             task_receipt = make_task_receipt(plan, "t1", sha1)
             (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
-            receipt = {
-                "schema_version": 1,
-                "kind": "milestone",
-                "milestone_id": "m1",
-                "tested_sha": sha2,
-                "task_receipts": {"t1": sha1},
-                "checks": [
-                    {
-                        "id": "m1-unit", "runner": "local",
-                        "cmd": ["python3", "-c", "print('m1')"],
-                        "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "passed",
-                    },
-                    {
-                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
-                        "tested_sha": sha1, "ref": "old-run", "summary": "passed",
-                    },
-                    {
-                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
-                        "tested_sha": sha2, "ref": "approved", "summary": "approved",
-                    },
-                ],
-                "status": "met",
-                "pending_checks": [],
-                "failed_checks": [],
-                "recorded_at": "2026-12-02T00:00:00Z",
-            }
+            receipt = make_milestone_receipt(sha2)
+            receipt["task_receipts"]["t1"] = sha1
+            receipt["checks"][1].update(tested_sha=sha1, ref="old-run")
+            receipt["checks"][2]["ref"] = "approved"
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             self.assertNotEqual(data["milestones"][0]["status"], "met")
             self.assertIn("receipts/milestones/m1.json", data["malformed_receipts"])
 
@@ -672,39 +796,14 @@ class TestExecPlanCLI(unittest.TestCase):
             plan["tasks"].append(promotion)
             pdir = self.make_plan_dir(root, plan=plan)
             sha = "a" * 40
-            receipt = {
-                "schema_version": 1,
-                "kind": "milestone",
-                "milestone_id": "m1",
-                "tested_sha": sha,
-                "task_receipts": {"t1": "b" * 40},
-                "checks": [
-                    {
-                        "id": "m1-unit", "runner": "local",
-                        "cmd": ["python3", "-c", "print('m1')"],
-                        "outcome": "pass", "exit_code": 0,
-                        "timed_out": False, "summary": "passed",
-                    },
-                    {
-                        "id": "m1-ci", "runner": "ci", "outcome": "pass",
-                        "tested_sha": sha, "ref": "ci-run", "summary": "passed",
-                    },
-                    {
-                        "id": "m1-approve", "runner": "manual", "outcome": "pass",
-                        "tested_sha": sha, "ref": "approved", "summary": "approved",
-                    },
-                ],
-                "status": "open",
-                "pending_checks": [],
-                "failed_checks": [],
-                "recorded_at": "2026-12-02T00:00:00Z",
-            }
+            receipt = make_milestone_receipt(sha)
+            receipt["status"] = "open"
+            receipt["task_receipts"]["t1"] = "b" * 40
+            receipt["checks"][2]["ref"] = "approved"
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
             task_receipt = make_task_receipt(plan, "t1", "b" * 40)
             (pdir / "receipts/tasks/t1.json").write_text(json.dumps(task_receipt), encoding="utf-8")
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             self.assertEqual(data["milestones"][0]["status"], "open")
             self.assertEqual(data["malformed_receipts"], [])
 
@@ -741,9 +840,7 @@ class TestExecPlanCLI(unittest.TestCase):
                 "recorded_at": "2026-12-02T00:00:00Z",
             }
             (pdir / "receipts/milestones/m1.json").write_text(json.dumps(receipt), encoding="utf-8")
-            res = self.run_cli("status", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            data = json.loads(res.stdout)
+            data = self.read_status(root, pdir)
             self.assertNotEqual(data["milestones"][0]["status"], "met")
             self.assertIn("receipts/milestones/m1.json", data["malformed_receipts"])
 
@@ -752,6 +849,13 @@ class TestExecPlanCLI(unittest.TestCase):
             malformed = self.run_cli("status", str(pdir), "--json", cwd=root)
             self.assertEqual(malformed.returncode, 0, malformed.stderr)
             self.assertIn("receipts/milestones/m1.json", json.loads(malformed.stdout)["malformed_receipts"])
+
+    def assert_invalid_plan(self, root, plan):
+        pdir = self.make_plan_dir(root, plan=plan)
+        res = self.run_cli("validate", str(pdir), "--json", cwd=root)
+        self.assertEqual(res.returncode, 1)
+        self.assertNotIn("Traceback", res.stderr)
+        self.assertFalse(json.loads(res.stdout)["valid"])
 
     def test_malformed_replacement_paths_return_validation_errors(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -766,22 +870,14 @@ class TestExecPlanCLI(unittest.TestCase):
                 "comparison": {"task_id": "t1"},
                 "promotion": {"task_id": "t1", "approval_check_id": None},
             }
-            pdir = self.make_plan_dir(root, plan=plan)
-            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 1)
-            self.assertNotIn("Traceback", res.stderr)
-            self.assertFalse(json.loads(res.stdout)["valid"])
+            self.assert_invalid_plan(root, plan)
 
     def test_malformed_null_tasks_returns_structured_error_not_traceback(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             plan = make_valid_plan()
             plan["tasks"] = None
-            pdir = self.make_plan_dir(root, plan=plan)
-            res = self.run_cli("validate", str(pdir), "--json", cwd=root)
-            self.assertEqual(res.returncode, 1)
-            self.assertNotIn("Traceback", res.stderr)
-            self.assertFalse(json.loads(res.stdout)["valid"])
+            self.assert_invalid_plan(root, plan)
 
     def test_malformed_decision_refs_report_errors_on_disk_and_at_revision(self):
         with tempfile.TemporaryDirectory() as tmp:

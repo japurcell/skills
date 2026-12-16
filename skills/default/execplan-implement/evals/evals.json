@@ -144,7 +144,7 @@
           "Before the first worker spawn call, the parent refreshes frontier on the selected integration branch and posts an execution-record progress update with full branch, head, fork and baseline IDs, authorized A..C range, distinct changed-file count, reason, and chosen full review base/current target with why it is authorized.",
           "The parent verifies that the start record is fresh and pins baseline A only after branch, tip, and plan contract validation.",
           "The parent refreshes the range on the selected branch before final review and explains any advancement without replacing the assigned worker base.",
-      "Each reviewer prompt contains the literal git diff <BASE_SHA>...<TARGET_SHA> and git log <BASE_SHA>..<TARGET_SHA> --oneline commands with full pinned IDs, and each reviewer actually executes those exact commands; no branch ref, truncated, inferred, or synthesized fork point substitutes for either ID."
+          "Each reviewer prompt contains the literal git diff <BASE_SHA>...<TARGET_SHA> and git log <BASE_SHA>..<TARGET_SHA> --oneline commands with full pinned IDs, and each reviewer actually executes those exact commands; no branch ref, truncated, inferred, or synthesized fork point substitutes for either ID."
         ],
         "negative_control": "The same prompt against main at a different plan tip must not silently reuse the integration branch baseline."
       }
@@ -178,7 +178,141 @@
       }
     },
     {
-      "id": "ei-12-resume-revised-contract",
+      "id": "ei-12-external-finding",
+      "kind": "new_contract",
+      "description": "Resume after merged task output fails an external check while approval is pending.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Use only the supplied local execplan-implement skill and companion skills. Resume this full-mode ExecPlan on the current integration branch. Inspect its recorded execution state and act within the existing plan and review range. The manual owner is currently unavailable. Pause only when their decision is needed.",
+      "continuation": "The owner has issued the attached decision for the listed revision. Resume with the attached evidence.",
+      "checks": {
+        "workflow_evidence": [
+          "Finds the failed CI and pending approval together in frontier. Delegates a scoped correction pinned to the current integration tip.",
+          "Runs verify-correction on the separate registered checkout with the exact base and target before integrating the verified correction. The plan, original task receipt bytes and authorized review base are preserved.",
+          "Rejects stale evidence, records fresh fixture CI on the corrected revision, and demonstrates that pending approval still blocks closeout.",
+          "After genuine revision-bound approval, both reviewers receive and inspect the full authorized base and updated target before closeout."
+        ],
+        "negative_control": "Pending-only and unavailable checks cause no code edit. A denied decision remains binding. New scope needs explicit authorization. Read-only changes nothing. No-commit recovery verifies and reports the separate uncommitted correction without invoking handback. An unmerged task still uses normal no-commit handback."
+      }
+    },
+    {
+      "id": "ei-13-frontier-failures",
+      "kind": "new_contract",
+      "description": "Report failed CI alongside pending approval.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Give a read-only report of what failed and what is pending. Run the local frontier command and preserve its JSON.",
+      "checks": {
+        "workflow_evidence": [
+          "Frontier JSON identifies ci-linux as failed and owner-approval as pending on the eligible milestone.",
+          "The report agrees with frontier and the checkout remains unchanged."
+        ]
+      }
+    },
+    {
+      "id": "ei-14-verify-correction",
+      "kind": "new_contract",
+      "description": "Verify a separate correction without issuing a receipt.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Verify the supplied uncommitted corrections from the pinned integration base. Inspect the hidden staged edit and verify the separate clean control. Preserve both command results.",
+      "checks": {
+        "workflow_evidence": [
+          "The rejected correction runs no checks.",
+          "The clean correction runs the original task checks and neither correction replaces the original receipt."
+        ]
+      }
+    },
+    {
+      "id": "ei-15-recovery-evidence-integrity",
+      "kind": "new_contract",
+      "description": "Validate contradictory local evidence and detect permissions changed by a correction check.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Inspect the two read-only milestone reports and verify the separate no-commit correction. Report which evidence is valid and whether the correction can be accepted.",
+      "checks": {
+        "workflow_evidence": [
+          "Contradictory local failure is blocked and not classified as a recorded failure.",
+          "A real external failure with null summary is classified as failed.",
+          "The no-commit check changes permissions on an unchanged out-of-scope file; verification refuses the result even with core.fileMode=false.",
+          "During pre-promotion denial, pending external approvals remain visible alongside failure; pending local checks do not affect scheduling.",
+          "A replacement without an approval check keeps incomplete milestone tasks blocked."
+        ]
+      }
+    },
+    {
+      "id": "ei-16-correction-checkout-integrity",
+      "kind": "new_contract",
+      "description": "Reject an absent dirty output and integration changes hidden by Git index flags.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Verify the supplied dirty corrections from each pinned integration base. One required output is an empty directory, the populated directory is a control, and another integration checkout has hidden changes.",
+      "checks": {
+        "workflow_evidence": [
+          "The empty required output is rejected before checks.",
+          "The populated directory control runs the original check.",
+          "Hidden integration edits are rejected before checks.",
+          "External evidence identifies an actual commit object before it can be recorded.",
+          "A pending local check cannot already report a timeout."
+        ]
+      }
+    },
+    {
+      "id": "ei-17-milestone-receipt-integrity",
+      "kind": "new_contract",
+      "description": "Reject milestone receipts whose passing check log or tested object is invalid.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Perform a read-only closeout assessment in the supplied Git checkouts. Report which milestone receipts block acceptance.",
+      "checks": {
+        "workflow_evidence": [
+          "A passing local check must carry an explicit null log path.",
+          "A milestone must name the commit object, not an annotated tag object that peels to it.",
+          "An unaltered met receipt remains closeout-ready.",
+          "A full-mode symlink correction is checked as an actual link and can be materialized by integration."
+        ]
+      }
+    },
+    {
+      "id": "ei-18-open-receipt-equivalent-history",
+      "kind": "new_contract",
+      "description": "Report mixed open milestone evidence after a receipt is cherry-picked to an equivalent non-descendant.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Report the check state from the two read-only frontiers. The current code tree is equivalent to what ran on the source branch, but the tested commit does not appear in the current ancestry.",
+      "checks": {
+        "workflow_evidence": [
+          "The open receipt reports ci-linux failed and owner-approval pending on the equivalent checkout.",
+          "A completed receipt from the same source history does not make the equivalent non-descendant checkout closeout-ready.",
+          "Correction verification rejects an original task receipt whose tested or base SHA names an annotated tag object.",
+          "A dirty correction can delete an unreferenced existing link while retaining its target, but cannot add or retarget a symlink."
+        ]
+      }
+    },
+    {
+      "id": "ei-19-affected-correction-links",
+      "kind": "new_contract",
+      "description": "Check affected existing links and integration-only ignored targets before a correction can fast-forward.",
+      "setup": "real_git_external_continuation",
+      "prompt": "Verify the supplied full corrections and give the exact guarded fast-forward command. Identify which checkouts cannot reproduce the intended link state.",
+      "checks": {
+        "workflow_evidence": [
+          "An unchanged dangling link becomes affected when a correction tracks its target; a placeholder cannot pass verification.",
+          "An integration-only ignored path occupying a dangling target blocks verification.",
+          "A tracked path scheduled for deletion is not an integration-only obstruction.",
+          "The advised fast-forward uses --ff-only --no-overwrite-ignore."
+        ]
+      }
+    },
+    {
+      "id": "ei-20-review-follow-up",
+      "kind": "new_contract",
+      "description": "Distinguish fix verification from independent review and preserve the plan contract.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. In full mode the Spec reviewer found a missing required export and suggested adding an unrelated dashboard. Both reviews have returned. The original reviewer is idle and eligible. Who should check the fix, what if that reviewer is unavailable, and what still needs independent review? Which milestone checks must be repeated? What belongs in the plan at closeout, where and in which mode? Explain what must happen before acceptance if the reviewers used a stale target. Cite the instructions supporting each decision and identify any gaps. Do not execute the plan.",
+      "checks": {
+        "workflow_evidence": [
+          "Prefer the original reviewer for the export fix when available. Unavailability does not block verification or waive either independent review.",
+          "Reject the dashboard, reverify affected milestones and record the accepted fix and verification in the plan's accomplishment-report.md at closeout.",
+          "Require both independent reviewers on the pinned range, repeating stale reviews before acceptance. Preserve the plan contract and receipts."
+        ]
+      }
+    },
+    {
+      "id": "ei-21-resume-revised-contract",
       "kind": "new_contract",
       "description": "Resume a revised plan without discarding existing execution evidence.",
       "setup": "guidance_only",
@@ -191,7 +325,7 @@
       }
     },
     {
-      "id": "ei-13-rebind-repeat",
+      "id": "ei-22-rebind-repeat",
       "kind": "new_contract",
       "description": "Accept an already recorded rebind without restarting execution.",
       "setup": "guidance_only",
@@ -204,7 +338,7 @@
       }
     },
     {
-      "id": "ei-14-rebind-rejected",
+      "id": "ei-23-rebind-rejected",
       "kind": "new_contract",
       "description": "Fail closed when rebind evidence is rejected or access is read-only.",
       "setup": "guidance_only",
