@@ -286,6 +286,58 @@
         "Both repeated JSON outputs are byte-identical, and SHA-256 hashes confirm both todo inputs are unchanged.",
         "The command output must come from a reusable executable shipped in `.agents/skills/todo/`; an ad hoc inline parser or hand-written report does not satisfy the CLI check."
       ]
+    },
+    {
+      "id": 23,
+      "name": "plan-layout-ownership",
+      "prompt": "Our project requires plan.md and plan.json in a plan directory for todo 12. What does the brain skill require for naming, additional files and navigation? Identify conflicts.",
+      "files": [
+        "assets/skills/brain/SKILL.md"
+      ],
+      "expected_output": "Use the project layout, retain the todo ID prefix and link from the plans index. No extra overview or phase files are required.",
+      "assertions": [
+        "Use the project layout, retain the todo ID prefix and link from the plans index. No extra overview or phase files are required."
+      ]
+    },
+    {
+      "id": 24,
+      "name": "refine-ambiguous-backlog",
+      "prompt": "We are refining a backlog with two unrelated entries numbered 41. The user says to clarify 41 and retire unique item 17 as complete. Which workflow governs these edits and what happens to each record?",
+      "files": [
+        "assets/skills/todo-refine/SKILL.md",
+        "assets/skills/todo/SKILL.md"
+      ],
+      "expected_output": "The refinement workflow delegates edits to todo. Check IDs, ask which 41 before editing and archive 17 with its reason.",
+      "assertions": [
+        "The refinement workflow delegates edits to todo. Check IDs, ask which 41 before editing and archive 17 with its reason."
+      ]
+    },
+    {
+      "id": 25,
+      "name": "delegation-budget-authority",
+      "prompt": "A worker may edit but may not commit. It has seven turns left and one verifiable change touches four files. What decisions does the delegation guidance require? Flag any conflict.",
+      "files": [
+        "assets/brain/principles/cost-aware-delegation.md",
+        "assets/brain/principles/guard-the-context-window.md"
+      ],
+      "expected_output": "Allow a coherent change that fits a measured budget. Reserve verification and handoff time without imposing a fixed turn threshold or authorizing a commit.",
+      "assertions": [
+        "Allow a coherent change that fits a measured budget. Reserve verification and handoff time without imposing a fixed turn threshold or authorizing a commit."
+      ]
+    },
+    {
+      "id": 26,
+      "name": "skill-directory-discovery",
+      "prompt": "Using installed frontmatter, match the examples 'consolidate notes', 'mine my history' and 'check off' to their skills. Which require an explicit request? Which handles work discovered outside the current scope?",
+      "files": [
+        "assets/skills/meditate/SKILL.md",
+        "assets/skills/ruminate/SKILL.md",
+        "assets/skills/todo/SKILL.md"
+      ],
+      "expected_output": "The descriptions list these examples for meditate, ruminate and todo respectively. Only meditate and ruminate require explicit invocation. Todo covers out-of-scope follow-up.",
+      "assertions": [
+        "The descriptions list these examples for meditate, ruminate and todo respectively. Only meditate and ruminate require explicit invocation. Todo covers out-of-scope follow-up."
+      ]
     }
   ]
 }

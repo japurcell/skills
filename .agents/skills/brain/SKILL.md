@@ -30,7 +30,7 @@ brain/
 ├── architecture.md       ← full technical reference
 ├── principles/           ← engineering and design principles
 ├── codebase/             ← project-specific knowledge and gotchas
-├── plans/                ← numbered feature plans (02-arrow-bindings/, etc.)
+├── plans/                ← active plans
 └── audits/               ← design and quality audits (date-prefixed filenames, e.g. 2026-02-20-quality-audit.md)
 ```
 
@@ -41,7 +41,7 @@ brain/
 - If you introduce a new top-level category, add an index-style entrypoint for it (links only, no inlined content).
 - `brain/index.md` is the root. Every brain file must be reachable from it.
 - File names: lowercase, hyphenated. `worktree-gotchas.md`.
-- Plan directories: prefixed with the todo ID from `brain/todos.md`. `02-arrow-bindings/` with `overview.md` and `phase-N-*.md` inside.
+- Follow the project's plan layout. Prefix todo-backed plan directories with the todo ID.
 
 ## Links
 
@@ -70,7 +70,7 @@ It reports failure with a nonzero exit. Verify every added or moved note is reac
 Ask: "Would I include this in a prompt for a _different_ task?"
 
 - **Yes** → write to an existing indexed brain topic, or create and index a focused topic. It's durable knowledge.
-- **No, it's task-specific status, decisions, or evidence** → update the plan's phase doc instead.
+- **No, it's task-specific status, decisions, or evidence** → update the active plan instead.
 - **No, it's a skill issue** → update the skill file directly.
 - **No, it needs follow-up work** → file a todo with the `todo` skill.
 

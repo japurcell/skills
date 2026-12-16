@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This repository publishes skills from `skills/`, canonical custom-agent Markdown from `agents/`, repo-local Copilot hooks from `.github/hooks/`, installed Copilot hook sources from `.copilot/hooks/`, Gemini hooks plus config from `.gemini/`, and user-global Codex hook sources from `.codex/`. The repository `.codex/` directory is not a source for generated Codex custom agents.
+Publish skills from `skills/` and generate Codex custom agents from the canonical Markdown in `agents/`. Edit [hook sources](brain/codebase/hooks.md) in `hooks/families/` and `hooks/manifest.py`. Provider trees contain deployment files for repository Copilot hooks (`.github/hooks/`), installed Copilot hooks (`.copilot/hooks/`), Gemini (`.gemini/`) and Codex (`.codex/`).
 
 For installer CLI verification, category selection, generated agents, or installed provider configuration, activate the `verify-skills` skill. It owns the disposable-install journeys and evidence procedure.
 

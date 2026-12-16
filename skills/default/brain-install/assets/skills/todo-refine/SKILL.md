@@ -15,6 +15,5 @@ Read `brain/todos.md` and refine unclear items into actionable prompts through t
    - **What** - what exactly is the problem or desired behavior?
    - **Where** - which part of the app, which component, which flow?
    - **How** - how should it work instead? What does "fixed" look like?
-4. **Rewrite** unclear items in-place, incorporating the user's answers. Each rewritten item should be a self-contained prompt that another agent could act on without additional context.
-5. **Remove** any items the user says are already done or no longer relevant.
-6. **Report** a summary of what changed.
+4. Activate the `todo` skill for all edits. Use the user's answers to make each clarified item self-contained. Archive items the user confirms are complete or obsolete.
+5. Summarize the changes.

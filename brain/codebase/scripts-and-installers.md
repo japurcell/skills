@@ -18,7 +18,7 @@ Read when reviewing, designing, updating, or creating scripts anywhere in this r
 
 ## Registry and installation invariants
 
-- [test-all.py](../../scripts/test-all.py) owns the explicit maintained-suite registry. Update it when suites are added/moved/removed; exclude helpers such as `test-common.sh`, archived tests, generated workspaces, and fixture trees. Keep `test_test_all.py` registered without recursively running the real aggregate suite.
+- [test-all.py](../../scripts/test-all.py) owns the explicit maintained-suite registry. Keep explicitly maintained suites even under `skills/archive/`. Exclude helpers, generated workspaces and fixtures. Update the [registry test](../../scripts/tests/runner/test_test_all.py) alongside suite changes. Keep `test_test_all.py` registered without recursively running the real aggregate suite.
 - [generate-hooks.py](../../scripts/generate-hooks.py) owns only [manifest targets](../../hooks/manifest.py). Refresh with `--write`; use read-only `--check` for freshness. Installers check before destination mutation and never generate repository sources; never hand-edit owned outputs. Check content/ownership everywhere and executable modes only on hosts where POSIX modes are meaningful.
 - Both installers preflight [configure-rtk.py](../../scripts/configure-rtk.py) `--check` before installed-file writes. After hook freshness passes, configure stable RTK 0.50.0 or newer; change only `hooks.suppress_hook_warning`, back up changed existing TOML, and leave ambiguous or modified legacy files for manual review.
 - Run [install-codex-agents.py](../../scripts/install-codex-agents.py) `--source-dir PATH --destination-dir PATH` before provider copies. Remove only manifest-owned Codex TOML outputs.
