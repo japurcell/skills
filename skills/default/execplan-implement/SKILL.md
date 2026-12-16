@@ -57,6 +57,6 @@ Prefix every implementation subcommand, including worker handbacks, with `<skill
    - `git diff <BASE_SHA>...<TARGET_SHA>`
    - `git log <BASE_SHA>..<TARGET_SHA> --oneline`
 
-   Give the Spec reviewer the contract (`plan.md`, `plan.json` and its referenced task briefs). Wait for both results before closeout. If evidence shows another target, stop and repeat review on pinned IDs before acceptance. Reject out-of-scope suggestions. Activate the `commit` skill for in-scope fixes and rerun `verify-milestone` for affected milestones.
+   Give the Spec reviewer the contract (`plan.md`, `plan.json` and its referenced task briefs). Wait for both results before closeout. If evidence shows another target, stop and repeat review on pinned IDs before acceptance. Reject out-of-scope suggestions. Activate the `commit` skill for in-scope fixes and rerun `verify-milestone` for affected milestones. Prefer the original reviewer to verify each fix, substituting when necessary. Require both independent reviews on the corrected target.
 
-6. **Close out.** Run `closeout` to verify every milestone is `met` and code-tree-equivalent where required, and clean up plan worker worktrees and branches while preserving the integration branch.
+6. **Close out.** In `full`, document any review fixes and verification results in `<plan-dir>/accomplishment-report.md` and commit it. Run `closeout` to verify every milestone is `met` and code-tree-equivalent where required, and clean up plan worker worktrees and branches while preserving the integration branch.

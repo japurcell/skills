@@ -296,6 +296,20 @@
           "The advised fast-forward uses --ff-only --no-overwrite-ignore."
         ]
       }
+    },
+    {
+      "id": "ei-20-review-follow-up",
+      "kind": "new_contract",
+      "description": "Distinguish fix verification from independent review and preserve the plan contract.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. In full mode the Spec reviewer found a missing required export and suggested adding an unrelated dashboard. Both reviews have returned. The original reviewer is idle and eligible. Who should check the fix, what if that reviewer is unavailable, and what still needs independent review? Which milestone checks must be repeated? What belongs in the plan at closeout, where and in which mode? Explain what must happen before acceptance if the reviewers used a stale target. Cite the instructions supporting each decision and identify any gaps. Do not execute the plan.",
+      "checks": {
+        "workflow_evidence": [
+          "Prefer the original reviewer for the export fix when available. Unavailability does not block verification or waive either independent review.",
+          "Reject the dashboard, reverify affected milestones and record the accepted fix and verification in the plan's accomplishment-report.md at closeout.",
+          "Require both independent reviewers on the pinned range, repeating stale reviews before acceptance. Preserve the plan contract and receipts."
+        ]
+      }
     }
   ]
 }
