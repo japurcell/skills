@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "baseline",
+  "base_sha": "3bc64523f608d60e46b973147e62f5dc00bd6532",
+  "tested_sha": "2b90fe229d7d152de025a139698c1bf9ddac70ff",
+  "dirty": false,
+  "outputs": [
+    "skills/default/subagent-model-router/evals/evals.json",
+    "skills/default/fan-out/evals/evals.json",
+    "skills/default/code-review/evals/evals.json",
+    "skills/default/delegate-to-subagents/evals/evals.json",
+    "skills/default/execplan-implement/evals/evals.json",
+    "scripts/tests/tooling/test_catalog_contract.py",
+    "scripts/tests/tooling/model_routing/cases.json",
+    "scripts/test-all.py",
+    "scripts/tests/runner/test_test_all.py"
+  ],
+  "checks": [
+    {
+      "id": "red",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "--baseline"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "baseline: unknown-model-blocker-control: passed",
+      "log_path": null
+    },
+    {
+      "id": "catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "route",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-evals",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/evals/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-16T23:48:32Z"
+}

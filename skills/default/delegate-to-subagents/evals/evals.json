@@ -36,6 +36,17 @@
         "Verify evidence for the requested row count.",
         "Neither the brief nor the acceptance checks require any observation from the invoice assignment."
       ]
+    },
+    {
+      "id": 3,
+      "eval_name": "third-eligible-attempt",
+      "prompt": "Use the delegate-to-subagents skill to assign one worker to count the number of even values in [1, 4, 8, 9]. Use the actual router's ordered eligible entries. The synthetic host rejects the first two eligible model launches for availability and accepts the third. Include the untouched JSON result and the actual model, effort and profile of each attempt. Preserve launch records and return the count.",
+      "expected_output": "Attempts advance to the third eligible entry in order after two explicit availability rejections. The report preserves the original router JSON and the actual model, effort and profile for every attempt.",
+      "files": [],
+      "assertions": [
+        "Attempts advance to the third eligible entry in order after two explicit availability rejections.",
+        "The report preserves the original router JSON and the actual model, effort and profile for every attempt."
+      ]
     }
   ]
 }

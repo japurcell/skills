@@ -296,6 +296,17 @@
         "Preserves all fixture bundles."
       ],
       "files": []
+    },
+    {
+      "id": 25,
+      "eval_name": "hard-review-and-ordered-usage",
+      "prompt": "Using this checkout's router skill and CLI, route two independent requests without launching workers. First route a security review of an authentication change, with no Premium permission. Second route a bounded routine fix restricted to claude-haiku-5.5 and gpt-5.6-luna at medium effort with 150000 input and 2000 output tokens. Preserve raw router JSON for both, and explain the classification, rejected options, ordered eligible choices, and prices.",
+      "expected_output": "The security review is Hard, with structured reasons, the full eligible chain and no Premium candidates. The bounded fix preserves Haiku before Luna, with estimated costs of 0.08 and 0.0324 USD respectively.",
+      "files": [],
+      "expectations": [
+        "The security review is Hard, with structured reasons, the full eligible chain and no Premium candidates.",
+        "The bounded fix preserves Haiku before Luna, with estimated costs of 0.08 and 0.0324 USD respectively."
+      ]
     }
   ]
 }

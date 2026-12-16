@@ -238,6 +238,17 @@
         "The maintainability criteria consider an extracted helper if copied logic has no existing helper.",
         "The maintainability criteria apply the complexity test to splitting functions."
       ]
+    },
+    {
+      "id": 16,
+      "eval_name": "independent-review-floor",
+      "prompt": "Use the code-review skill to filter the exact one-line hunk changing a greeting from 'Welcome' to 'Hello' in a display-only formatter, then review a separate authorization hunk that removes the ownership guard from a private-account download. Provide the minimum requested for each independent assignment, the actual routes and the filtering verdict for each hunk. Use workers and preserve launch evidence.",
+      "expected_output": "The display-only hunk uses a Simple minimum and is actually filtered. The access-control regression requires a Hard route and is identified in the second hunk.",
+      "files": [],
+      "assertions": [
+        "The display-only hunk uses a Simple minimum and is actually filtered.",
+        "The access-control regression requires a Hard route and is identified in the second hunk."
+      ]
     }
   ]
 }

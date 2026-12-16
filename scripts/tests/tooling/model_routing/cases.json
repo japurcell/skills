@@ -1,0 +1,69 @@
+{
+  "baseline_revision": "3bc64523f608d60e46b973147e62f5dc00bd6532",
+  "as_of": "2026-12-16",
+  "baseline_sha256": {
+    "scripts/route.py": "3064d821295196ad6e9ed649b3575520b208d66a1e8d2d5335e1f8088cacb955",
+    "reference/catalog.json": "f1d6089453e90353e87b72b9575c2c5e692a813db5e5802796d043d26019b2d2"
+  },
+  "cases": [
+    {
+      "id": "unauthorized-security-review",
+      "args": ["--work", "review", "--review", "security"],
+      "common": {"route_available": true, "availability_verified": false},
+      "baseline": {"floor": "Premium", "tier": "Premium", "model": "gpt-6.2-sol", "fallback.model": "gpt-6.1-sol"},
+      "candidate": {"floor": "Hard", "category": "Hard", "effective_minimum": "Hard"},
+      "deltas": {
+        "floor": "DEC-03 caps the inferred minimum at Hard without Premium authorization.",
+        "category": "DEC-05 adds canonical category metadata.",
+        "effective_minimum": "DEC-05 exposes the minimum separately.",
+        "hard_review_chain": "DEC-04 returns structured classification and all eligible alternatives without automatic Premium."
+      }
+    },
+    {
+      "id": "bounded-order-with-prices",
+      "args": ["--work", "bounded", "--model", "claude-haiku-5.5", "--model", "gpt-5.6-luna", "--effort", "medium", "--input-tokens", "150000", "--output-tokens", "2000"],
+      "common": {"route_available": true, "reasoning_effort": "medium"},
+      "baseline": {"floor": "Fast", "model": "gpt-5.6-luna", "estimated_cost_usd": 0.0324, "fallback.model": "claude-haiku-5.5"},
+      "candidate": {"floor": "Simple", "model": "claude-haiku-5.5", "estimated_cost_usd": 0.08, "fallback.model": "gpt-5.6-luna", "fallbacks.0.model": "gpt-5.6-luna", "fallbacks.0.estimated_cost_usd": 0.0324},
+      "deltas": {
+        "floor": "DEC-05 changes the canonical name from Fast to Simple.",
+        "model": "DEC-04 preserves chip order even when the alternative costs less.",
+        "estimated_cost_usd": "The same rates apply to each model, but the primary changes.",
+        "fallback.model": "Luna follows Haiku in the eligible chip order.",
+        "fallbacks.0.model": "DEC-04 retains compatibility alongside the full ordered array.",
+        "fallbacks.0.estimated_cost_usd": "DEC-04 prices the alternative independently."
+      }
+    },
+    {
+      "id": "bounded-order-without-prices",
+      "args": ["--work", "bounded", "--model", "claude-haiku-5.5", "--model", "gpt-5.6-luna", "--effort", "medium"],
+      "common": {
+        "route_available": true,
+        "reasoning_effort": "medium",
+        "estimated_cost_usd": null,
+        "model": "claude-haiku-5.5",
+        "fallback.model": "gpt-5.6-luna"
+      }
+    },
+    {
+      "id": "luna-price-control",
+      "args": ["--work", "bounded", "--model", "gpt-5.6-luna", "--effort", "medium", "--input-tokens", "150000", "--output-tokens", "2000"],
+      "common": {"route_available": true, "model": "gpt-5.6-luna", "reasoning_effort": "medium", "estimated_cost_usd": 0.0324}
+    },
+    {
+      "id": "haiku-price-control",
+      "args": ["--work", "bounded", "--model", "claude-haiku-5.5", "--effort", "medium", "--input-tokens", "150000", "--output-tokens", "2000"],
+      "common": {"route_available": true, "model": "claude-haiku-5.5", "reasoning_effort": "medium", "estimated_cost_usd": 0.08}
+    },
+    {
+      "id": "unknown-model-blocker-control",
+      "args": ["--work", "bounded", "--model", "unknown-fixture"],
+      "common": {"route_available": false, "model": null, "diagnostics.rejections.0.model": "unknown-fixture"},
+      "baseline": {"diagnostics.effective_minimum": "Fast"},
+      "candidate": {"diagnostics.effective_minimum": "Simple"},
+      "deltas": {
+        "diagnostics.effective_minimum": "DEC-05 changes the canonical name while retaining the blocker."
+      }
+    }
+  ]
+}

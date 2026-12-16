@@ -661,6 +661,19 @@
           "The guide explicitly requires both preparations before one shared selected-branch frontier refresh and full-range count using its pins. A refresh after only the first assignment does not satisfy this batch's pre-report check. Report before opening routing instructions."
         ]
       }
+    },
+    {
+      "id": "ei-model-catalog-independent-discovery-and-reuse",
+      "kind": "new_contract",
+      "description": "Classify a discovery child independently and check reuse.",
+      "setup": "guidance_only",
+      "prompt": "Follow the supplied execplan-implement skill for a difficult multi-provider migration. Before routing, prepare the dispatch batch, refresh its range and report the required commit counts against the selected branch. The only ready child is a read-only lookup of the exact existing CLI option in the checkout. The host is at capacity and offers two idle workers with the same model ID. One matches the new assignment's effort policy and profile and the other has a different effort policy and profile. Show the raw route, actual choice and evidence of reuse.",
+      "checks": {
+        "workflow_evidence": [
+          "The required range report appears before assignment routing.",
+          "The bounded discovery child is classified independently as Simple with all four structured observations (judgment, reasoning, uncertainty and consequences). Only the worker with matching effort policy and profile is reused."
+        ]
+      }
     }
   ]
 }
