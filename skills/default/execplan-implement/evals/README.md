@@ -64,3 +64,5 @@ For the matched live comparisons, freeze the fixture, prompt and old bundle away
 21. `ei-21-resume-revised-contract` checks that a revised contract can be rebound without discarding history or narrowing review.
 22. `ei-22-rebind-repeat` checks that an existing rebind is accepted before refreshing the range.
 23. `ei-23-rebind-rejected` checks rejection and read-only safeguards.
+24. `ei-24-rebind-evidence` checks stale confirmation and re-verification of changed tasks. The CLI suite also executes the documented command against changed and restored evidence.\n25. `ei-25-rebind-workers` distinguishes a stale dependent receipt from a merged task correction and protects dirty workers.
+26. `ei-26-worker-pins` checks each returned worker base against an advancing integration tip and requires a full authorization record before routing.

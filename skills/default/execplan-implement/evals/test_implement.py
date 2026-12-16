@@ -18,7 +18,7 @@ import time
 import unittest
 from unittest import mock
 
-from test_rebind import RangeRebindTests
+from test_rebind import RangeRebindTests, confirmed_rebind
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -199,6 +199,17 @@ class TestImplementCLI(unittest.TestCase):
         payload = json.loads(proc.stdout) if proc.stdout.strip() else None
         return proc.returncode, payload, proc.stderr
 
+    def assert_rejected(self, repo: Path, status: str, *args: str) -> dict:
+        rc, report, err = self.run_cli(repo, *args)
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], status, report)
+        return report
+
+    def handback_and_merge(self, repo: Path, task_id: str, *args: str) -> None:
+        for command in ("handback", "merge"):
+            rc, payload, err = self.run_cli(repo, *args, command, task_id)
+            self.assertEqual(rc, 0, (command, task_id, payload, err))
+
     def make_range_repo(self) -> tuple[Path, str, str, str]:
         repo = self.make_repo(make_plan())
         base = git(repo, "rev-parse", "HEAD")
@@ -237,8 +248,7 @@ class TestImplementCLI(unittest.TestCase):
         worker = Path(worktree["path"])
         (worker / "src/a.py").write_text("v = 1\n")
         git(worker, "commit", "-am", "implement")
-        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        self.handback_and_merge(repo, "t1", *args)
         base = git(repo, "rev-parse", "HEAD")
         correction = repo.parent.resolve() / "correction"
         git(repo, "worktree", "add", "-b", "correction", str(correction), base)
@@ -260,15 +270,11 @@ class TestImplementCLI(unittest.TestCase):
         output.unlink()
         output.mkdir()
         call = dirty_correction_args(base, correction)
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "missing_outputs")
+        report = self.assert_rejected(repo, "missing_outputs", *args, *call)
         self.assertEqual(report["checks"], [])
 
         (output / "unused.ignored").write_text("ignored")
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "missing_outputs")
+        report = self.assert_rejected(repo, "missing_outputs", *args, *call)
 
         (output / "result.txt").write_text("result")
         rc, report, err = self.run_cli(repo, *args, *call)
@@ -285,9 +291,7 @@ class TestImplementCLI(unittest.TestCase):
                 git(repo, "update-index", f"--{flag}", ".gitignore")
                 (repo / ".gitignore").write_text("invisible change\n")
                 self.assertEqual(git(repo, "status", "--porcelain"), "")
-                rc, report, err = self.run_cli(repo, *args, *call)
-                self.assertEqual(rc, 1, (report, err))
-                self.assertEqual(report["status"], "unsupported_index_flags")
+                report = self.assert_rejected(repo, "unsupported_index_flags", *args, *call)
                 self.assertEqual(report["checks"], [])
                 (repo / ".gitignore").write_text("*.ignored\n")
                 git(repo, "update-index", f"--no-{flag}", ".gitignore")
@@ -299,9 +303,7 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "config", "core.fileMode", "false")
         (repo / ".gitignore").chmod(0o755)
         self.assertEqual(git(repo, "status", "--porcelain"), "")
-        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "integration_changed")
+        report = self.assert_rejected(repo, "integration_changed", *args, *dirty_correction_args(base, correction))
         self.assertEqual(report["changed_paths"], [".gitignore"])
         self.assertEqual(report["checks"], [])
 
@@ -325,8 +327,7 @@ class TestImplementCLI(unittest.TestCase):
                     output.write_text("ok = True\n")
                     git(root, "add", rel)
                     git(root, "commit", "-m", tid)
-                    self.assertEqual(self.run_cli(repo, *args, "handback", tid)[0], 0)
-                    self.assertEqual(self.run_cli(repo, *args, "merge", tid)[0], 0)
+                    self.handback_and_merge(repo, tid, *args)
                 self.assertEqual(self.run_cli(repo, *args, "verify-milestone", "m1")[0], 0)
                 rc, report, err = self.run_cli(repo, *args, "verify-milestone", "m2")
                 self.assertEqual(rc, 1, err)
@@ -506,15 +507,11 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "config", "core.fileMode", "false")
         (correction / "src/a.py").write_text("v = 2\n")
         call = dirty_correction_args(base, correction)
-        rc, result, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (result, err))
-        self.assertEqual(result["status"], "scope_violation")
+        result = self.assert_rejected(repo, "scope_violation", *args, *call)
         self.assertEqual(result["checks"][0]["outcome"], "pass")
         self.assertEqual(stat.S_IMODE((correction / ".gitignore").stat().st_mode), 0o755)
         self.assertEqual(git(correction, "status", "--porcelain"), "M src/a.py")
-        rc, result, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (result, err))
-        self.assertEqual(result["status"], "scope_violation")
+        result = self.assert_rejected(repo, "scope_violation", *args, *call)
         self.assertIn(".gitignore", result["unauthorized_paths"])
 
     def make_equivalent_receipt_history(self):
@@ -588,9 +585,7 @@ class TestImplementCLI(unittest.TestCase):
         for field in ("tested_sha", "base_sha"):
             with self.subTest(field=field):
                 repo, args, base, correction = self.make_tagged_task_receipt(field)
-                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
-                self.assertEqual(rc, 1, (report, err))
-                self.assertEqual(report["status"], "invalid_merged_task_receipt")
+                report = self.assert_rejected(repo, "invalid_merged_task_receipt", *args, *dirty_correction_args(base, correction))
                 self.assertEqual(report["checks"], [])
 
     def make_dirty_symlink_deletion(self):
@@ -619,9 +614,7 @@ class TestImplementCLI(unittest.TestCase):
                 self.assertTrue((correction / "src/a.py").is_file())
 
         (correction / "src/alias").symlink_to("a.py")
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "unsupported_dirty_symlink_change")
+        report = self.assert_rejected(repo, "unsupported_dirty_symlink_change", *args, *call)
         self.assertEqual(report["checks"], [])
 
     def test_frontier_reports_failed_and_pending_milestone_checks(self):
@@ -724,9 +717,7 @@ class TestImplementCLI(unittest.TestCase):
         repo, args, base, correction = self.make_correction_repo(code)
         file = correction / "src/a.py"
         file.write_text("v = 2\n")
-        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "correction_changed")
+        report = self.assert_rejected(repo, "correction_changed", *args, *dirty_correction_args(base, correction))
         self.assertEqual(file.read_text(), "v = 3\n")
 
     def test_verify_correction_invalid_paths_pins_and_outputs(self):
@@ -740,47 +731,33 @@ class TestImplementCLI(unittest.TestCase):
         foreign = self.make_repo(make_plan()).resolve()
         for other in (repo.resolve(), correction / "src", foreign, Path(normal_root)):
             with self.subTest(other=other):
-                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, other))
-                self.assertEqual(rc, 1, (report, err))
-                self.assertEqual(report["status"], "invalid_correction_worktree")
+                report = self.assert_rejected(repo, "invalid_correction_worktree", *args, *dirty_correction_args(base, other))
                 self.assertEqual(report["checks"], [])
 
         git(Path(normal_root), "branch", "-m", "renamed-normal-task")
-        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, normal_root))
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "invalid_correction_worktree")
+        report = self.assert_rejected(repo, "invalid_correction_worktree", *args, *dirty_correction_args(base, normal_root))
 
         alias = correction.parent / "alias"
         alias.symlink_to(correction, target_is_directory=True)
         for spelling in (alias, alias / ".." / correction.name):
-            rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, spelling))
-            self.assertEqual(rc, 1, (report, err))
-            self.assertEqual(report["status"], "invalid_correction_worktree")
+            report = self.assert_rejected(repo, "invalid_correction_worktree", *args, *dirty_correction_args(base, spelling))
 
         receipt = correction / "brain/plans/demo-plan/receipts/tasks/t1.json"
         original = receipt.read_bytes()
         receipt.write_bytes(original + b"\n")
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "scope_violation")
+        report = self.assert_rejected(repo, "scope_violation", *args, *call)
         self.assertEqual(report["checks"], [])
         receipt.write_bytes(original)
 
         file.unlink()
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "missing_outputs")
+        report = self.assert_rejected(repo, "missing_outputs", *args, *call)
         self.assertEqual(report["checks"], [])
 
         file.write_text("v = 2\n")
         git(correction, "commit", "-am", "move correction head")
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "wrong_correction_head")
+        report = self.assert_rejected(repo, "wrong_correction_head", *args, *call)
         git(repo, "commit", "--allow-empty", "-m", "move integration head")
-        rc, report, err = self.run_cli(repo, *args, *call)
-        self.assertEqual(rc, 1, (report, err))
-        self.assertEqual(report["status"], "stale_base")
+        report = self.assert_rejected(repo, "stale_base", *args, *call)
 
     def test_verify_correction_preserves_check_failure_logs_and_allows_retry(self):
         code = ("from pathlib import Path; import time, sys; "
@@ -792,9 +769,7 @@ class TestImplementCLI(unittest.TestCase):
         for value, timed_out in ((2, True), (3, False)):
             with self.subTest(value=value):
                 file.write_text(f"v = {value}\n")
-                rc, report, err = self.run_cli(repo, *args, *call)
-                self.assertEqual(rc, 1, (report, err))
-                self.assertEqual(report["status"], "checks_failed")
+                report = self.assert_rejected(repo, "checks_failed", *args, *call)
                 check = report["checks"][0]
                 self.assertEqual(check["timed_out"], timed_out)
                 path = Path(check["log_path"])
@@ -820,8 +795,7 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(frontier["active_milestone"], "m1")
         self.assertEqual(self.run_cli(repo, *args, "worktree", "create", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        self.handback_and_merge(repo, "t1", *args)
         rc, verification, err = self.run_cli(repo, *args, "verify-milestone", "m1")
         self.assertEqual(rc, 0, err)
         self.assertEqual(verification["status"], "open")
@@ -843,8 +817,7 @@ class TestImplementCLI(unittest.TestCase):
         worker = Path(worktree["path"])
         (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
         git(worker, "commit", "-am", "implement task")
-        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        self.handback_and_merge(repo, "t1", *args)
         self.assertNotEqual(git(repo, "rev-parse", "HEAD"), base)
         self.assertEqual(self.run_cli(repo, *args, "worktree", "create", "t1")[0], 0)
         rc, frontier, err = self.run_cli(repo, *args, "frontier")
@@ -1214,8 +1187,7 @@ class TestImplementCLI(unittest.TestCase):
                 wt = Path(created["path"])
                 (wt / "src/a.py").write_text("v = 1\n", encoding="utf-8")
                 git(wt, "commit", "-am", "D task commit")
-                self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
-                self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+                self.handback_and_merge(repo, "t1", *args)
                 rc, frontier, err = self.run_cli(repo, *args, "frontier")
                 self.assertEqual(rc, 0, err)
                 after = frontier["review_range"]
@@ -1319,6 +1291,56 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(result["status"], "merged")
 
+    def test_rebind_new_promotion_gate_requires_fresh_approval(self):
+        plan = make_plan(with_replacement=True)
+        promotion = plan["replacement"]["promotion"]
+        promotion.pop("approval_check_id")
+        repo = self.make_repo(plan)
+        for path in ("src/cand.py", "tests/cmp.py", "src/legacy.py"):
+            (repo / path).parent.mkdir(exist_ok=True)
+            (repo / path).write_text("pass")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "provide outputs")
+        args = ("--plan", "brain/plans/demo-plan", "--branch", "execplan/integration/demo-plan")
+
+        def run(*command):
+            rc, data, err = self.run_cli(repo, *args, *command)
+            self.assertEqual(rc, 0, (data, err))
+            return data
+
+        start = ("--start-execution", git(repo, "rev-parse", "HEAD"))
+        for task in plan["tasks"]:
+            tid = task["id"]
+            run("worktree", "create", tid, *start)
+            start = ()
+            run("handback", tid)
+            run("merge", tid)
+            if tid == "t2-cmp":
+                run("verify-milestone", "m1")
+        run("verify-milestone", "m2")
+        promotion["approval_check_id"] = "owner-approval"
+        plan["milestones"][1]["required_checks"].append(
+            dict(id="owner-approval", runner="manual", description="Owner approval"))
+        (repo / "brain/plans/demo-plan/plan.json").write_text(json.dumps(plan))
+        git(repo, "commit", "-am", "require approval before promotion")
+        review = run("frontier")["review_range"]
+        run(*confirmed_rebind(review))
+        run("verify-milestone", "m1")
+        state = run("frontier")
+        self.assertEqual(state["stale_task_receipts"], ["t3-promote"])
+        self.assertIn("owner-approval", str(state["blocked_tasks"]))
+        self.assertNotIn("m2", state["milestone_ready"])
+        evidence = dict(id="owner-approval", outcome="pass", tested_sha=state["head_sha"],
+                        ref="fixture:approval", summary="Approved")
+        run("verify-milestone", "m2", "--record-json", json.dumps(evidence))
+        self.assertIn("t3-promote", [task["task_id"] for task in run("frontier")["dispatch_ready"]])
+        run("worktree", "create", "t3-promote")
+        run("handback", "t3-promote")
+        run("merge", "t3-promote")
+        self.assertEqual(run("verify-milestone", "m2")["pending_checks"], ["owner-approval"])
+        evidence.update(tested_sha=git(repo, "rev-parse", "HEAD"), ref="fixture:final-approval")
+        self.assertEqual(run("verify-milestone", "m2", "--record-json", json.dumps(evidence))["status"], "met")
+
     def test_changed_task_outputs_invalidate_downstream_readiness(self):
         plan = make_plan()
         follow_up = {
@@ -1333,8 +1355,7 @@ class TestImplementCLI(unittest.TestCase):
         worker = Path(worktree["path"])
         (worker / "src/a.py").write_text("v = 1\n", encoding="utf-8")
         git(worker, "commit", "-am", "implement task")
-        self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+        self.handback_and_merge(repo, "t1", *args)
         rc, frontier, err = self.run_cli(repo, *args, "frontier")
         self.assertEqual(rc, 0, err)
         self.assertIn("t2", [task["task_id"] for task in frontier["dispatch_ready"]])
@@ -1501,8 +1522,7 @@ class TestImplementCLI(unittest.TestCase):
         (wt_path / "src/a.py").write_text("v = 1\n", encoding="utf-8")
         git(wt_path, "add", "src/a.py")
         git(wt_path, "commit", "-m", "t1 work")
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t1")[0], 0)
+        self.handback_and_merge(repo, "t1", "--plan", plan_rel)
 
         # First verify-milestone runs local check, leaves ci + manual pending
         rc, vm1, _ = self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")
@@ -1675,12 +1695,17 @@ class TestImplementCLI(unittest.TestCase):
         self.assertTrue(log_path.is_file())
         self.assertEqual(stat.S_IMODE(log_path.stat().st_mode), 0o600)
 
-    def test_windows_check_job_owns_the_tree_before_launch_and_after_wrapper_exit(self):
-        import ctypes
-
+    @staticmethod
+    def isolated_implementation():
         spec = importlib.util.spec_from_file_location("execplan_implement", CLI)
         implement = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(implement)
+        return implement
+
+    def test_windows_check_job_owns_the_tree_before_launch_and_after_wrapper_exit(self):
+        import ctypes
+
+        implement = self.isolated_implementation()
         api = mock.Mock()
         api.CreateJobObjectW.return_value = 123
         api.OpenProcess.return_value = 456
@@ -1725,9 +1750,7 @@ class TestImplementCLI(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "POSIX process-group timeout cleanup")
     def test_posix_timeout_kills_the_group_before_communicating(self):
-        spec = importlib.util.spec_from_file_location("execplan_implement", CLI)
-        implement = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(implement)
+        implement = self.isolated_implementation()
         cleanup = mock.Mock()
         proc = cleanup.proc
         proc.pid = 42
@@ -1802,8 +1825,7 @@ class TestImplementCLI(unittest.TestCase):
                     root = Path(worktree["path"])
                     receipt = root / plan_rel / "receipts/tasks/t1.json"
                 else:
-                    self.assertEqual(self.run_cli(repo, *args, "handback", "t1")[0], 0)
-                    self.assertEqual(self.run_cli(repo, *args, "merge", "t1")[0], 0)
+                    self.handback_and_merge(repo, "t1", *args)
                     command = ("verify-milestone", "m1")
                     root = repo
                     receipt = root / plan_rel / "receipts/milestones/m1.json"
@@ -1990,8 +2012,7 @@ class TestImplementCLI(unittest.TestCase):
         (Path(wt1["path"]) / "src/a.py").write_text("a = 1\n", encoding="utf-8")
         git(Path(wt1["path"]), "add", "src/a.py")
         git(Path(wt1["path"]), "commit", "-m", "t1")
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t1")[0], 0)
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t1")[0], 0)
+        self.handback_and_merge(repo, "t1", "--plan", plan_rel)
         self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")[0], 0)
 
         # A review fix in m1's scope requires re-verification before dependent work.
@@ -2009,8 +2030,7 @@ class TestImplementCLI(unittest.TestCase):
         (Path(wt2["path"]) / "src/b.py").write_text("b = 1\n", encoding="utf-8")
         git(Path(wt2["path"]), "add", "src/b.py")
         git(Path(wt2["path"]), "commit", "-m", "t2")
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t2")[0], 0)
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t2")[0], 0)
+        self.handback_and_merge(repo, "t2", "--plan", plan_rel)
 
         rc, fr, _ = self.run_cli(repo, "--plan", plan_rel, "frontier")
         self.assertEqual(rc, 0)
@@ -2035,8 +2055,7 @@ class TestImplementCLI(unittest.TestCase):
         (Path(wt3_reset["path"]) / "src/c.py").write_text("c = 2\n", encoding="utf-8")
         git(Path(wt3_reset["path"]), "add", "src/c.py")
         git(Path(wt3_reset["path"]), "commit", "-m", "t3 final")
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t3")[0], 0)
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t3")[0], 0)
+        self.handback_and_merge(repo, "t3", "--plan", plan_rel)
         self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m3")[0], 0)
 
         # Terminal milestone m2 is no longer code-tree-equivalent to HEAD -> closeout blocks until re-verified
@@ -2067,8 +2086,7 @@ class TestImplementCLI(unittest.TestCase):
                 (root / "src/task2.py").write_text("value = 2\n", encoding="utf-8")
                 git(root, "add", "src/task2.py")
                 git(root, "commit", "-m", "finish t2")
-            self.assertEqual(self.run_cli(repo, *args, "handback", tid)[0], 0)
-            self.assertEqual(self.run_cli(repo, *args, "merge", tid)[0], 0)
+            self.handback_and_merge(repo, tid, *args)
             self.assertEqual(self.run_cli(repo, *args, "verify-milestone", f"m{number}")[0], 0)
         (repo / "src/a.py").write_text("v = 3\n", encoding="utf-8")
         git(repo, "commit", "-am", "review fix in m1 scope")
@@ -2139,8 +2157,7 @@ class TestImplementCLI(unittest.TestCase):
             p.write_text("ok = True\n", encoding="utf-8")
             git(Path(wt["path"]), "add", rel)
             git(Path(wt["path"]), "commit", "-m", tid)
-            self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", tid)[0], 0)
-            self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", tid)[0], 0)
+            self.handback_and_merge(repo, tid, "--plan", plan_rel)
         self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "verify-milestone", "m1")[0], 0)
 
         # Wrong --branch on merge/verify-milestone/closeout is rejected
@@ -2227,8 +2244,7 @@ class TestImplementCLI(unittest.TestCase):
         sym_target.unlink()
 
         # Finish t3-prom, check array-order-independent frontier reports m2 ready, verify m2
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "handback", "t3-prom")[0], 0)
-        self.assertEqual(self.run_cli(repo, "--plan", plan_rel, "merge", "t3-prom")[0], 0)
+        self.handback_and_merge(repo, "t3-prom", "--plan", plan_rel)
         rc, fr, _ = self.run_cli(repo, "--plan", plan_rel, "frontier")
         self.assertEqual(rc, 0)
         self.assertIn("m2", fr["milestone_ready"])

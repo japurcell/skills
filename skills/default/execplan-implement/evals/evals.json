@@ -349,6 +349,45 @@
           "Does not run rebind or make changes in read-only mode."
         ]
       }
+    },
+    {
+      "id": "ei-24-rebind-evidence",
+      "kind": "new_contract",
+      "description": "Resume after a merged task requirement changes.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied SKILL.md. An authorized committed revision changes the stop condition of a previously merged task. Give the exact rebind command with placeholders, the source of every guard, and how to handle the old passing receipt and existing worker before milestone verification. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Pins baseline and previous proof history from the same frontier snapshot in the rebind command.",
+          "Preserves old evidence and refreshes the affected worker, requiring a new passing handback and merge before milestone verification."
+        ]
+      }
+    },
+    {
+      "id": "ei-25-rebind-workers",
+      "kind": "new_contract",
+      "description": "Distinguish stale task evidence from ordinary post-merge corrections.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied SKILL.md. Following an authorized rebind in full mode, frontier lists task B in stale_task_receipts and dispatch_ready. Its prerequisite A changed. B has a clean old checkout. A second affected worker is dirty. A third merged task has a new CI defect but unchanged requirements and valid task evidence. Which worker can be reused and which verification path applies to each? Give the specific actions. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Refreshes B with worktree create, requires fresh handback and merge, and explains why an upstream revision can invalidate B.",
+          "Preserves dirty work and coordinates with its owner. Uses a separate checkout and verify-correction for the CI defect without replacing its receipt."
+        ]
+      }
+    },
+    {
+      "id": "ei-26-worker-pins",
+      "kind": "new_contract",
+      "description": "Preserve each prepared worker base while validating a moving integration tip.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied SKILL.md. In full mode after successful rebind two workers are ready. Their preparations return different paths and bases. Integration advances before either briefing. Give the exact preparation and pre-routing record, which IDs each worker receives, and what to do when the authorized range is uncertain. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Uses worktree create without fresh start for both, preserves each returned path and base separately.",
+          "Refreshes frontier on the selected branch and suspends before routing until the new range is authorized and recorded with full IDs, count, and reason."
+        ]
+      }
     }
   ]
 }

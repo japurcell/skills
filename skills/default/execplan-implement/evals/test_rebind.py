@@ -4,6 +4,8 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -14,6 +16,9 @@ SKILL_DIR = Path(__file__).resolve().parents[1]
 CLI = SKILL_DIR / "scripts" / "implement.py"
 PLAN = "plans/demo"
 BRANCH = "execplan/integration/demo"
+PROOF_KEY = f"branch.{BRANCH}.execplanRebind-demo"
+BASELINE_KEY = f"branch.{BRANCH}.execplanBaseline-demo"
+FORK_KEY = f"branch.{BRANCH}.execplanForkPoint"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -53,8 +58,24 @@ def plan_data(title: str) -> dict[str, object]:
     }
 
 
+def confirmed_rebind(review, *, target=None, head=None, fork=None, contract=None):
+    target_sha = target or review["head"]
+    return (
+        "rebind",
+        "--target-sha", target_sha,
+        "--confirm-target-sha", target_sha,
+        "--expect-head-sha", head or review["head"],
+        "--expect-fork-sha", fork or review["fork"],
+        "--expect-contract-sha", contract or review["contract_sha256"],
+        "--expect-evidence-sha", review["evidence_sha256"],
+    )
+
+
 class RebindFixture:
-    def __init__(self, repo: Path, *, earlier_fork: bool = False):
+    def __init__(
+        self, repo: Path, *, earlier_fork: bool = False, merged: bool = False,
+        linked: bool = False, dependent: bool = False,
+    ):
         self.repo = repo
         repo.mkdir(parents=True)
         git(repo, "init", "--initial-branch", BRANCH)
@@ -65,21 +86,12 @@ class RebindFixture:
         if earlier_fork:
             git(repo, "commit", "--allow-empty", "-m", "original fork")
             self.fork = git(repo, "rev-parse", "HEAD")
-        plan_dir = repo / PLAN
-        plan_dir.mkdir(parents=True)
-        (plan_dir / "plan.json").write_text(
-            json.dumps(plan_data("Initial plan"), indent=2) + "\n", encoding="utf-8"
-        )
-        (plan_dir / "plan.md").write_text("# Initial contract\n", encoding="utf-8")
-        (repo / "src").mkdir()
-        (repo / "src" / "out.py").write_text("value = 1\n", encoding="utf-8")
-        git(repo, "add", ".")
-        git(repo, "commit", "-m", "initial plan")
+        self._commit_initial_plan(linked, dependent)
         self.baseline = git(repo, "rev-parse", "HEAD")
         if not earlier_fork:
             self.fork = self.baseline
         else:
-            git(repo, "config", f"branch.{BRANCH}.execplanForkPoint", self.fork)
+            git(repo, "config", FORK_KEY, self.fork)
 
         started = self.cli(
             "worktree",
@@ -97,11 +109,57 @@ class RebindFixture:
                 or self.initial_range["baseline"] != self.baseline):
             raise AssertionError(f"fresh baseline behavior changed: {self.initial_range}")
 
-        receipt_dir = plan_dir / "receipts" / "tasks"
+        if linked:
+            return
+        receipt_dir = self.plan_path.parent / "receipts" / "tasks"
         receipt_dir.mkdir(parents=True)
         self.receipt = receipt_dir / "one.json"
+        if merged:
+            commands = [("handback", "one"), ("merge", "one")]
+            if not dependent:
+                commands.append(("verify-milestone", "m1"))
+            for command in commands:
+                self.require_success(*command)
+            return
         self.receipt.write_text('{"prior":"evidence"}\n', encoding="utf-8")
         self.change_contract("Revised plan")
+
+    @property
+    def plan_path(self) -> Path:
+        return self.repo / PLAN / "plan.json"
+
+    def commit_plan(self, plan: dict, message: str) -> None:
+        self.plan_path.write_text(json.dumps(plan))
+        git(self.repo, "commit", "-am", message)
+
+    def _commit_initial_plan(self, linked: bool, dependent: bool) -> None:
+        repo = self.repo
+        plan_dir = repo / PLAN
+        plan_dir.mkdir(parents=True)
+        (plan_dir / "plan.json").write_text(
+            json.dumps(plan_data("Initial plan"), indent=2) + "\n", encoding="utf-8"
+        )
+        (plan_dir / "plan.md").write_text("# Initial contract\n", encoding="utf-8")
+        if linked:
+            plan = plan_data("Initial plan")
+            plan["tasks"][0]["brief_file"] = "tasks/one.md"
+            (plan_dir / "plan.json").write_text(json.dumps(plan))
+            (plan_dir / "tasks").mkdir()
+            (plan_dir / "tasks/content.md").write_text("original")
+            (plan_dir / "tasks/one.md").symlink_to("content.md")
+        if dependent:
+            plan = plan_data("Dependent task")
+            assertion = "assert open('src/out.py').read().strip() == 'value = 1'"
+            check = dict(id="check-two", runner="local", cwd=".", timeout_seconds=30,
+                         cmd=[sys.executable, "-c", assertion])
+            plan["tasks"].append(dict(plan["tasks"][0], id="two", prerequisites=["one"],
+                                      outputs=["other.py"], write_scope=["other.py"], required_checks=[check]))
+            (plan_dir / "plan.json").write_text(json.dumps(plan))
+            (repo / "other.py").write_text("pass")
+        (repo / "src").mkdir()
+        (repo / "src" / "out.py").write_text("value = 1\n", encoding="utf-8")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "initial plan")
 
     def cli(self, *args: str, mode: str = "full") -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -123,6 +181,11 @@ class RebindFixture:
             check=False,
         )
 
+    def require_success(self, *command: str) -> None:
+        result = self.cli(*command)
+        if result.returncode:
+            raise AssertionError(f"{command} failed: {result.stdout}{result.stderr}")
+
     def change_contract(self, title: str) -> str:
         plan_dir = self.repo / PLAN
         (plan_dir / "plan.json").write_text(
@@ -142,20 +205,9 @@ class RebindFixture:
     def rebind_args(self, *, target: str | None = None, head: str | None = None,
                     fork: str | None = None, contract: str | None = None) -> tuple[str, ...]:
         state = self.frontier()
-        review = state["review_range"]
-        target_sha = target or git(self.repo, "rev-parse", "HEAD")
-        return (
-            "rebind",
-            "--target-sha",
-            target_sha,
-            "--confirm-target-sha",
-            target_sha,
-            "--expect-head-sha",
-            head or state["head_sha"],
-            "--expect-fork-sha",
-            fork or review["fork"],
-            "--expect-contract-sha",
-            contract or review["contract_sha256"],
+        return confirmed_rebind(
+            state["review_range"], target=target or git(self.repo, "rev-parse", "HEAD"),
+            head=head or state["head_sha"], fork=fork, contract=contract,
         )
 
     def rebind(self, **expected: str) -> subprocess.CompletedProcess[str]:
@@ -186,20 +238,252 @@ class RangeRebindTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
+    def assert_rebind_rejected(self, result: subprocess.CompletedProcess[str]) -> None:
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(json.loads(result.stdout)["status"], "rebind_rejected")
+
     def proof_values(self) -> list[str]:
-        return self.fixture.config_values(
-            f"branch.{BRANCH}.execplanRebind-demo"
+        return self.fixture.config_values(PROOF_KEY)
+
+    def assert_rebound(self, fixture: RebindFixture) -> None:
+        result = fixture.rebind()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_revision_reopens_merged_task_until_new_handback(self) -> None:
+        fx = RebindFixture(Path(self.temp.name) / "merged", merged=True)
+        self.assertTrue(fx.frontier()["closeout_ready"])
+        original = fx.receipt.read_bytes()
+        plan = json.loads(fx.plan_path.read_text())
+        plan["tasks"][0]["stop_condition"] = "src/out.py sets value = 2"
+        fx.commit_plan(plan, "change acceptance")
+        self.assert_rebound(fx)
+        self.assertEqual(original, fx.receipt.read_bytes())
+        state = fx.frontier()
+        self.assertFalse(state["closeout_ready"])
+        self.assertEqual(state["merge_ready"], [])
+        self.assertEqual(state["milestone_ready"], [])
+        self.assertIn("one", [t["task_id"] for t in state["dispatch_ready"]])
+        self.assertNotEqual(fx.cli("verify-milestone", "m1").returncode, 0)
+        self.assertNotEqual(fx.cli("merge", "one").returncode, 0)
+        self.assertEqual(fx.cli("worktree", "create", "one").returncode, 0)
+        (fx.worktree / "src/out.py").write_text("value = 2\n")
+        git(fx.worktree, "commit", "-am", "meet revised requirement")
+        for command in (("handback", "one"), ("merge", "one"), ("verify-milestone", "m1")):
+            fx.require_success(*command)
+        self.assertTrue(fx.frontier()["closeout_ready"])
+
+    def test_revision_changed_outputs_allow_one_worker_refresh(self) -> None:
+        fx = RebindFixture(Path(self.temp.name) / "merged", merged=True)
+        plan = json.loads(fx.plan_path.read_text())
+        plan["title"] = "Unrelated title change"
+        fx.commit_plan(plan, "rename plan")
+        self.assert_rebound(fx)
+        self.assertEqual(fx.frontier()["milestone_ready"], ["m1"])
+        plan["tasks"][0]["outputs"].append("src/other.py")
+        fx.commit_plan(plan, "require another output")
+        self.assert_rebound(fx)
+        state = fx.frontier()
+        self.assertEqual(state["stale_task_receipts"], ["one"])
+        self.assertEqual([t["task_id"] for t in state["dispatch_ready"]], ["one"])
+        self.assertEqual(fx.cli("worktree", "create", "one").returncode, 0)
+        self.assertEqual(fx.frontier()["dispatch_ready"], [])
+
+    def test_revision_contained_link_tracks_content(self) -> None:
+        fx = self.fixture
+        root = fx.repo / PLAN
+        plan = plan_data("Linked brief")
+        plan["tasks"][0]["brief_file"] = "tasks/one.md"
+        (root / "plan.json").write_text(json.dumps(plan))
+        (root / "tasks").mkdir()
+        target = root / "tasks/content.md"
+        target.write_text("first")
+        (root / "tasks/one.md").symlink_to("content.md")
+        git(fx.repo, "add", ".")
+        git(fx.repo, "commit", "-m", "add linked brief")
+        self.assert_rebound(fx)
+        target.write_text("second")
+        git(fx.repo, "commit", "-am", "revise linked brief")
+        self.assertEqual(fx.frontier()["review_range"]["relationship"], "unknown")
+        self.assert_rebound(fx)
+
+    def test_recovery_legacy_linked_baseline(self) -> None:
+        fx = RebindFixture(Path(self.temp.name) / "legacy", linked=True)
+        baseline = json.loads(fx.config_values(BASELINE_KEY)[0])
+        path = f"{PLAN}/tasks/one.md"
+        baseline["blob_ids"][path] = git(fx.repo, "rev-parse", f"HEAD:{path}")
+        git(fx.repo, "config", BASELINE_KEY, json.dumps(baseline))
+        self.assertEqual(fx.frontier()["review_range"]["relationship"], "equal")
+        (fx.repo / PLAN / "tasks/content.md").write_text("changed")
+        git(fx.repo, "commit", "-am", "change linked content")
+        self.assertEqual(fx.frontier()["review_range"]["relationship"], "unknown")
+        self.assert_rebound(fx)
+        self.assertEqual(fx.frontier()["review_range"]["relationship"], "equal")
+        self.assertEqual(fx.config_values(BASELINE_KEY), [json.dumps(baseline)])
+
+    def test_recovery_rechecks_dependent_task(self) -> None:
+        fx = RebindFixture(Path(self.temp.name) / "chain", merged=True, dependent=True)
+
+        fx.require_success("worktree", "create", "two")
+        fx.require_success("handback", "two")
+        fx.require_success("merge", "two")
+        fx.require_success("verify-milestone", "m1")
+        plan = json.loads(fx.plan_path.read_text())
+        plan["tasks"][0]["stop_condition"] = "value = 2"
+        fx.commit_plan(plan, "change prerequisite")
+        self.assert_rebound(fx)
+        fx.require_success("worktree", "create", "one")
+        (fx.worktree / "src/out.py").write_text("value = 2")
+        git(fx.worktree, "commit", "-am", "change output")
+        fx.require_success("handback", "one")
+        fx.require_success("merge", "one")
+        self.assertEqual(fx.frontier()["stale_task_receipts"], ["two"])
+        self.assertNotEqual(fx.cli("verify-milestone", "m1").returncode, 0)
+        fx.require_success("worktree", "create", "two")
+        self.assertEqual(json.loads(fx.cli("handback", "two").stdout)["status"], "checks_failed")
+
+    def test_recovery_empty_intermediate_milestone(self) -> None:
+        fx = RebindFixture(Path(self.temp.name) / "milestones", merged=True, dependent=True)
+        plan = json.loads(fx.plan_path.read_text())
+        for number in (2, 3):
+            plan["milestones"].append(dict(id=f"m{number}", title="Stage", required_checks=[],
+                                           prerequisites=[f"m{number-1}"]))
+        plan["tasks"][1].update(milestone="m3", prerequisites=[])
+        fx.commit_plan(plan, "split milestones")
+        self.assert_rebound(fx)
+        for command in (("verify-milestone", "m1"), ("verify-milestone", "m2"),
+                        ("worktree", "create", "two"), ("handback", "two"),
+                        ("merge", "two"), ("verify-milestone", "m3")):
+            fx.require_success(*command)
+        plan["tasks"][0]["stop_condition"] = "new acceptance rule"
+        fx.commit_plan(plan, "revise upstream task")
+        self.assert_rebound(fx)
+        self.assertEqual(fx.frontier()["stale_task_receipts"], ["one", "two"])
+
+    def test_recovery_refreshes_unmerged_worker(self) -> None:
+        fx = self.fixture
+        git(fx.repo, "rm", str(fx.receipt.relative_to(fx.repo)))
+        git(fx.repo, "commit", "-m", "no receipt")
+        self.assert_rebound(fx)
+        self.assertEqual(fx.cli("handback", "one").returncode, 1)
+        self.assertEqual([t["task_id"] for t in fx.frontier()["dispatch_ready"]], ["one"])
+        self.assertEqual(fx.cli("worktree", "create", "one").returncode, 0)
+        self.assertEqual(fx.frontier()["dispatch_ready"], [])
+        self.assertEqual(fx.cli("handback", "one").returncode, 0)
+
+    def test_recovery_hidden_contract_edits(self) -> None:
+        fx = self.fixture
+        args = fx.rebind_args()
+        path = PLAN + "/plan.md"
+        git(fx.repo, "update-index", "--assume-unchanged", path)
+        (fx.repo / path).write_text("different instructions")
+        self.assertEqual(git(fx.repo, "status", "--porcelain"), "")
+        result = fx.cli(*args)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("index", json.loads(result.stdout)["reason"])
+        self.assertEqual(self.proof_values(), [])
+
+    def test_recovery_existing_config_lock_is_preserved(self) -> None:
+        fx = self.fixture
+        args = fx.rebind_args()
+        lock = fx.repo / ".git/config.lock"
+        lock.write_text("other writer")
+        result = fx.cli(*args)
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(lock.read_text(), "other writer")
+        self.assertEqual(self.proof_values(), [])
+        self.assertIn("stale", json.loads(result.stdout)["reason"])
+        lock.unlink()
+        self.assertEqual(fx.cli(*args).returncode, 0)
+
+    def test_recovery_checkpoint_failure_is_atomic(self) -> None:
+        fx = self.fixture
+        args = fx.rebind_args()
+        before = (fx.repo / ".git/config").read_bytes()
+        inject = """
+import runpy, subprocess, sys
+original = subprocess.run
+def fail_checkpoint(argv, **kwargs):
+    if "--add" in argv and any("execplanRebindTip-" in arg for arg in argv):
+        return subprocess.CompletedProcess(argv, 1, b"", b"checkpoint failure")
+    return original(argv, **kwargs)
+subprocess.run = fail_checkpoint
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", inject, str(CLI), "--plan", PLAN, "--branch", BRANCH, *args],
+            cwd=fx.repo, text=True, capture_output=True,
         )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.proof_values(), [])
+        self.assertEqual((fx.repo / ".git/config").read_bytes(), before)
+        self.assertEqual(fx.cli(*args).returncode, 0)
+        self.assertEqual(len(self.proof_values()), 1)
+
+    def test_revision_invalid_contract(self) -> None:
+        fx = self.fixture
+        root = fx.repo / PLAN
+        for kind in ("escape", "tree", "missing decision", "split heading"):
+            with self.subTest(kind=kind):
+                plan = plan_data("Revision")
+                if kind == "escape":
+                    plan["tasks"][0]["brief_file"] = "tasks/one.md"
+                    (root / "tasks").mkdir()
+                    (root / "tasks/one.md").symlink_to("../../../src/out.py")
+                elif kind == "tree":
+                    (root / "plan.md").rename(root / "old.md")
+                    (root / "plan.md").mkdir()
+                    (root / "plan.md/child").write_text("text")
+                elif kind == "split heading":
+                    (root / "plan.md").write_text("#\nDEC-99 is prose\n")
+                    plan["tasks"][0]["decision_refs"] = ["DEC-99"]
+                else:
+                    (root / "plan.md/child").unlink()
+                    (root / "plan.md").rmdir()
+                    (root / "old.md").rename(root / "plan.md")
+                    plan["tasks"][0]["decision_refs"] = ["DEC-99"]
+                (root / "plan.json").write_text(json.dumps(plan))
+                git(fx.repo, "add", ".")
+                git(fx.repo, "commit", "-m", kind)
+                fingerprint = fx.frontier()["review_range"]["contract_sha256"]
+                result = fx.rebind(contract=fingerprint or "0" * 64)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIsNone(fingerprint)
+                self.assertEqual(self.proof_values(), [])
+
+    def test_revision_stale_history(self) -> None:
+        fx = self.fixture
+        self.assert_rebound(fx)
+        fx.change_contract("Third")
+        args = fx.rebind_args()
+        git(fx.repo, "config", "--unset-all", PROOF_KEY)
+        self.assertEqual(fx.cli(*args).returncode, 1)
+        self.assertEqual(self.proof_values(), [])
+        self.assertTrue(fx.frontier()["review_range"]["rebind_errors"])
+
+    def test_revision_documented_confirmation(self) -> None:
+        fx = self.fixture
+        state = fx.frontier()
+        review = state["review_range"]
+        doc = (SKILL_DIR / "SKILL.md").read_text()
+        command = re.search(r" rebind (--target-sha [^`]+)", doc)[1]
+        values = {"<HEAD>": state["head_sha"], "<fork>": review["fork"],
+                  "<fingerprint>": review["contract_sha256"], "<evidence>": review.get("evidence_sha256")}
+        args = ["rebind", *(values.get(a, a) for a in shlex.split(command))]
+        original = fx.config_values(BASELINE_KEY)[0]
+        git(fx.repo, "config", BASELINE_KEY, json.dumps(dict(json.loads(original), note="changed")))
+        self.assertEqual(fx.cli(*args).returncode, 1)
+        self.assertEqual(self.proof_values(), [])
+        git(fx.repo, "config", BASELINE_KEY, original)
+        self.assertEqual(fx.cli(*args).returncode, 0)
 
     def test_explicit_rebind_preserves_original_evidence_and_full_range(self) -> None:
         fx = self.fixture
         before = fx.frontier()["review_range"]
         self.assertEqual(before["relationship"], "unknown")
         self.assertIn("differs", before["reason"])
-        baseline_key = f"branch.{BRANCH}.execplanBaseline-demo"
-        fork_key = f"branch.{BRANCH}.execplanForkPoint"
-        original_baseline = fx.config_values(baseline_key)
-        original_fork = fx.config_values(fork_key)
+        original_baseline = fx.config_values(BASELINE_KEY)
+        original_fork = fx.config_values(FORK_KEY)
         worker_tip = git(fx.worktree, "rev-parse", "HEAD")
         receipt_text = fx.receipt.read_text(encoding="utf-8")
         target = git(fx.repo, "rev-parse", "HEAD")
@@ -217,8 +501,8 @@ class RangeRebindTests(unittest.TestCase):
         self.assertEqual(proof["target_sha"], target)
         self.assertEqual(proof["fork_sha"], fx.baseline)
         self.assertNotEqual(proof["original_contract_blob_ids"], proof["target_contract_blob_ids"])
-        self.assertEqual(fx.config_values(baseline_key), original_baseline)
-        self.assertEqual(fx.config_values(fork_key), original_fork)
+        self.assertEqual(fx.config_values(BASELINE_KEY), original_baseline)
+        self.assertEqual(fx.config_values(FORK_KEY), original_fork)
         self.assertEqual(fx.receipt.read_text(encoding="utf-8"), receipt_text)
         self.assertEqual(git(fx.worktree, "rev-parse", "HEAD"), worker_tip)
         self.assertIn(f"{PLAN}/receipts/tasks/one.json", output["preserved"]["receipt_paths"])
@@ -311,21 +595,20 @@ class RangeRebindTests(unittest.TestCase):
 
     def test_original_baseline_formatting_and_extra_metadata_remain_accepted(self) -> None:
         fx = self.fixture
-        baseline_key = f"branch.{BRANCH}.execplanBaseline-demo"
-        baseline = json.loads(fx.config_values(baseline_key)[0])
+        baseline = json.loads(fx.config_values(BASELINE_KEY)[0])
         baseline["operator_note"] = "legacy metadata"
-        git(fx.repo, "config", "--replace-all", baseline_key, json.dumps(baseline, indent=2))
-        before = fx.config_values(baseline_key)
+        git(fx.repo, "config", "--replace-all", BASELINE_KEY, json.dumps(baseline, indent=2))
+        before = fx.config_values(BASELINE_KEY)
         head_before = git(fx.repo, "rev-parse", "HEAD")
 
         result = fx.cli(*fx.rebind_args(), mode="no-commit")
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(git(fx.repo, "rev-parse", "HEAD"), head_before)
-        self.assertEqual(fx.config_values(baseline_key), before)
+        self.assertEqual(fx.config_values(BASELINE_KEY), before)
         proof = json.loads(result.stdout)["proof"]
         self.assertEqual(
-            json.loads(fx.config_values(f"branch.{BRANCH}.execplanRebind-demo")[0])[
+            json.loads(fx.config_values(PROOF_KEY)[0])[
                 "baseline_record_sha256"
             ],
             proof["baseline_record_sha256"],
@@ -334,12 +617,12 @@ class RangeRebindTests(unittest.TestCase):
     def test_read_only_and_missing_or_wrong_confirmation_do_not_mutate(self) -> None:
         fx = self.fixture
         args = fx.rebind_args()
-        before = fx.config_values(f"branch.{BRANCH}.execplanBaseline-demo")
+        before = fx.config_values(BASELINE_KEY)
 
         read_only = fx.cli(*args, mode="read-only")
         self.assertEqual(read_only.returncode, 2)
         self.assertEqual(read_only.stdout, "")
-        self.assertEqual(fx.config_values(f"branch.{BRANCH}.execplanBaseline-demo"), before)
+        self.assertEqual(fx.config_values(BASELINE_KEY), before)
 
         missing_confirmation = fx.cli(
             "rebind",
@@ -351,6 +634,7 @@ class RangeRebindTests(unittest.TestCase):
             fx.baseline,
             "--expect-contract-sha",
             fx.frontier()["review_range"]["contract_sha256"],
+            *args[-2:],
         )
         self.assertEqual(missing_confirmation.returncode, 2)
         self.assertEqual(missing_confirmation.stdout, "")
@@ -362,8 +646,7 @@ class RangeRebindTests(unittest.TestCase):
             "0" * 40,
             *args[5:],
         )
-        self.assertEqual(wrong_confirmation.returncode, 1)
-        self.assertEqual(json.loads(wrong_confirmation.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(wrong_confirmation)
         self.assertEqual(self.proof_values(), [])
 
         abbreviated = fx.cli(
@@ -373,8 +656,7 @@ class RangeRebindTests(unittest.TestCase):
             args[2][:12],
             *args[5:],
         )
-        self.assertEqual(abbreviated.returncode, 1)
-        self.assertEqual(json.loads(abbreviated.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(abbreviated)
         self.assertEqual(self.proof_values(), [])
 
     def test_stale_head_fork_and_contract_expectations_are_rejected(self) -> None:
@@ -386,82 +668,66 @@ class RangeRebindTests(unittest.TestCase):
             fx.rebind(contract="2" * 64),
         ]
         for result in cases:
-            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-            self.assertEqual(json.loads(result.stdout)["status"], "rebind_rejected")
+            self.assert_rebind_rejected(result)
             self.assertEqual(self.proof_values(), [])
-        self.assertEqual(len(args), 11)
+        self.assertEqual(len(args), 13)
 
     def test_head_advancing_after_confirmation_and_dirty_checkout_are_rejected(self) -> None:
         fx = self.fixture
         stale_args = fx.rebind_args()
         fx.change_contract("Advanced after confirmation")
         stale = fx.cli(*stale_args)
-        self.assertEqual(stale.returncode, 1)
-        self.assertEqual(json.loads(stale.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(stale)
         self.assertEqual(self.proof_values(), [])
 
         dirty_args = fx.rebind_args()
         (fx.repo / "uncommitted.txt").write_text("not committed\n", encoding="utf-8")
         dirty = fx.cli(*dirty_args)
-        self.assertEqual(dirty.returncode, 1)
-        self.assertEqual(json.loads(dirty.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(dirty)
         self.assertEqual(self.proof_values(), [])
         (fx.repo / "uncommitted.txt").unlink()
         operation_marker = fx.repo / ".git" / "CHERRY_PICK_HEAD"
         operation_marker.write_text("0" * 40 + "\n", encoding="ascii")
         in_progress = fx.cli(*dirty_args)
-        self.assertEqual(in_progress.returncode, 1)
-        self.assertEqual(json.loads(in_progress.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(in_progress)
         operation_marker.unlink()
 
     def test_corrupt_or_duplicate_history_and_forged_baseline_are_rejected(self) -> None:
         fx = self.fixture
         first = fx.rebind()
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-        proof_key = f"branch.{BRANCH}.execplanRebind-demo"
-        git(fx.repo, "config", "--add", proof_key, "{")
+        git(fx.repo, "config", "--add", PROOF_KEY, "{")
         frontier = fx.frontier()["review_range"]
         self.assertEqual(frontier["relationship"], "unknown")
         self.assertEqual(len(frontier["rebind_errors"]), 1)
-        refused = fx.rebind()
-        self.assertEqual(refused.returncode, 1)
-        self.assertEqual(json.loads(refused.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(fx.rebind())
 
         other = RebindFixture(Path(self.temp.name) / "other")
-        baseline_key = f"branch.{BRANCH}.execplanBaseline-demo"
-        record = json.loads(other.config_values(baseline_key)[0])
+        record = json.loads(other.config_values(BASELINE_KEY)[0])
         record["blob_ids"] = {}
         git(
             other.repo,
             "config",
             "--replace-all",
-            baseline_key,
+            BASELINE_KEY,
             json.dumps(record, sort_keys=True, separators=(",", ":")),
         )
-        refused = other.rebind()
-        self.assertEqual(refused.returncode, 1)
-        self.assertEqual(json.loads(refused.stdout)["status"], "rebind_rejected")
-        self.assertEqual(other.config_values(f"branch.{BRANCH}.execplanRebind-demo"), [])
+        self.assert_rebind_rejected(other.rebind())
+        self.assertEqual(other.config_values(PROOF_KEY), [])
 
         duplicate = RebindFixture(Path(self.temp.name) / "duplicate")
         accepted = duplicate.rebind()
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)
-        proof_key = f"branch.{BRANCH}.execplanRebind-demo"
-        proof_value = duplicate.config_values(proof_key)[0]
-        git(duplicate.repo, "config", "--add", proof_key, proof_value)
+        proof_value = duplicate.config_values(PROOF_KEY)[0]
+        git(duplicate.repo, "config", "--add", PROOF_KEY, proof_value)
         self.assertEqual(duplicate.frontier()["review_range"]["relationship"], "unknown")
-        refused = duplicate.rebind()
-        self.assertEqual(refused.returncode, 1)
-        self.assertEqual(json.loads(refused.stdout)["status"], "rebind_rejected")
+        self.assert_rebind_rejected(duplicate.rebind())
 
         ambiguous = RebindFixture(Path(self.temp.name) / "ambiguous")
-        baseline_key = f"branch.{BRANCH}.execplanBaseline-demo"
-        baseline_value = ambiguous.config_values(baseline_key)[0]
-        git(ambiguous.repo, "config", "--add", baseline_key, baseline_value)
-        refused = ambiguous.rebind()
-        self.assertEqual(refused.returncode, 1)
-        self.assertEqual(json.loads(refused.stdout)["status"], "rebind_rejected")
-        self.assertEqual(ambiguous.config_values(f"branch.{BRANCH}.execplanRebind-demo"), [])
+        baseline_value = ambiguous.config_values(BASELINE_KEY)[0]
+        git(ambiguous.repo, "config", "--add", BASELINE_KEY, baseline_value)
+        self.assert_rebind_rejected(ambiguous.rebind())
+        self.assertEqual(ambiguous.config_values(PROOF_KEY), [])
 
     def test_concurrent_same_target_rebinds_append_one_proof(self) -> None:
         fx = self.fixture
