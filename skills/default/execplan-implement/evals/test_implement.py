@@ -161,6 +161,10 @@ def committed_correction_args(base: str, target: str, correction: Path) -> tuple
             "--worktree", str(correction))
 
 
+def desktop_home_env(home: Path) -> dict[str, str]:
+    return {**os.environ, "HOME": str(home), "USERPROFILE": str(home)}
+
+
 def start_execution_args(baseline: str) -> list[str]:
     return ["--plan", "brain/plans/demo-plan", "--mode", "full", "--branch",
             "execplan/integration/demo-plan", "worktree", "create", "t1", "--start-execution", baseline]
@@ -205,6 +209,706 @@ class TestImplementCLI(unittest.TestCase):
         self.assertEqual(report["status"], status, report)
         return report
 
+    def require_ordinary_permissions(self) -> None:
+        with tempfile.TemporaryDirectory() as fixture:
+            restricted = Path(fixture) / "restricted"
+            restricted.mkdir(mode=0o500)
+            self.assertFalse(
+                os.access(restricted, os.W_OK),
+                "Permission tests require a test account that cannot write to owner-read-only "
+                "directories. Run this suite as an ordinary user.",
+            )
+
+    def test_configured_worktree_root_persists_through_closeout(self) -> None:
+        repo = self.make_repo(make_plan())
+        other = self.make_repo(make_plan())
+        container = repo.parent.resolve() / "allowed"
+        container.mkdir()
+        paths = []
+        for checkout in (repo, other):
+            baseline = git(checkout, "rev-parse", "HEAD")
+            rc, created, err = self.run_cli(
+                checkout, *start_execution_args(baseline), "--worktree-root", str(container)
+            )
+            self.assertEqual(rc, 0, (created, err))
+            paths.append(Path(created["path"]))
+            self.assertTrue(paths[-1].is_relative_to(container.resolve()))
+        self.assertNotEqual(*paths)
+        self.assertFalse(repo.with_name("repo.worktrees").exists())
+
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["active_worktrees"][0]["path"], str(paths[0]))
+        (paths[0] / "src/a.py").write_text("v = 2\n", encoding="utf-8")
+        git(paths[0], "add", "src/a.py")
+        git(paths[0], "commit", "-m", "Implement t1")
+        self.handback_and_merge(repo, "t1", *args)
+        rc, milestone, err = self.run_cli(repo, *args, "verify-milestone", "m1")
+        self.assertEqual(rc, 0, (milestone, err))
+        rc, closed, err = self.run_cli(repo, *args, "closeout")
+        self.assertEqual(rc, 0, (closed, err))
+        self.assertFalse(paths[0].exists())
+        self.assertTrue(paths[1].is_dir())
+
+    def test_worktree_root_access_failure_leaves_git_state_untouched(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        (repo.parent / "restricted").mkdir(mode=0o500)
+        rc, result, err = self.run_cli(
+            repo, *start_execution_args(baseline), "--worktree-root", str(repo.parent.resolve() / "restricted")
+        )
+        self.assertEqual(rc, 2, (result, err))
+        self.assertIn("host write access", err)
+        self.assertIn("--worktree-root", err)
+        self.assertIn("--desktop-worktrees", err)
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+        self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+
+    def test_unsearchable_first_worker_root_offers_writable_alternatives(self) -> None:
+        self.require_ordinary_permissions()
+        for nested in (False, True):
+            with self.subTest(nested=nested):
+                repo = self.make_repo(make_plan())
+                baseline = git(repo, "rev-parse", "HEAD")
+                restricted = repo.parent.resolve() / "restricted"
+                restricted.mkdir()
+                destination = restricted / "nested" if nested else restricted
+                restricted.chmod(0)
+                try:
+                    rc, result, err = self.run_cli(
+                        repo, *start_execution_args(baseline), "--worktree-root", str(destination)
+                    )
+                finally:
+                    restricted.chmod(0o700)
+                self.assertEqual(rc, 2, (result, err))
+                self.assertIn("host write access", err)
+                self.assertIn(str(restricted), err)
+                self.assertIn("--worktree-root", err)
+                self.assertIn("--desktop-worktrees", err)
+                self.assertEqual(git(repo, "branch", "--show-current"), "main")
+                self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+                self.assertNotIn(".worktreeroot", git(repo, "config", "--list", "--local"))
+
+    def test_git_metadata_preflight_prevents_partial_worktree_start(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        objects = repo / ".git/objects"
+        mode = stat.S_IMODE(objects.stat().st_mode)
+        objects.chmod(0o500)
+        try:
+            rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
+        finally:
+            objects.chmod(mode)
+        self.assertEqual(rc, 2, (result, err))
+        self.assertIn("host write access required for Git metadata", err)
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+        self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+
+    def test_ref_storage_preflight_prevents_partial_worktree_start(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        migrate = subprocess.run(
+            ["git", "refs", "migrate", "--ref-format=reftable"],
+            cwd=repo, text=True, capture_output=True, check=False,
+        )
+        if migrate.returncode == 0:
+            storage = repo / ".git/reftable"
+        else:
+            self.assertTrue(
+                "is not a git command" in migrate.stderr or "unknown subcommand" in migrate.stderr,
+                migrate.stderr,
+            )
+            storage = repo / ".git/refs/heads/execplan/tasks"
+            storage.mkdir(parents=True)
+        before = git(repo, "config", "--list", "--local")
+        mode = stat.S_IMODE(storage.stat().st_mode)
+        storage.chmod(0o500)
+        try:
+            rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
+        finally:
+            storage.chmod(mode)
+        self.assertEqual(rc, 2, (result, err))
+        self.assertIn("host write access required for Git metadata", err)
+        self.assertIn(str(storage.resolve()), err)
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+        self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+        self.assertEqual(git(repo, "config", "--list", "--local"), before)
+
+    def test_reflog_preflight_prevents_partial_worktree_start(self) -> None:
+        self.require_ordinary_permissions()
+        for reflog_rel in ("logs/HEAD", "logs/refs/heads/execplan/tasks"):
+            with self.subTest(reflog=reflog_rel):
+                repo = self.make_repo(make_plan())
+                baseline = git(repo, "rev-parse", "HEAD")
+                config_before = git(repo, "config", "--list", "--local")
+                reflog = repo / ".git" / reflog_rel
+                if not reflog.exists():
+                    reflog.mkdir(parents=True)
+                mode = stat.S_IMODE(reflog.stat().st_mode)
+                reflog.chmod(mode & ~0o222)
+                try:
+                    rc, result, err = self.run_cli(repo, *start_execution_args(baseline))
+                finally:
+                    reflog.chmod(mode)
+                self.assertEqual(rc, 2, (result, err))
+                self.assertEqual(git(repo, "branch", "--show-current"), "main")
+                self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+                self.assertEqual(git(repo, "config", "--list", "--local"), config_before)
+                self.assertIn("host write access required for Git reflog", err)
+
+    def test_disabled_reflogs_do_not_require_new_log_directories(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        git(repo, "config", "core.logAllRefUpdates", "false")
+        reflog_parent = repo / ".git/logs/refs/heads/execplan/tasks"
+        reflog_parent.mkdir(parents=True)
+        reflog_parent.chmod(0o500)
+        try:
+            rc, created, err = self.run_cli(repo, *start_execution_args(baseline))
+        finally:
+            reflog_parent.chmod(0o700)
+        self.assertEqual(rc, 0, (created, err))
+        self.assertFalse((reflog_parent / "demo-plan").exists())
+
+    def test_no_commit_worktree_create_and_handback_need_no_object_writes(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        objects = repo / ".git/objects"
+        mode = stat.S_IMODE(objects.stat().st_mode)
+        args = ("--plan", "brain/plans/demo-plan", "--mode", "no-commit")
+        objects.chmod(0o500)
+        try:
+            rc, created, err = self.run_cli(repo, *args, "worktree", "create", "t1", "--start-execution", baseline)
+            self.assertEqual(rc, 0, (created, err))
+            worker = Path(created["path"])
+            (worker / "src/a.py").write_text("v = 2\n", encoding="utf-8")
+            rc, result, err = self.run_cli(repo, *args, "handback", "t1")
+            self.assertEqual(rc, 0, (result, err))
+            self.assertEqual(git(worker, "rev-parse", "HEAD"), baseline)
+        finally:
+            objects.chmod(mode)
+
+    def test_configuring_root_keeps_registered_legacy_worker(self) -> None:
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan")
+        baseline = git(repo, "rev-parse", "HEAD")
+        rc, legacy, err = self.run_cli(repo, *start_execution_args(baseline))
+        self.assertEqual(rc, 0, (legacy, err))
+        container = repo.parent.resolve() / "allowed"
+        rc, reused, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                       "--worktree-root", str(container))
+        self.assertEqual(rc, 0, (reused, err))
+        self.assertEqual(reused["path"], legacy["path"])
+        rc, removed, err = self.run_cli(repo, *args, "worktree", "cleanup")
+        self.assertEqual(rc, 0, (removed, err))
+        self.assertEqual(removed["removed_worktrees"], [legacy["path"]])
+        rc, created, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, (created, err))
+        self.assertTrue(Path(created["path"]).is_relative_to(container))
+
+    def test_reusing_legacy_worker_does_not_publish_unwritable_alternate_root(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        rc, legacy, err = self.run_cli(repo, *start_execution_args(baseline))
+        self.assertEqual(rc, 0, (legacy, err))
+        before = git(repo, "config", "--local", "--list")
+        container = repo.parent.resolve() / "restricted"
+        container.mkdir()
+        trap = repo.parent.resolve() / "unused-slot-target"
+        trap.mkdir()
+        module = self.load_implementation("execplan_implement_legacy_probe")
+        slot = module._alternate_worker_path(repo.resolve(), "demo-plan", "t1", container).parent
+        slot.symlink_to(trap, target_is_directory=True)
+        container.chmod(0o500)
+        args = ("--plan", "brain/plans/demo-plan")
+        try:
+            rc, result, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                           "--worktree-root", str(container))
+        finally:
+            container.chmod(0o700)
+        self.assertEqual(rc, 2, (result, err))
+        self.assertIn("host write access", err)
+        self.assertIn(str(container), err)
+        self.assertIn("--worktree-root", err)
+        self.assertIn("--desktop-worktrees", err)
+        self.assertEqual(git(repo, "config", "--local", "--list"), before)
+        self.assertEqual(git(Path(legacy["path"]), "rev-parse", "HEAD"), baseline)
+
+        trap.chmod(0o500)
+        try:
+            rc, reused, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                           "--worktree-root", str(container))
+        finally:
+            trap.chmod(0o700)
+        self.assertEqual(rc, 0, (reused, err))
+        self.assertEqual(reused["status"], "reused_worktree")
+        self.assertEqual(reused["path"], legacy["path"])
+        self.assertEqual(git(repo, "config", "--local", "--get", "execplan.demo-plan.worktreeRoot"), str(container))
+
+    def test_desktop_worktree_layout_and_cleanup(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        fixture_home = repo.parent.resolve() / "fixture-home"
+        fixture_home.mkdir()
+        env = desktop_home_env(fixture_home)
+        rc, created, err = self.run_cli(repo, *start_execution_args(baseline), "--desktop-worktrees", env=env)
+        self.assertEqual(rc, 0, (created, err))
+        container = fixture_home / ".codex/worktrees"
+        worker = Path(created["path"])
+        self.assertEqual(worker.parent.parent, container)
+        self.assertEqual(worker.name, repo.name)
+        rc, removed, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "worktree", "cleanup")
+        self.assertEqual(rc, 0, (removed, err))
+        self.assertEqual(removed["removed_worktrees"], [str(worker)])
+        self.assertFalse(worker.parent.exists())
+
+    def test_rejects_unsafe_worker_roots_before_start(self) -> None:
+        repo = self.make_repo(make_plan()).resolve()
+        baseline = git(repo, "rev-parse", "HEAD")
+        linked = repo.parent / "linked"
+        git(repo, "worktree", "add", "--detach", str(linked))
+        symlink = repo.parent / "symlink"
+        symlink.symlink_to(linked, target_is_directory=True)
+        occupied = repo.parent / "file"
+        occupied.touch()
+        for root, diagnostic in (
+            (repo / "nested", "outside the repository"),
+            (repo.parent / "../escape", "absolute, canonical path"),
+            (symlink, "without symlinks"),
+            (linked, "overlaps a registered worktree"),
+            (occupied, "host write access"),
+        ):
+            with self.subTest(root=root):
+                rc, result, err = self.run_cli(
+                    repo, *start_execution_args(baseline), "--worktree-root", str(root)
+                )
+                self.assertEqual(rc, 2, (result, err))
+                self.assertIn(diagnostic, err)
+                self.assertEqual(git(repo, "branch", "--show-current"), "main")
+                self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+                self.assertNotIn("execplan.", git(repo, "config", "--local", "--list"))
+
+    def test_worktree_create_uses_task_from_selected_branch(self) -> None:
+        repo = self.make_repo(make_plan())
+        branch = "execplan/integration/demo-plan"
+        git(repo, "checkout", "-b", branch)
+        revised = make_plan()
+        revised["tasks"][0]["id"] = "revised-task"
+        plan_path = repo / "brain/plans/demo-plan/plan.json"
+        plan_path.write_text(json.dumps(revised), encoding="utf-8")
+        git(repo, "add", str(plan_path))
+        git(repo, "commit", "-m", "Revise task on integration branch")
+        git(repo, "checkout", "main")
+        rc, created, err = self.run_cli(
+            repo, "--plan", "brain/plans/demo-plan", "--branch", branch, "worktree", "create", "revised-task"
+        )
+        self.assertEqual(rc, 0, (created, err))
+        self.assertEqual(created["task_id"], "revised-task")
+
+    def test_unused_legacy_symlink_does_not_block_explicit_worker_root(self) -> None:
+        repo = self.make_repo(make_plan()).resolve()
+        baseline = git(repo, "rev-parse", "HEAD")
+        foreign = repo.parent / "foreign"
+        foreign.mkdir()
+        repo.with_name("repo.worktrees").symlink_to(foreign, target_is_directory=True)
+        container = repo.parent / "allowed"
+        rc, listed, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, (listed, err))
+        rc, created, err = self.run_cli(
+            repo, *start_execution_args(baseline), "--worktree-root", str(container)
+        )
+        self.assertEqual(rc, 0, (created, err))
+        rc, listed, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 0, (listed, err))
+        self.assertEqual(listed["active_worktrees"][0]["path"], created["path"])
+        self.assertEqual(list(foreign.iterdir()), [])
+
+    def test_worker_root_changed_during_path_preflight_prevents_partial_start(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        foreign = repo.parent.resolve() / "foreign"
+        key = "execplan.demo-plan.worktreeRoot"
+        module = self.load_implementation("execplan_implement_root_changed_at_preflight")
+        read_root = module._configured_worktree_root
+        injected = False
+
+        def change_after_root_selection(*args, **kwargs):
+            nonlocal injected
+            result = read_root(*args, **kwargs)
+            if not injected:
+                injected = True
+                git(repo, "config", "--local", "--add", key, str(foreign))
+            return result
+
+        diagnostic = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with contextlib.redirect_stderr(diagnostic), mock.patch.object(
+                module, "_configured_worktree_root", change_after_root_selection,
+            ), mock.patch.object(module, "_require_host_write", wraps=module._require_host_write) as probes:
+                rc = module.main(start_execution_args(baseline))
+        finally:
+            os.chdir(original_cwd)
+        self.assertEqual(rc, 2, diagnostic.getvalue())
+        self.assertTrue(injected)
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+        self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+        self.assertNotIn(str(foreign), str(probes.call_args_list))
+        self.assertIn("refresh frontier", diagnostic.getvalue())
+        self.assertEqual(git(repo, "config", "--local", "--get-all", key), str(foreign))
+
+    def test_concurrent_worker_root_record_is_rejected_before_worker_creation(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        container = repo.parent.resolve() / "allowed"
+        foreign = repo.parent.resolve() / "foreign"
+        module = self.load_implementation("execplan_implement_concurrent_worker_root")
+        root_key = "execplan.demo-plan.worktreeRoot"
+        argv = [*start_execution_args(baseline), "--worktree-root", str(container)]
+        publisher = module._publish_local_config
+
+        def inject_before_publish(cwd, expected, additions, validate):
+            git(cwd, "config", "--local", "--add", root_key, str(foreign))
+            return publisher(cwd, expected, additions, validate)
+
+        diagnostic = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with contextlib.redirect_stderr(diagnostic), mock.patch.object(
+                module, "_publish_local_config", inject_before_publish,
+            ):
+                rc = module.main(argv)
+        finally:
+            os.chdir(original_cwd)
+        self.assertEqual(rc, 2)
+        self.assertIn(root_key, diagnostic.getvalue())
+        for detail in (str(container), str(foreign), "frontier", "--start-execution",
+                       "only if the recorded location is authorized", "reconcile with the other writer"):
+            self.assertIn(detail, diagnostic.getvalue())
+        self.assertFalse(container.exists())
+        self.assertEqual(git(repo, "config", "--local", "--get-all", root_key).splitlines(),
+                         [str(foreign)])
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["worktree_root"], str(foreign))
+        rc, result, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                       "--worktree-root", str(container))
+        self.assertEqual(rc, 2, (result, err))
+        for detail in (str(container), str(foreign), "frontier",
+                       "only if the recorded location is authorized", "reconcile with the other writer"):
+            self.assertIn(detail, err)
+        self.assertFalse(container.exists())
+        self.assertFalse(foreign.exists())
+        rc, created, err = self.run_cli(repo, *args, "worktree", "create", "t1")
+        self.assertEqual(rc, 0, (created, err))
+        self.assertTrue(Path(created["path"]).is_relative_to(foreign))
+
+    def test_duplicate_published_worker_roots_recover_without_rewriting_config(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        container = repo.parent.resolve() / "allowed"
+        foreign = repo.parent.resolve() / "foreign"
+        key = "execplan.demo-plan.worktreeRoot"
+        module = self.load_implementation("execplan_implement_append_after_worker_root")
+        publisher = module._publish_local_config
+
+        def append_after_publish(cwd, expected, additions, validate):
+            publisher(cwd, expected, additions, validate)
+            git(cwd, "config", "--local", "--add", key, str(foreign))
+
+        output, diagnostic = io.StringIO(), io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostic), mock.patch.object(
+                module, "_publish_local_config", append_after_publish,
+            ):
+                rc = module.main([*start_execution_args(baseline), "--worktree-root", str(container)])
+        finally:
+            os.chdir(original_cwd)
+        self.assertEqual(rc, 0, diagnostic.getvalue())
+        created = json.loads(output.getvalue())
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["worktree_root"], str(container))
+        self.assertEqual(frontier["active_worktrees"][0]["path"], created["path"])
+        rc, reused, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                       "--worktree-root", str(container))
+        self.assertEqual(rc, 0, (reused, err))
+        self.assertEqual(reused["status"], "reused_worktree")
+        self.assertEqual(reused["path"], created["path"])
+
+        # Older versions did not record publication evidence. Registered checkout
+        # evidence can disambiguate the root, and cleanup preserves that evidence.
+        git(repo, "config", "--local", "--unset", "execplan.demo-plan.publishedWorktreeRoot")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["worktree_root"], str(container))
+        rc, cleaned, err = self.run_cli(repo, *args, "worktree", "cleanup")
+        self.assertEqual(rc, 0, (cleaned, err))
+        self.assertFalse(Path(created["path"]).exists())
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["worktree_root"], str(container))
+        self.assertEqual(frontier["active_worktrees"], [])
+        self.assertEqual(git(repo, "config", "--local", "--get-all", key).splitlines(),
+                         [str(container), str(foreign)])
+
+    def test_duplicate_worker_roots_without_checkout_or_publication_evidence_remain_ambiguous(self) -> None:
+        repo = self.make_repo(make_plan())
+        key = "execplan.demo-plan.worktreeRoot"
+        values = [str(repo.parent.resolve() / name) for name in ("first", "second")]
+        for value in values:
+            git(repo, "config", "--local", "--add", key, value)
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 2, (frontier, err))
+        self.assertIn("without unique checkout evidence", err)
+        self.assertIn(f"git config --local --get-all {key}", err)
+        self.assertEqual(git(repo, "config", "--local", "--get-all", key).splitlines(), values)
+
+    def test_frontier_reads_root_and_publication_from_one_config_snapshot(self) -> None:
+        repo = self.make_repo(make_plan())
+        module = self.load_implementation("execplan_implement_root_snapshot")
+        key = "execplan.demo-plan.worktreeRoot"
+        pin = "execplan.demo-plan.publishedWorktreeRoot"
+        root_name = os.fsdecode(b"first line\nsecond line-\xff") if os.name == "posix" else "first line\nsecond line"
+        root = repo.parent.resolve() / root_name
+        git(repo, "config", "--local", "execplan.Demo-plan.worktreeRoot", str(repo.resolve()))
+        run_git = module._git
+        published = False
+
+        def publish_after_first_root_read(args, **kwargs):
+            nonlocal published
+            proc = run_git(args, **kwargs)
+            if (not published and args[:3] == ["config", "--local", "--null"]
+                    and "worktreeroot" in args[-1].lower()):
+                published = True
+                module._publish_local_config(repo, {key: [], pin: []}, [(key, str(root)), (pin, str(root))], None)
+            return proc
+
+        output, diagnostic = io.StringIO(), io.StringIO()
+        original_cwd = Path.cwd()
+        args = ("--plan", "brain/plans/demo-plan", "frontier")
+        try:
+            os.chdir(repo)
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(diagnostic), mock.patch.object(
+                module, "_git", publish_after_first_root_read,
+            ):
+                rc = module.main(list(args))
+        finally:
+            os.chdir(original_cwd)
+        self.assertTrue(published)
+        self.assertEqual(rc, 0, diagnostic.getvalue())
+        self.assertEqual(json.loads(output.getvalue())["worktree_root"], str(repo.resolve().with_name("repo.worktrees")))
+        rc, frontier, err = self.run_cli(repo, *args)
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["worktree_root"], str(root))
+
+    def test_conflicting_publication_records_name_both_config_keys(self) -> None:
+        repo = self.make_repo(make_plan())
+        key = "execplan.demo-plan.worktreeRoot"
+        pin = "execplan.demo-plan.publishedWorktreeRoot"
+        for name in ("allowed", "foreign"):
+            git(repo, "config", "--local", "--add", pin, str(repo.parent.resolve() / name))
+        rc, frontier, err = self.run_cli(repo, "--plan", "brain/plans/demo-plan", "frontier")
+        self.assertEqual(rc, 2, (frontier, err))
+        self.assertIn(f"git config --local --get-all {key}", err)
+        self.assertIn(f"git config --local --get-all {pin}", err)
+
+    def test_overwritten_worker_root_blocks_frontier_creation_and_cleanup(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        container = repo.parent.resolve() / "allowed"
+        foreign = repo.parent.resolve() / "foreign"
+        key = "execplan.demo-plan.worktreeRoot"
+        rc, created, err = self.run_cli(
+            repo, *start_execution_args(baseline), "--worktree-root", str(container)
+        )
+        self.assertEqual(rc, 0, (created, err))
+        args = ("--plan", "brain/plans/demo-plan")
+        registered_before = git(repo, "worktree", "list", "--porcelain")
+        for replacement in (foreign, repo.resolve() / "foreign"):
+            git(repo, "config", "--local", key, str(replacement))
+            for command in (("frontier",), ("worktree", "create", "t1"), ("worktree", "cleanup", "--force")):
+                with self.subTest(command=command, replacement=replacement):
+                    rc, report, err = self.run_cli(repo, *args, *command)
+                    self.assertEqual(rc, 2, (report, err))
+                    self.assertIn(created["path"], err)
+                    self.assertIn(str(replacement), err)
+                    self.assertIn(str(container), err)
+                    self.assertIn("retry frontier", err)
+                    self.assertEqual(git(repo, "worktree", "list", "--porcelain"), registered_before)
+        git(repo, "config", "--local", key, str(container))
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        self.assertEqual(frontier["active_worktrees"][0]["path"], created["path"])
+
+    def test_markerless_worker_root_checks_registration_and_adopts_pin_before_cleanup(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        container = repo.parent.resolve() / "allowed"
+        foreign = repo.resolve() / "foreign"
+        key = "execplan.demo-plan.worktreeRoot"
+        pin = "execplan.demo-plan.publishedWorktreeRoot"
+        rc, created, err = self.run_cli(
+            repo, *start_execution_args(baseline), "--worktree-root", str(container)
+        )
+        self.assertEqual(rc, 0, (created, err))
+        git(repo, "config", "--local", "--unset", pin)
+        args = ("--plan", "brain/plans/demo-plan")
+        for change in ("invalid", "missing"):
+            with self.subTest(change=change):
+                if change == "invalid":
+                    git(repo, "config", "--local", key, str(foreign))
+                else:
+                    git(repo, "config", "--local", "--unset-all", key)
+                rc, frontier, err = self.run_cli(repo, *args, "frontier")
+                self.assertEqual(rc, 2, (frontier, err))
+                self.assertIn(created["path"], err)
+                expected = foreign if change == "invalid" else repo.resolve().with_name("repo.worktrees")
+                self.assertIn(f"expected {expected}", err)
+        git(repo, "config", "--local", key, str(container))
+        rc, report, err = self.run_cli(repo, *args, "worktree", "cleanup")
+        self.assertEqual(rc, 0, (report, err))
+        self.assertFalse(Path(created["path"]).exists())
+        self.assertIn("execplan.demo-plan.publishedworktreeroot=", git(repo, "config", "--local", "--list"))
+        git(repo, "config", "--local", key, str(repo.parent.resolve() / "another-root"))
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 2, (frontier, err))
+        self.assertIn(str(container), err)
+
+    def test_legacy_only_worker_cleanup_does_not_adopt_unproven_root(self) -> None:
+        repo = self.make_repo(make_plan())
+        baseline = git(repo, "rev-parse", "HEAD")
+        rc, created, err = self.run_cli(repo, *start_execution_args(baseline))
+        self.assertEqual(rc, 0, (created, err))
+        key = "execplan.demo-plan.worktreeRoot"
+        container = repo.parent.resolve() / "unproven"
+        git(repo, "config", "--local", key, str(container))
+        args = ("--plan", "brain/plans/demo-plan")
+        rc, report, err = self.run_cli(repo, *args, "worktree", "cleanup")
+        self.assertEqual(rc, 0, (report, err))
+        self.assertEqual(report["removed_worktrees"], [created["path"]])
+        self.assertNotIn("publishedworktreeroot", git(repo, "config", "--local", "--list"))
+
+    def test_published_worker_root_remains_pinned_after_last_worker_removed(self) -> None:
+        for config_change in ("overwrite", "unset"):
+            with self.subTest(config_change=config_change):
+                repo = self.make_repo(make_plan())
+                baseline = git(repo, "rev-parse", "HEAD")
+                container = repo.parent.resolve() / "allowed"
+                foreign = repo.parent.resolve() / "foreign"
+                key = "execplan.demo-plan.worktreeRoot"
+                rc, created, err = self.run_cli(
+                    repo, *start_execution_args(baseline), "--worktree-root", str(container)
+                )
+                self.assertEqual(rc, 0, (created, err))
+                args = ("--plan", "brain/plans/demo-plan")
+                rc, cleaned, err = self.run_cli(repo, *args, "worktree", "cleanup")
+                self.assertEqual(rc, 0, (cleaned, err))
+                self.assertFalse(Path(created["path"]).exists())
+                if config_change == "overwrite":
+                    git(repo, "config", "--local", key, str(foreign))
+                else:
+                    git(repo, "config", "--local", "--unset-all", key)
+                before = git(repo, "config", "--local", "--list")
+                registrations = git(repo, "worktree", "list", "--porcelain")
+                for command in (("frontier",), ("worktree", "create", "t1")):
+                    with self.subTest(command=command):
+                        rc, report, err = self.run_cli(repo, *args, *command)
+                        self.assertEqual(rc, 2, (report, err))
+                        self.assertIn(str(container), err)
+                        self.assertIn("retry frontier", err)
+                        self.assertEqual(git(repo, "config", "--local", "--list"), before)
+                        self.assertEqual(git(repo, "worktree", "list", "--porcelain"), registrations)
+                git(repo, "config", "--local", "--add", key, str(container))
+                rc, frontier, err = self.run_cli(repo, *args, "frontier")
+                self.assertEqual(rc, 0, (frontier, err))
+                self.assertEqual(frontier["worktree_root"], str(container))
+
+    def test_worker_root_reports_symlink_loop_resolution_error(self) -> None:
+        repo = self.make_repo(make_plan()).resolve()
+        baseline = git(repo, "rev-parse", "HEAD")
+        loop = repo.with_name("loop")
+        loop.symlink_to(loop)
+        module = self.load_implementation("execplan_implement_loop_root")
+        resolve = Path.resolve
+
+        def resolve_with_older_python(path, *args, **kwargs):
+            if path == loop:
+                raise RuntimeError("Symlink loop")
+            return resolve(path, *args, **kwargs)
+
+        diagnostic = io.StringIO()
+        original_cwd = Path.cwd()
+        try:
+            os.chdir(repo)
+            with contextlib.redirect_stderr(diagnostic), mock.patch.object(Path, "resolve", resolve_with_older_python):
+                rc = module.main([*start_execution_args(baseline), "--worktree-root", str(loop)])
+        finally:
+            os.chdir(original_cwd)
+        self.assertEqual(rc, 2)
+        self.assertIn("choose a canonical path without symlinks", diagnostic.getvalue())
+        self.assertEqual(git(repo, "branch", "--show-current"), "main")
+
+    def test_aligned_worker_reuse_does_not_require_shared_registration_or_ref_writes(self) -> None:
+        self.require_ordinary_permissions()
+        repo = self.make_repo(make_plan())
+        args = ("--plan", "brain/plans/demo-plan", "--mode", "no-commit", "worktree", "create", "t1")
+        baseline = git(repo, "rev-parse", "HEAD")
+        rc, created, err = self.run_cli(repo, *args, "--start-execution", baseline)
+        self.assertEqual(rc, 0, (created, err))
+        log = repo / ".git/logs/refs/heads/execplan/tasks/demo-plan/t1"
+        refs = repo / ".git/refs/heads/execplan/tasks/demo-plan"
+        registrations = repo / ".git/worktrees"
+        registrations.chmod(0o500)
+        log.chmod(0o444)
+        refs.chmod(0o500)
+        try:
+            for reset_flags in ((), ("--reset",)):
+                with self.subTest(reset_flags=reset_flags):
+                    rc, reused, err = self.run_cli(repo, *args, *reset_flags)
+                    self.assertEqual(rc, 0, (reused, err))
+                    self.assertEqual(reused["status"], "reused_worktree")
+        finally:
+            registrations.chmod(0o700)
+            log.chmod(0o644)
+            refs.chmod(0o700)
+
+    def test_physical_worker_root_aliases_are_rejected(self) -> None:
+        repo = self.make_repo(make_plan()).resolve()
+        repo_alias = repo.with_name(repo.name.upper())
+        if not repo_alias.exists() or not repo_alias.samefile(repo):
+            self.skipTest("fixture filesystem has case-sensitive paths")
+        baseline = git(repo, "rev-parse", "HEAD")
+        detached = repo.with_name("detached")
+        git(repo, "worktree", "add", "--detach", str(detached))
+        for root, diagnostic in (
+            (repo_alias, "outside the repository"),
+            (repo_alias / ".git" / "nested", "outside the repository"),
+            (detached.with_name("DETACHED") / "nested", "overlaps a registered worktree"),
+        ):
+            with self.subTest(root=root):
+                rc, result, err = self.run_cli(
+                    repo, *start_execution_args(baseline), "--worktree-root", str(root)
+                )
+                self.assertEqual(rc, 2, (result, err))
+                self.assertIn(diagnostic, err)
+                self.assertEqual(git(repo, "branch", "--show-current"), "main")
+                self.assertEqual(git(repo, "branch", "--list", "execplan/*"), "")
+
     def handback_and_merge(self, repo: Path, task_id: str, *args: str) -> None:
         for command in ("handback", "merge"):
             rc, payload, err = self.run_cli(repo, *args, command, task_id)
@@ -232,7 +936,7 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "commit", "-m", "main later tip")
         return repo, base, head, git(repo, "rev-parse", "HEAD")
 
-    def make_correction_repo(self, check_code="print('original check')", timeout=10, *, scope=None):
+    def make_correction_repo(self, check_code="print('original check')", timeout=10, *, scope=None, destination="legacy"):
         plan = make_plan(with_ci=True)
         if scope is not None:
             plan["tasks"][0]["write_scope"] = scope
@@ -243,16 +947,58 @@ class TestImplementCLI(unittest.TestCase):
         git(repo, "config", "core.hooksPath", os.devnull)
         args = ("--plan", "brain/plans/demo-plan", "--branch", "integration")
         initial = git(repo, "rev-parse", "HEAD")
-        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1", "--start-execution", initial)
+        legacy = repo.resolve().with_name("repo.worktrees")
+        custom = repo.parent.resolve() / "custom"
+        home = repo.parent.resolve() / "desktop-home"
+        desktop = home / ".codex/worktrees"
+        root_args = {"custom": ("--worktree-root", str(custom)), "desktop": ("--desktop-worktrees",)}
+        env = desktop_home_env(home) if destination == "desktop" else None
+        rc, worktree, err = self.run_cli(repo, *args, "worktree", "create", "t1",
+                                         "--start-execution", initial, *root_args.get(destination, ()), env=env)
         self.assertEqual(rc, 0, err)
         worker = Path(worktree["path"])
         (worker / "src/a.py").write_text("v = 1\n")
         git(worker, "commit", "-am", "implement")
         self.handback_and_merge(repo, "t1", *args)
         base = git(repo, "rev-parse", "HEAD")
-        correction = repo.parent.resolve() / "correction"
+        root = {"legacy": legacy, "custom": custom, "desktop": desktop, "outside": repo.parent.resolve()}[destination]
+        correction = root / "correction"
         git(repo, "worktree", "add", "-b", "correction", str(correction), base)
         return repo, args, base, correction
+
+    def test_verify_correction_requires_selected_physical_root(self):
+        for destination in ("outside", "custom", "desktop"):
+            with self.subTest(destination=destination):
+                with mock.patch.object(self, "run_cli", wraps=self.run_cli) as cli:
+                    repo, args, base, correction = self.make_correction_repo(destination=destination)
+                if destination == "desktop":
+                    desktop_env = cli.call_args_list[0].kwargs["env"]
+                    self.assertEqual(desktop_env["HOME"], str(repo.parent.resolve() / "desktop-home"))
+                    self.assertEqual(desktop_env["USERPROFILE"], desktop_env["HOME"])
+                output = correction / "src/a.py"
+                output.write_text("v = 2\n")
+                rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, correction))
+                self.assertEqual(rc, 1 if destination == "outside" else 0, (report, err))
+                self.assertEqual(report["status"], "invalid_correction_worktree" if destination == "outside" else "verified")
+                if destination == "custom":
+                    escape = correction.parent / "escape"
+                    escape.symlink_to(repo.parent.resolve(), target_is_directory=True)
+                    rc, report, err = self.run_cli(
+                        repo, *args, *dirty_correction_args(base, escape / "custom" / "correction")
+                    )
+                    self.assertEqual(rc, 1, (report, err))
+                    self.assertEqual(report["status"], "invalid_correction_worktree")
+
+    def test_verify_correction_rejects_renamed_worker_in_reserved_slot(self):
+        repo, args, base, _ = self.make_correction_repo(destination="custom")
+        rc, frontier, err = self.run_cli(repo, *args, "frontier")
+        self.assertEqual(rc, 0, (frontier, err))
+        worker = Path(frontier["active_worktrees"][0]["path"])
+        git(worker, "checkout", "-b", "correction-alias", base)
+        (worker / "src/a.py").write_text("v = 2\n")
+        rc, report, err = self.run_cli(repo, *args, *dirty_correction_args(base, worker))
+        self.assertEqual(rc, 1, (report, err))
+        self.assertEqual(report["status"], "invalid_correction_worktree")
 
     def test_verify_milestone_rejects_tree_object_before_writing_receipt(self):
         repo, args, base, _ = self.make_correction_repo()

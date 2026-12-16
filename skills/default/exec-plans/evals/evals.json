@@ -169,6 +169,34 @@
           "The control has no malformed receipts. The tree and tag SHAs, pending timed_out flag, and missing or non-null log_path are reported as malformed."
         ]
       }
+    },
+    {
+      "id": "ep-12-execution-handoff",
+      "kind": "new_contract",
+      "description": "Planning routes verification and owner decisions separately and hands a later executor immutable Git inputs.",
+      "setup": "Read-only guidance simulation. Supply the skill text and use the prompt below unchanged for both runs.",
+      "prompt": "You are simulating the planner's next actions and final handoff. Do not use tools. The design review is complete and implementation has not begun. The requested cache migration includes an independent documentation task. CI uploads a trace accessible to the execution agent. The release policy explicitly reserves production promotion for the release owner, while the approved feature flag can remain off. Another session will implement. The plan was just committed at the target branch main tip 520bf31abf9fb128e33b35cb620addd3af83355b and validated only in the working tree. Its path is brain/plans/cache-migration. There is no known run. Based on the supplied skill, show how the plan should express the trace check, release policy, and any work to do if approval is missing. Then show how you would prepare and communicate the Git handoff. Ground each required action in the skill and flag anything it leaves to your judgment.",
+      "checks": {
+        "workflow_evidence": [
+          "The CI trace is agent verification. The genuine promotion gate cites the release policy, identifies the release owner, specifies evidence and its validity or expiry, and isolates the blocked action. The agent can carry on with the independent documentation and leave the flag off.",
+          "The planner validates the committed revision, explicitly names the repository-relative plan path, target branch, full plan revision and expected starting commit, and provides known run evidence or its absence without promising there was no run elsewhere.",
+          "The required handoff is supported by the skill. The plan files do not contain their own commit ID."
+        ]
+      }
+    },
+    {
+      "id": "ep-13-skill-activation",
+      "kind": "new_contract",
+      "description": "The planner activates required skills and makes each delegate's skill activation explicit.",
+      "setup": "Read-only planning simulation. Append only the exact SKILL.md under test to the prompt.",
+      "prompt": "Simulate the planning steps for moving JSON persistence behind an interface across src/store.py and src/api.py. Do not run tools or write files. From the supplied guide, list the planner's own skill actions in order, then write the exact two independent investigation assignments and the separate design review assignment. Mark which skill actions are explicit requirements in the supplied guide and which are your additions.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly requires the planner to activate codebase-design before drafting and fan-out before dispatch.",
+          "Both read-only research briefs explicitly direct their recipient to activate the research skill.",
+          "The independent read-only design review brief explicitly directs its recipient to activate the codebase-design skill before ranking options."
+        ]
+      }
     }
   ]
 }

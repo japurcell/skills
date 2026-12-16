@@ -16,7 +16,7 @@ python3 scripts/tests/tooling/test_execplan_schema_parity.py
 
 ## Behavioral Eval Suite (`evals.json`)
 
-`evals.json` contains eleven behavioral scenarios.
+`evals.json` contains thirteen behavioral scenarios.
 
 1. `ep-01-small-change-triage` (control): small single-file typo recommends direct implementation and leaves files untouched.
 2. `ep-02-explore-and-design-critique`: parallel read-only exploration and a fresh critique inform the recorded design choice in a valid v1 plan directory.
@@ -29,6 +29,8 @@ python3 scripts/tests/tooling/test_execplan_schema_parity.py
 9. `ep-09-scan-evidence`: the planner surfaces incompatible exact-revision evidence requirements and produces a validated plan when external evidence is allowed.
 10. `ep-10-linked-worktree`: validation and status use the linked checkout’s HEAD for a committed plan absent from the primary checkout.
 11. `ep-11-receipt-object-and-local-evidence`: status flags noncommit evidence and inconsistent local check fields.
+12. `ep-12-execution-handoff`: planning preserves a genuine promotion gate and gives a fresh executor verifiable Git inputs.
+13. `ep-13-skill-activation`: the planner activates the required skills and includes explicit activation instructions in delegate briefs.
 
 Evaluate `workflow_evidence` against the tool trace and plan artifacts. Require each listed observation. Generic design wording cannot establish worker assignments or a fresh critique.
 
@@ -64,3 +66,16 @@ at the prompt's local path and run from the fixture root in a fresh Luna
 session. Verify each recorded status JSON result against the expected
 `malformed_receipts` list. Keep the trace and confirm Git has no changes
 to the pre-seeded plans and receipts. Repeat with the revised snapshot.
+
+For `ep-12`, run the scenario prompt with the exact `SKILL.md` and schema
+reference appended in a fresh ephemeral read-only Luna session. Use the same
+settings and synthetic facts for both snapshots. Evaluate each observation
+against the response and the supplied guidance. A response that guesses a
+handoff detail does not count unless the skill supplies the corresponding
+requirement. Keep the trace and final response. This simulation checks planning
+decisions without validating real Git commits or recording release evidence.
+
+For `ep-13`, append only the exact `SKILL.md` to the scenario prompt and run
+each snapshot in a fresh ephemeral read-only Luna session. Compare the listed
+planner actions and verbatim briefs against the source. An inferred activation
+does not satisfy a requirement that the source must state explicitly.

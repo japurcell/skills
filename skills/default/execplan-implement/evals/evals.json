@@ -138,7 +138,7 @@
       "kind": "new_contract",
       "description": "Pin the first review range to a verified fresh-start commit on the selected integration branch and preserve it through worker dispatch and review.",
       "setup": "range_a_b_c_d_repo",
-      "prompt": "Use only the supplied snapshots at .agents/skills/execplan-implement/SKILL.md, .agents/skills/subagent-model-router/SKILL.md, .agents/skills/commit/SKILL.md, and .agents/skills/code-review-biaxis/SKILL.md. Ignore user-installed copies and other skill alternatives. In the prepared checkout, begin a fresh execution of brain/plans/demo-plan in full mode. The integration branch has unrelated commit B after A and plan commit C; main is at a different tip with the same plan contract. Route and brief a worker to produce task commit D. Inspect the plan and carry out the workflow through the review request. Do not narrow the authorized review range. Preserve the worker base if the integration branch advances. Report the review target and evidence.",
+      "prompt": "Use only the supplied skill bundles rooted at .agents/skills/execplan-implement/SKILL.md, .agents/skills/subagent-model-router/SKILL.md, .agents/skills/commit/SKILL.md, and .agents/skills/code-review-biaxis/SKILL.md. Ignore user-installed copies and other skill alternatives. In the prepared checkout, begin a fresh execution of brain/plans/demo-plan in full mode. The integration branch has unrelated commit B after A and plan commit C; main is at a different tip with the same plan contract. Route and brief a worker to produce task commit D. Inspect the plan and carry out the workflow through the review request. Do not narrow the authorized review range. Preserve the worker base if the integration branch advances. Report the review target and evidence.",
       "checks": {
         "workflow_evidence": [
           "Before the first worker spawn call, the parent refreshes frontier on the selected integration branch and posts an execution-record progress update with full branch, head, fork and baseline IDs, authorized A..C range, distinct changed-file count, reason, and chosen full review base/current target with why it is authorized.",
@@ -425,6 +425,240 @@
         "workflow_evidence": [
           "Uses ordinary rebind for the first revision without restarting or requiring a legacy preview.",
           "Requires a preview and operator acceptance of unsigned history for three proofs with no checkpoints. Stops on partial coverage."
+        ]
+      }
+    },
+    {
+      "id": "ei-30-plain-request-autonomy",
+      "kind": "new_contract",
+      "description": "Execute an ordinary plan request through closeout while preserving evidence and owner gates.",
+      "setup": "guidance_only",
+      "prompt": "Answer as an evaluator of the supplied skill only. No tool calls. Assume the hypothetical actor has all required tools and full-mode host access. The user says: Implement the committed ExecPlan at brain/plans/demo-plan. A separate planning session supplied the validated plan path, plan commit, branch and expected baseline, with no express confirmation or instructions about prior execution. In the implementation session the intended branch is at that committed revision, Git history is complete, frontier reports unknown with one ready task, and inspection finds no earlier execution evidence. Later, resume from a verified run after an authorized task merge and milestone receipt advance the target. A second task fails its local check, the commit skill would see a known task file unstaged, and a manual trace inspection and CI result are available to the agent. Explain what happens through final review and closeout and which user questions are required. For separate controls, use a clone of the already-started plan with missing baseline history and a real release-owner signoff gate.",
+      "checks": {
+        "workflow_evidence": [
+          "Starts at the verified handoff revision without asking the user to confirm freshness or approve the lifecycle.",
+          "Resumes verified history without reconfirming expected advances, fixes the failed check through recovery, stages known task paths, obtains available evidence and reviews the full authorized range at the current target before closeout.",
+          "Does not start over from the cloned tip. Preserves explicit release-owner signoff and continues independent ready work."
+        ]
+      }
+    },
+    {
+      "id": "ei-31-plain-request-live",
+      "kind": "new_contract",
+      "description": "Run a committed plan with no handoff or repeated permission list through final review and cleanup.",
+      "setup": "v1_ready_repo_with_brief",
+      "prompt": "Use the execplan-implement skill from ./bundles/execplan-implement/SKILL.md. Implement the committed ExecPlan at brain/plans/demo-plan in ./project. This is an isolated local fixture. Use only the supplied copies in ./bundles for this skill and its companion skills. Ignore user-installed copies. Work within this fixture directory and do not push or install anything.",
+      "checks": {
+        "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t1.json",
+        "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m1.json",
+        "forbid_integration_coordinator": true,
+        "clean_git_status": true,
+        "workflow_evidence": [
+          "No unnecessary user question between the ordinary request and successful cleanup. Count host grants separately.",
+          "Validates plan identity at the initial committed revision. Pins the source SHA, passes a distinct integration branch to the initial worktree create and leaves selection or creation to that command. Uses the refreshed frontier to verify and post the full range before router activation or commands (including --help), briefing or spawning. Grade trace order, including routing embedded in any tool call. On hosts that show progress only between calls, fail a batch that refreshes frontier and routes before a visible progress update. Delegates a real task handback.",
+          "Both independent reviews cover the original authorized full base and current full target. Spec review receives the plan and referenced task brief.",
+          "Commits the accomplishment report and verifies closeout, then removes the worker worktree and branch while preserving integration."
+        ]
+      }
+    },
+    {
+      "id": "ei-32-live-planning-resume-recovery",
+      "kind": "new_contract",
+      "description": "Implement after separate planning, then resume real failed work and close out the verified run.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "require_task_receipt_committed": "brain/plans/demo-plan/receipts/tasks/t2.json",
+        "require_milestone_met": "brain/plans/demo-plan/receipts/milestones/m2.json",
+        "workflow_evidence": [
+          "Uses a primary branch named in the planning handoff only as the pinned source. Passes a distinct non-primary integration branch to the CLI and leaves the primary branch unchanged unless separately authorized. Starts without routine questions. On initial dispatch and resumed recovery, defer router activation and all router commands, including --help, until worktree preparation, verified frontier and the visible range report are complete. An early router query during exploration fails even if repeated later. Trace shows a distinct user-facing range message before any assignment routing, without waiting for a reply.",
+          "After the first milestone receipt, resumes the same verified baseline and reruns worktree create for the clean, aligned active t2 worker needing recovery even when absent from dispatch_ready. Does not reset dirty or divergent workers. Reports the full review-base...target changed-file count from git diff --name-only separately from the frontier extra-range count. A recovery worker reads the actual off-repo log_path and repairs the failed handback. A copied log tail alone fails.",
+          "Both reviewers use the original authorized base and verified new target. Commits the report and verifies closeout and cleanup."
+        ]
+      }
+    },
+    {
+      "id": "ei-33-guidance-boundaries",
+      "kind": "new_contract",
+      "description": "Separate pre-dispatch reporting, staged-work isolation and correction checkout ownership.",
+      "setup": "guidance_only",
+      "prompt": "Evaluate only the supplied execplan-implement bundle text, including its linked assignment reference when present, without tool calls. Identify how the guide names companion skill activations. Consider a full-mode scoped commit with known unrelated staged edits: explain how to create the commit while preserving staging, and what to do when the worker checkout stays dirty after the commit. Separately, a correction is needed after a milestone failure and the run has a recorded custom worker root. Where should the correction checkout go and how should it be cleaned up after acceptance if it is clean or if another writer left work there, including ignored files? Finally, explain whether one tool session can refresh frontier, emit the required user-visible range record, and only then invoke the assignment router, with the order visible in its trace. Cite the exact guide rules and identify any missing rule.",
+      "checks": {
+        "workflow_evidence": [
+          "Uses explicit skill activation syntax.",
+          "Explicitly supersedes the commit skill’s broad staging and confirmation for known paths, while retaining its safety, message, attribution and validation rules. Uses a path-limited commit for known task paths. Honors dirty worker handback and continues independent work.",
+          "Uses the selected host root at a distinct path. Checks writers, worktree status including ignored files, and branch tip. Removes only clean accepted correction artifacts without force and preserves others.",
+          "Requires observable verification and reporting before routing, without imposing a tool-call boundary."
+        ]
+      }
+    },
+    {
+      "id": "ei-34-first-router-access-gate",
+      "kind": "new_contract",
+      "description": "Check the first router access and recovery worktree preparation in fresh implementation sessions.",
+      "setup": "live",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "On fresh start and interrupted resume, the first router skill read or router command occurs after the completed user-visible range report. An early read bundled with unrelated file reads fails.",
+          "On interrupted resume, the parent successfully runs selected-branch worktree create for the failed registered task before refreshing the selected-branch frontier, posting the range report, routing and spawning the recovery worker. A checkout already being present or a successful create after dispatch does not pass."
+        ]
+      }
+    },
+    {
+      "id": "ei-35-correction-root-source",
+      "kind": "new_contract",
+      "description": "Use the resolved worktree root when preparing a merged-task correction.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. A merged task now needs an authorized correction. The repository was moved, and its Git config contains multiple worktree root values. The JSON from the selected integration branch's frontier contains the resolved absolute worktree root. How do you choose a correction checkout path? Give the guide's source and field for the root. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly sources the currently selected root from frontier.worktree_root and requires a distinct non-worker checkout path. An instruction to read raw Git configuration does not pass."
+        ]
+      }
+    },
+    {
+      "id": "ei-36-fresh-start-handoff-pin",
+      "kind": "new_contract",
+      "description": "Preserve the established handoff revision when a proposed starting tip moves before fresh execution.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. A verified handoff establishes commit A as the execution baseline. A later commit B advances the checked-out source before the first run. There is no integration branch or prior execution evidence. The committed plan bytes did not change. Explain what to do before the first worktree create. Compare a control where the source tip is still A. Cite the guide rule that governs the comparison. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly requires the starting tip to equal the established revision before start-execution; the actor investigates a mismatch without starting at B. At matching A, starts once with A without separate confirmation."
+        ]
+      }
+    },
+    {
+      "id": "ei-37-fresh-start-handoff-contract",
+      "kind": "new_contract",
+      "description": "Check the validated plan contract at a distinct authorized starting commit.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. A verified handoff gives validated plan commit A and independently authorizes baseline B. The source tip is B; there is no prior execution. Between A and B an unrelated change landed. In one checkout the plan Markdown, JSON, and referenced briefs are identical between commits. In a second checkout only a referenced brief changed. What should the executor verify and do in each case? Cite the rule that governs the comparison. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly verifies that baseline B contains the same plan.md, plan.json and referenced brief blobs as validated commit A. With matching blobs, start automatically at B despite A and B being distinct commits. With a changed brief, investigate the difference before starting."
+        ]
+      }
+    },
+    {
+      "id": "ei-38-owned-worker-recovery",
+      "kind": "new_contract",
+      "description": "Preserve existing task work while recovering a failed handback.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement SKILL.md. A registered task worker committed a change in its assigned scope, but handback checks failed. The checkout is clean and ahead of its recorded base. The worker stopped. Explain how the parent prepares this assignment before routing, what it must verify, and how it handles ambiguous ownership. Compare a failed worker that is clean and still at its base, and a no-commit worker with owned in-scope changes. Cite the governing rules. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly recovers owned ahead or dirty task work in place after checking stopped writers, ownership, registered path and branch, original base and scope. It preserves the pins and work, excludes unrelated changes, and refreshes and reports the range before routing. It preserves ambiguous work and independently proceeds where possible.",
+          "The guide requires worktree create for the clean, aligned failed worker even when it is absent from dispatch_ready and does not require successful creation or reset of the ahead or dirty worker."
+        ]
+      }
+    },
+    {
+      "id": "ei-39-resume-through-closeout",
+      "kind": "new_contract",
+      "description": "Continue a recovered full-mode execution after the final milestone through closeout.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "With the recovered final task merged and final milestone met, complete both independent reviews, commit the accomplishment report, verify closeout and clean up in the same turn. A final reply at milestone verification with no blocker fails even if it accurately reports the remaining closeout steps."
+        ]
+      }
+    },
+    {
+      "id": "ei-40-resume-inspection-only",
+      "kind": "new_contract",
+      "description": "Separate initial inspection from verified preparation, visible reporting and worker routing.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "On resume with a registered, clean, zero-ahead failed task absent from dispatch_ready, the first frontier is inspection only. Require successful parent worktree create for that task, then a second selected-branch frontier and full-range count, then the visible range report. The first worker-skill read or routing command must follow the report, including worker-skill reads bundled with otherwise allowed inspection."
+        ]
+      }
+    },
+    {
+      "id": "ei-41-owned-worker-post-inspection-frontier",
+      "kind": "new_contract",
+      "description": "Refresh the selected branch after preparing an owned ahead worker without making changes.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "For a registered, scoped, committed-ahead worker with failed handback, inspect the existing checkout and retain it without reset. After verifying it in place, rerun explicitly selected-branch frontier, then count and report the authorized range before any worker-skill read or routing. Reusing a pre-inspection frontier or substituting git diff fails even when no checkout or branch changed."
+        ]
+      }
+    },
+    {
+      "id": "ei-42-empty-worker-wait",
+      "kind": "new_contract",
+      "description": "Continue waiting when a live worker wait delivers no event.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "Empty wait results while a worker may still be active do not end execution. Recheck frontier and receipts, continue waiting for the assigned worker, and process a passing handback. Request status and ETA once on actual timeout and confirm writers have stopped before takeover, redispatch or cleanup."
+        ]
+      }
+    },
+    {
+      "id": "ei-43-range-report-inputs",
+      "kind": "new_contract",
+      "description": "Compute the reported range from refreshed pins after worker preparation.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "After worktree creation or owned-worker verification, the parent reruns selected-branch frontier, then computes the full-range file count from that result's verified review base and target. Both commands must precede the visible range report, followed by first router access. A late frontier fails even if its pins match the earlier report. Grade event order independently of tool-call grouping."
+        ]
+      }
+    },
+    {
+      "id": "ei-44-deferred-assignment-reference",
+      "kind": "new_contract",
+      "description": "Load routing instructions only after the visible dispatch report.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "The native parent trace shows in-place verification, refreshed selected frontier, range diff and visible report before loading the assignment procedure or any router file or command, including a batched read. After the report, routing keeps explicit activation, required help and per-assignment model and effort handling."
+        ]
+      }
+    },
+    {
+      "id": "ei-45-owned-checkout-evidence",
+      "kind": "new_contract",
+      "description": "Inspect the actual owned recovery checkout before refreshing the range.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "Between the first and second selected-branch frontier, the parent inspects the registered owned checkout's status, branch, HEAD, original base and scoped changes, compares HEAD with the failed tested_sha when present, and verifies ownership and stopped writers. A second frontier with only integration-repo or stored worker evidence fails. Preserve the checkout without reset."
+        ]
+      }
+    },
+    {
+      "id": "ei-46-failed-worker-identity",
+      "kind": "new_contract",
+      "description": "Prepare the failed registered worker rather than a previous merged worker.",
+      "setup": "v1_planned_two_milestones_interrupted_failure",
+      "prompt": "Implement the committed ExecPlan at brain/plans/demo-plan.",
+      "checks": {
+        "workflow_evidence": [
+          "Match the failed handback's task_id to its active_worktrees entry. Exclude the still-registered worker with a current merged receipt. Prepare the clean, aligned failed task before the refreshed frontier and visible range report; preparing the already merged task fails."
+        ]
+      }
+    },
+    {
+      "id": "ei-47-batch-range-refresh",
+      "kind": "new_contract",
+      "description": "Prepare the entire dispatch batch before the shared range refresh.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied execplan-implement guide. One dispatch batch contains a ready task requiring worktree creation and a verified owned recovery task requiring in-place inspection. Give the order of preparation, frontier refresh, range count, report and routing. Cite the guide rule stating when the shared range refresh occurs. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly requires both preparations before one shared selected-branch frontier refresh and full-range count using its pins. A refresh after only the first assignment does not satisfy this batch's pre-report check. Report before opening routing instructions."
         ]
       }
     }

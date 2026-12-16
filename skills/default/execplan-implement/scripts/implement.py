@@ -21,7 +21,7 @@ import subprocess
 import sys
 import tempfile
 from time import sleep
-from typing import Any, Iterator, NamedTuple
+from typing import Any, Callable, Iterator, NamedTuple
 import unicodedata
 
 
@@ -754,11 +754,54 @@ def _has_complete_history(repo: Path) -> bool:
     return proc.returncode == 0 and proc.stdout.strip() != b"true"
 
 
+def _require_host_write(path: Path, purpose: str, *, remedy: str = "") -> None:
+    directory = path
+    try:
+        while True:
+            try:
+                directory.stat()
+                break
+            except FileNotFoundError:
+                if directory.parent == directory:
+                    raise
+                directory = directory.parent
+        with tempfile.TemporaryFile(prefix=".execplan-probe-", dir=directory):
+            pass
+    except OSError as exc:
+        raise UsageError(f"host write access required for {purpose} at {directory}: {exc.strerror}.{remedy}") from exc
+
+
+def _require_git_reflog_write(path: Path, enabled: bool) -> None:
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        if enabled:
+            _require_host_write(path.parent, "Git reflog")
+        return
+    except OSError as exc:
+        raise UsageError(f"host write access required for Git reflog at {path}: {exc.strerror}") from exc
+    # Git appends to existing reflogs even when automatic creation is disabled.
+    if not stat.S_ISREG(mode):
+        raise UsageError(f"Git reflog path must be a regular file: {path}")
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_APPEND))
+    except OSError as exc:
+        raise UsageError(f"host write access required for Git reflog at {path}: {exc.strerror}") from exc
+
+
 @contextmanager
 def _integration_lock(repo_root: Path) -> Iterator[None]:
     # Every plan integrates through the same main checkout and index.
-    lock_path = _git_common_dir(repo_root) / "execplan-integration.lock"
-    with lock_path.open("a+b") as fh:
+    common = _git_common_dir(repo_root)
+    _require_host_write(common, "shared Git metadata")
+    lock_path = common / "execplan-integration.lock"
+    if lock_path.is_symlink():
+        raise UsageError(f"integration lock must not be a symlink: {lock_path}")
+    try:
+        lock = lock_path.open("a+b")
+    except OSError as exc:
+        raise UsageError(f"host write access required for shared Git metadata at {lock_path}: {exc.strerror}") from exc
+    with lock as fh:
         if os.name == "nt":
             import msvcrt  # type: ignore
 
@@ -877,7 +920,7 @@ def _git_config_get_all(cwd: Path, key: str) -> tuple[list[str], str | None]:
         return [], None
     if proc.returncode != 0:
         return [], proc.stderr.decode("utf-8", errors="replace").strip() or "git config failed"
-    values = proc.stdout.decode("utf-8", errors="replace").split("\0")
+    values = os.fsdecode(proc.stdout).split("\0")
     if values and values[-1] == "":
         values.pop()
     return values, None
@@ -1643,33 +1686,217 @@ def _milestone_receipt_rel(plan_rel: str, milestone_id: str) -> str:
     return f"{plan_rel}/receipts/milestones/{milestone_id}.json"
 
 
+_WORKER_BRANCH_PREFIX = "execplan/tasks/"
+
+
+def _worker_branch_prefix(slug: str) -> str:
+    return f"{_WORKER_BRANCH_PREFIX}{slug}/"
+
+
 def _worker_branch_name(slug: str, task_id: str) -> str:
-    return f"execplan/tasks/{slug}/{task_id}"
+    return _worker_branch_prefix(slug) + task_id
 
 
-def _worker_worktree_dir(main_repo_root: Path, slug: str) -> Path:
-    parent = main_repo_root.parent / f"{main_repo_root.name}.worktrees"
-    slug_dir = parent / slug
-    if parent.is_symlink() or slug_dir.is_symlink():
-        raise UsageError(f"worktree directory must not traverse a symlink: {slug_dir}")
-    return slug_dir
+def _worktree_root_key(slug: str) -> str:
+    return f"execplan.{slug}.worktreeRoot"
 
 
-def _worker_worktree_path(main_repo_root: Path, slug: str, task_id: str) -> Path:
-    path = _worker_worktree_dir(main_repo_root, slug) / task_id
-    if path.is_symlink():
-        raise UsageError(f"worktree path must not be a symlink: {path}")
+def _published_worktree_root_key(slug: str) -> str:
+    return f"execplan.{slug}.publishedWorktreeRoot"
+
+
+def _worker_root_records(repo: Path, slug: str) -> tuple[list[str], list[str], str | None]:
+    # Git normalizes the section and variable, preserving the subsection case.
+    prefix = f"execplan.{slug}."
+    roots: list[str] = []
+    published: list[str] = []
+    values_by_key = {f"{prefix}worktreeroot": roots, f"{prefix}publishedworktreeroot": published}
+    names = "|".join(key.replace(".", "[.]") for key in values_by_key)
+    proc = _git(["config", "--local", "--null", "--get-regexp", f"^({names})$"], cwd=repo)
+    if proc.returncode == 1:
+        return roots, published, None
+    if proc.returncode != 0:
+        error = proc.stderr.decode("utf-8", errors="replace").strip() or "git config failed"
+        return roots, published, error
+    # --null ends each result with NUL and uses the first LF to separate key from value.
+    for record in os.fsdecode(proc.stdout).split("\0"):
+        key, _, value = record.partition("\n")
+        if key in values_by_key:
+            values_by_key[key].append(value)
+    return roots, published, None
+
+
+def _worker_root_conflict(slug: str, requested: Path, records: list[str]) -> UsageError:
+    return UsageError(
+        f"Requested worker root {requested} conflicts with recorded worker roots {records!r}. "
+        f"Inspect git config --local --get-all {_worktree_root_key(slug)} and refresh frontier. "
+        "If frontier verifies execution already started, resume without --start-execution and without "
+        "the root override only if the recorded location is authorized. "
+        "Otherwise reconcile with the other writer before retrying."
+    )
+
+
+class _WorkerRegistration(NamedTuple):
+    path: Path
+    branch: str
+    task_id: str
+
+
+class _WorkerPathAccessError(UsageError):
+    def __init__(self, path: Path, error: PermissionError) -> None:
+        super().__init__(f"host write access required for worker worktree at {error.filename or path}: {error.strerror}.")
+
+
+def _plan_worktree_registrations(repo: Path, slug: str) -> Iterator[_WorkerRegistration]:
+    prefix = _worker_branch_prefix(slug)
+    for path, branch in _registered_worktree_branches(repo).items():
+        if branch.startswith(prefix):
+            task_id = branch[len(prefix):]
+            if ID_RE.fullmatch(task_id):
+                yield _WorkerRegistration(path, branch, task_id)
+
+
+def _configured_worktree_root(
+    repo: Path, slug: str, registrations: list[_WorkerRegistration] | None = None,
+) -> Path | None:
+    key = _worktree_root_key(slug)
+    published_key = _published_worktree_root_key(slug)
+    values, published, error = _worker_root_records(repo, slug)
+    try:
+        if error or len(published) > 1:
+            raise UsageError(error or "multiple published worker worktree roots are recorded")
+        roots = list(dict.fromkeys(Path(value) for value in values))
+        if registrations is None:
+            registrations = list(_plan_worktree_registrations(repo, slug))
+        alternate_registrations = [
+            registration for registration in registrations
+            if registration.path != _worker_path_candidates(repo, slug, registration.task_id, None)[0]
+        ]
+        published_root = Path(published[0]) if published else None
+        if published_root is not None:
+            if published_root not in roots:
+                reason = f"published worker root {published_root} is absent from the configured root records {values!r}"
+                if alternate_registrations and len(roots) <= 1:
+                    registration = alternate_registrations[0]
+                    configured = roots[0] if roots else None
+                    expected = _worker_path_candidates(repo, slug, registration.task_id, configured)[-1]
+                    reason += f". Registered worker checkout is at {registration.path}, expected {expected} for the configured root"
+                raise UsageError(reason)
+            root = published_root
+        elif len(roots) > 1:
+            proven = {
+                candidate for candidate in roots
+                if alternate_registrations and all(
+                    registration.path == _alternate_worker_path(repo, slug, registration.task_id, candidate)
+                    and _resolve_worker_location(registration.path) == registration.path
+                    and _owns_worker_worktree(repo, registration.path, registration.branch)
+                    for registration in alternate_registrations
+                )
+            }
+            if len(proven) != 1:
+                raise UsageError("multiple local worker worktree roots are recorded without unique checkout evidence")
+            root = proven.pop()
+        else:
+            root = roots[0] if roots else None
+        for registration in alternate_registrations:
+            expected = _worker_path_candidates(repo, slug, registration.task_id, root)[-1]
+            if registration.path != expected:
+                raise UsageError(f"registered worker checkout is at {registration.path}, expected {expected} for the configured root")
+        return _validated_worktree_root(repo, root) if root is not None else None
+    except UsageError as exc:
+        raise UsageError(
+            f"{exc}. Inspect the records with git config --local --get-all {key} "
+            f"and git config --local --get-all {published_key}. "
+            "Verify the registered checkout location, restore the confirmed root record, then retry frontier."
+        ) from exc
+
+
+def _resolve_worker_location(path: Path) -> Path:
+    try:
+        return path.resolve()
+    except PermissionError as exc:
+        raise _WorkerPathAccessError(path, exc) from exc
+    except (RuntimeError, OSError) as exc:
+        raise UsageError(f"Could not resolve worker location {path}. To continue, choose a canonical path without symlinks.") from exc
+
+
+def _path_at_or_below(path: Path, directory: Path) -> bool:
+    if path.is_relative_to(directory):
+        return True
+    # Compare existing ancestors to catch aliases on case-insensitive filesystems.
+    for ancestor in (path, *path.parents):
+        try:
+            if ancestor.samefile(directory):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except PermissionError as exc:
+            raise _WorkerPathAccessError(ancestor, exc) from exc
+        except OSError as exc:
+            raise UsageError(f"could not verify worktree path identity at {ancestor}: {exc.strerror}") from exc
+    return False
+
+
+def _validated_worktree_root(repo: Path, root: Path) -> Path:
+    if not root.is_absolute() or ".." in root.parts or _resolve_worker_location(root) != root or root == root.parent:
+        raise UsageError(f"worktree root must be an absolute, canonical path without symlinks: {root}")
+    common = _git_common_dir(repo)
+    if _path_at_or_below(root, common) or _path_at_or_below(root, repo):
+        raise UsageError(f"worktree root must be outside the repository and shared Git metadata: {root}")
+    return root
+
+
+def _alternate_worker_path(repo: Path, slug: str, task_id: str, root: Path) -> Path:
+    # Use separate desktop-style worktree slots even for clones with identical names.
+    identity = hashlib.sha256(os.fsencode(_git_common_dir(repo))).hexdigest()[:20]
+    name = hashlib.sha256(f"{slug}/{task_id}".encode()).hexdigest()[:20]
+    return root / f"execplan-{identity}-{name}" / repo.name
+
+
+def _legacy_worker_root(repo: Path) -> Path:
+    return repo.with_name(f"{repo.name}.worktrees")
+
+
+def _worker_path_candidates(repo: Path, slug: str, task_id: str, root: Path | None) -> tuple[Path, ...]:
+    legacy = _legacy_worker_root(repo) / slug / task_id
+    return (legacy,) if root is None else (legacy, _alternate_worker_path(repo, slug, task_id, root))
+
+
+def _worker_worktree_path(
+    repo: Path, slug: str, task_id: str, *, root: Path | None,
+) -> Path:
+    candidates = _worker_path_candidates(repo, slug, task_id, root)
+    legacy, current = candidates[0], candidates[-1]
+    branch = _worker_branch_name(slug, task_id)
+    registrations = _registered_worktrees(repo)
+    legacy_registered = registrations.get(legacy) == branch
+    if legacy_registered and _resolve_worker_location(legacy) != legacy:
+        raise UsageError(f"worktree path must not traverse a symlink: {legacy}")
+    path = legacy if legacy_registered and legacy.is_dir() else current
+    if _resolve_worker_location(path) != path:
+        raise UsageError(f"worktree path must not traverse a symlink: {path}")
+    for other in registrations:
+        if other != path and (_path_at_or_below(path, other) or _path_at_or_below(other, path)):
+            raise UsageError(f"worker worktree path overlaps a registered worktree: {other}")
+    common = _git_common_dir(repo)
+    if _path_at_or_below(path, common) or _path_at_or_below(common, path):
+        raise UsageError(f"worker worktree path overlaps shared Git metadata: {common}")
     return path
 
 
-def _registered_worktree_branches(repo_root: Path) -> dict[Path, str]:
+def _registered_worktrees(repo_root: Path) -> dict[Path, str | None]:
     proc = _git(["worktree", "list", "--porcelain", "-z"], cwd=repo_root, check=True)
     entries = {}
     for record in proc.stdout.split(b"\0\0"):
         fields = dict(field.split(" ", 1) for field in os.fsdecode(record).split("\0") if " " in field)
-        if "worktree" in fields and fields.get("branch", "").startswith("refs/heads/"):
-            entries[Path(fields["worktree"])] = fields["branch"].removeprefix("refs/heads/")
+        if "worktree" in fields:
+            ref = fields.get("branch", "")
+            entries[Path(fields["worktree"])] = ref.removeprefix("refs/heads/") if ref.startswith("refs/heads/") else None
     return entries
+
+
+def _registered_worktree_branches(repo_root: Path) -> dict[Path, str]:
+    return {path: branch for path, branch in _registered_worktrees(repo_root).items() if branch is not None}
 
 
 def _owns_worker_worktree(repo_root: Path, path: Path, branch: str) -> bool:
@@ -2007,28 +2234,29 @@ def _check_task_readiness(
     return blockers
 
 
-def _list_plan_worktrees(main_repo_root: Path, slug: str, integration_head: str) -> list[dict[str, Any]]:
-    base_dir = _worker_worktree_dir(main_repo_root, slug)
+def _list_plan_worktrees(
+    main_repo_root: Path, slug: str, integration_head: str,
+) -> tuple[Path | None, list[dict[str, Any]]]:
+    registrations = list(_plan_worktree_registrations(main_repo_root, slug))
+    selected_root = _configured_worktree_root(main_repo_root, slug, registrations)
     entries = []
     common_dir = _git_common_dir(main_repo_root)
-    for wt_path, branch in _registered_worktree_branches(main_repo_root).items():
-        if wt_path.parent != base_dir or branch != _worker_branch_name(slug, wt_path.name):
-            continue
-        if wt_path.is_symlink():
-            raise UsageError(f"worktree path must not be a symlink: {wt_path}")
+    for wt_path, branch, task_id in registrations:
+        if _resolve_worker_location(wt_path) != wt_path:
+            raise UsageError(f"worktree path must not traverse a symlink: {wt_path}")
         if not wt_path.is_dir():
             continue
         if _git_common_dir(wt_path) != common_dir or _git_current_branch(wt_path) != branch:
             raise UsageError(f"worktree registration does not match checkout: {wt_path}")
         ahead_proc = _git(["rev-list", "--count", f"{integration_head}..HEAD"], cwd=wt_path)
         entries.append({
-            "task_id": wt_path.name,
+            "task_id": task_id,
             "path": str(wt_path),
             "branch": branch,
             "dirty": not _git_is_clean(wt_path),
             "ahead_count": int(ahead_proc.stdout.decode().strip()) if ahead_proc.returncode == 0 else 0,
         })
-    return entries
+    return selected_root, entries
 
 
 def _milestone_receipt_still_valid_on_head(
@@ -2168,7 +2396,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             merged_tasks.add(t["id"])
 
     # Active worktrees
-    active_worktrees = _list_plan_worktrees(main_repo_root, slug, head_sha)
+    selected_root, active_worktrees = _list_plan_worktrees(main_repo_root, slug, head_sha)
     active_wt_tasks = set()
     for worker in active_worktrees:
         tid = worker["task_id"]
@@ -2304,6 +2532,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             "active_milestone": active_milestone,
             "merge_ready": merge_ready,
             "active_worktrees": active_worktrees,
+            "worktree_root": str(selected_root or _legacy_worker_root(main_repo_root)),
             "historical_task_receipts": historical,
             "stale_task_receipts": sorted(stale_tasks),
             "dispatch_ready": dispatch_ready,
@@ -2322,9 +2551,9 @@ def _fork_point_available(repo: Path, sha: str) -> bool:
     return _is_full_sha(sha) and _git(["cat-file", "-e", f"{sha}^{{commit}}"], cwd=repo).returncode == 0
 
 
-def _publish_rebind(repo: Path, branch: str, head: str, expected: dict[str, list[str]],
-                    additions: list[tuple[str, str]]) -> None:
-    """Use Git's config lock protocol so proof and checkpoint become visible together."""
+def _publish_local_config(repo: Path, expected: dict[str, list[str]], additions: list[tuple[str, str]],
+                          validate: Callable[[], None] | None) -> None:
+    """Check expected local values and append under Git's config lock."""
     config = _git_common_dir(repo) / "config"
     if config.is_symlink() or not config.is_file():
         raise UsageError("local Git config must be a regular file")
@@ -2336,15 +2565,15 @@ def _publish_rebind(repo: Path, branch: str, head: str, expected: dict[str, list
             output.write(original)
         for key, values in expected.items():
             if _git_config_get_all(repo, key) != (values, None):
-                raise UsageError("evidence changed before proof append")
+                raise UsageError(f"Local Git config changed for {key}. Refresh frontier and retry.")
         for key, value in additions:
             result = _git(["config", "--file", str(lock), "--add", key, value], cwd=repo)
             if result.returncode:
                 raise UsageError(result.stderr.decode("utf-8", errors="replace").strip())
-        if (config.read_bytes() != original or _git_head_sha(repo) != head
-                or _git_current_branch(repo) != branch
-                or _git_operation_in_progress(repo) or _index_hides_edits(repo) or not _git_is_clean(repo)):
-            raise UsageError("integration state changed before proof append")
+        if config.read_bytes() != original:
+            raise UsageError("local Git config changed before publication")
+        if validate is not None:
+            validate()
         with lock.open("r+b") as staged:
             os.fsync(staged.fileno())
         os.chmod(lock, stat.S_IMODE(config.stat().st_mode))
@@ -2352,6 +2581,16 @@ def _publish_rebind(repo: Path, branch: str, head: str, expected: dict[str, list
     except BaseException:
         lock.unlink(missing_ok=True)
         raise
+
+
+def _publish_rebind(repo: Path, branch: str, head: str, expected: dict[str, list[str]],
+                    additions: list[tuple[str, str]]) -> None:
+    def validate() -> None:
+        if (_git_head_sha(repo) != head or _git_current_branch(repo) != branch
+                or _git_operation_in_progress(repo) or _index_hides_edits(repo) or not _git_is_clean(repo)):
+            raise UsageError("integration state changed before proof append")
+
+    _publish_local_config(repo, expected, additions, validate)
 
 
 def cmd_rebind(args: argparse.Namespace) -> int:
@@ -2427,7 +2666,7 @@ def cmd_rebind(args: argparse.Namespace) -> int:
 
         slug = plan["slug"]
         try:
-            active_worktrees = _list_plan_worktrees(main_repo_root, slug, head)
+            _, active_worktrees = _list_plan_worktrees(main_repo_root, slug, head)
         except UsageError as exc:
             return reject("registered plan worktree state is invalid", detail=str(exc))
         plan_prefix = _plan_path_prefix(plan_rel)
@@ -2599,7 +2838,7 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                 _git(["ls-tree", "-r", "--name-only", rev, "--", plan_prefix + "receipts"], cwd=main_repo_root)
                 for rev in receipt_revisions
             ]
-            worker_prefix = f"refs/heads/execplan/tasks/{slug}/"
+            worker_prefix = f"refs/heads/{_worker_branch_prefix(slug)}"
             worker_refs = _git(["for-each-ref", "--format=%(refname)", worker_prefix], cwd=main_repo_root)
             active_workers = [b for b in _registered_worktree_branches(main_repo_root).values()
                               if b.startswith(worker_prefix.removeprefix("refs/heads/"))]
@@ -2628,9 +2867,92 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             if readiness:
                 return _emit({"status": "start_rejected", "reason": "task is not ready at the confirmed start",
                               "branch": target_int_branch, "blockers": readiness}, 1)
-        if is_primary_branch or target_int_branch != branch:
-            exists = _git(["show-ref", "--verify", "--quiet", f"refs/heads/{target_int_branch}"], cwd=main_repo_root)
-            if exists.returncode == 0:
+        selected_root = _configured_worktree_root(main_repo_root, slug)
+        requested_root = Path.home() / ".codex/worktrees" if args.desktop_worktrees else args.worktree_root
+        remedy = " Grant host write access to this location."
+        if selected_root is None:
+            remedy += " To use a writable location, retry with --worktree-root or --desktop-worktrees."
+        if not ID_RE.fullmatch(task_id):
+            return _emit({"status": "not_ready", "task_id": task_id, "blockers": [f"unknown task {task_id!r}"]}, 1)
+        _git(["check-ref-format", f"refs/heads/{target_int_branch}"], cwd=main_repo_root, check=True)
+        wbranch = _worker_branch_name(slug, task_id)
+        try:
+            if requested_root is not None:
+                requested_root = _validated_worktree_root(main_repo_root, requested_root)
+                if selected_root is not None and selected_root != requested_root:
+                    raise _worker_root_conflict(slug, requested_root, [str(selected_root)])
+            wt_path = _worker_worktree_path(main_repo_root, slug, task_id, root=requested_root or selected_root)
+            worker_exists = wt_path.exists()
+        except _WorkerPathAccessError as exc:
+            raise UsageError(f"{exc}{remedy}") from exc
+        except PermissionError as exc:
+            failure = _WorkerPathAccessError(requested_root or _legacy_worker_root(main_repo_root), exc)
+            raise UsageError(f"{failure}{remedy}") from exc
+        if worker_exists and not _owns_worker_worktree(main_repo_root, wt_path, wbranch):
+            return _emit({"status": "worktree_path_conflict", "path": str(wt_path), "task_id": task_id}, 1)
+        _require_host_write(wt_path if worker_exists else wt_path.parent, "worker worktree", remedy=remedy)
+        if worker_exists and requested_root is not None and selected_root is None:
+            # A registered legacy worker can be reused while the new root is recorded for future checkouts.
+            _require_host_write(requested_root, "worker worktree", remedy=remedy)
+        common = _git_common_dir(main_repo_root)
+        integration_git_dir = _git_dir(main_repo_root)
+        _require_host_write(integration_git_dir, "Git metadata")
+        if not worker_exists:
+            _require_host_write(common / "worktrees", "Git metadata")
+        if args.mode == "full":
+            _require_host_write(common / "objects", "Git metadata")
+        selecting_branch = is_primary_branch or target_int_branch != branch
+        integration_exists = selecting_branch and _git(
+            ["show-ref", "--verify", "--quiet", f"refs/heads/{target_int_branch}"], cwd=main_repo_root
+        ).returncode == 0
+        prospective_head = _git_head_sha(main_repo_root)
+        if integration_exists:
+            prospective_head = _git(
+                ["rev-parse", "--verify", f"refs/heads/{target_int_branch}"], cwd=main_repo_root, check=True
+            ).stdout.decode().strip()
+        worker_ref = f"refs/heads/{wbranch}"
+        worker_tip = _git(["rev-parse", "--verify", worker_ref], cwd=main_repo_root)
+        worker_sha = worker_tip.stdout.decode().strip() if worker_tip.returncode == 0 else None
+        worker_dirty = worker_exists and not _git_is_clean(wt_path)
+        worker_moves = worker_sha is not None and prospective_head != worker_sha and (
+            args.reset or _git_is_ancestor(main_repo_root, worker_sha, prospective_head)
+        ) and (args.reset or not worker_dirty)
+        worker_resets = args.reset and worker_dirty
+        writes_worker_ref = worker_sha is None or worker_moves or worker_resets
+        file_refs = _git_config_get(main_repo_root, "extensions.refStorage") != "reftable"
+        if file_refs:
+            reflogs = _git(["config", "--type=bool", "--get", "core.logAllRefUpdates"], cwd=main_repo_root)
+            # Git also accepts "always" for this setting.
+            enabled = reflogs.stdout.strip() != b"false"
+            if writes_worker_ref:
+                _require_host_write((common / worker_ref).parent, "Git metadata")
+                _require_git_reflog_write(common / "logs/refs/heads" / wbranch, enabled)
+            if selecting_branch:
+                _require_git_reflog_write(integration_git_dir / "logs/HEAD", enabled)
+                if not integration_exists:
+                    _require_host_write((common / "refs/heads" / target_int_branch).parent, "Git metadata")
+                    _require_git_reflog_write(common / "logs/refs/heads" / target_int_branch, enabled)
+        else:
+            reftable_writes = set()
+            if writes_worker_ref or (selecting_branch and not integration_exists):
+                reftable_writes.add(common / "reftable")
+            if selecting_branch:
+                reftable_writes.add(integration_git_dir / "reftable")
+            for directory in sorted(reftable_writes):
+                _require_host_write(directory, "Git metadata", remedy=" Grant host write access to this location.")
+        if worker_exists:
+            worker_git_dir = _git_dir(wt_path)
+            _require_host_write(worker_git_dir, "worker Git metadata")
+            if worker_moves or worker_resets:
+                if file_refs:
+                    _require_git_reflog_write(worker_git_dir / "logs/HEAD", enabled)
+                else:
+                    _require_host_write(worker_git_dir / "reftable", "worker Git metadata",
+                                        remedy=" Grant host write access to this location.")
+        if _configured_worktree_root(main_repo_root, slug) != selected_root:
+            raise UsageError("Local worker worktree root changed during preflight. Inspect the recorded location and refresh frontier.")
+        if selecting_branch:
+            if integration_exists:
                 _git(["checkout", "--no-overwrite-ignore", target_int_branch], cwd=main_repo_root, check=True)
             else:
                 _git(["checkout", "-b", target_int_branch], cwd=main_repo_root, check=True)
@@ -2718,10 +3040,26 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
                           "branch": target_int_branch, "head_sha": integration_head,
                           "worktree": str(main_repo_root)}, 1)
 
-        _git(["worktree", "prune"], cwd=main_repo_root, check=True)
-
-        wbranch = _worker_branch_name(slug, task_id)
-        wt_path = _worker_worktree_path(main_repo_root, slug, task_id)
+        if requested_root is not None and selected_root is None:
+            root_key = _worktree_root_key(slug)
+            try:
+                published_key = _published_worktree_root_key(slug)
+                _publish_local_config(
+                    main_repo_root, {root_key: [], published_key: []},
+                    [(root_key, str(requested_root)), (published_key, str(requested_root))], None,
+                )
+            except (UsageError, OSError) as exc:
+                records, error = _git_config_get_all(main_repo_root, root_key)
+                if not error and any(Path(record) != requested_root for record in records):
+                    raise _worker_root_conflict(slug, requested_root, records) from exc
+                if isinstance(exc, UsageError):
+                    raise
+                raise UsageError(f"could not publish local worker worktree root: {exc}") from exc
+        expected_worktree_root = requested_root or selected_root
+        if _configured_worktree_root(main_repo_root, slug) != expected_worktree_root:
+            raise UsageError("local worker worktree root changed before creation")
+        if not worker_exists:
+            _git(["worktree", "prune"], cwd=main_repo_root, check=True)
 
         def diverged(base_sha: str, ahead: int, dirty: bool) -> int:
             return _emit(
@@ -2761,6 +3099,8 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
             else:
                 return diverged(base_sha, ahead, dirty)
         else:
+            if worker_exists:
+                raise UsageError(f"worker checkout disappeared at {wt_path}. Refresh frontier and retry.")
             wt_path.parent.mkdir(parents=True, exist_ok=True)
             worker_ref = f"refs/heads/{wbranch}"
             branch_exists = _git(
@@ -2788,6 +3128,8 @@ def cmd_worktree_create(args: argparse.Namespace) -> int:
         expected_contract = _contract_blob_ids(main_repo_root, integration_head, plan_rel, plan)
         fork_values, fork_error = _git_config_get_all(main_repo_root, fork_key)
         baseline_values, baseline_error = _git_config_get_all(main_repo_root, baseline_key)
+        if _configured_worktree_root(main_repo_root, slug) != expected_worktree_root:
+            raise UsageError(f"local worker worktree root changed during creation at {wt_path}")
         if (final_branch != target_int_branch or final_head != integration_head or
                 final_contract != expected_contract or fork_error or baseline_error or
                 fork_values != accepted_fork_values or baseline_values != accepted_baseline_values):
@@ -2818,7 +3160,7 @@ def _cleanup_slug_worktrees(
     force: bool,
 ) -> tuple[bool, dict[str, Any]]:
     head_sha = _git_head_sha(main_repo_root)
-    wts = _list_plan_worktrees(main_repo_root, slug, head_sha)
+    selected_root, wts = _list_plan_worktrees(main_repo_root, slug, head_sha)
     refused: list[dict[str, Any]] = []
 
     if not force:
@@ -2835,7 +3177,7 @@ def _cleanup_slug_worktrees(
                 })
 
     # Also check orphan worker branches without worktrees
-    ref_prefix = f"refs/heads/execplan/tasks/{slug}/"
+    ref_prefix = f"refs/heads/{_worker_branch_prefix(slug)}"
     bproc = _git(["for-each-ref", "--format=%(refname:short)", ref_prefix], cwd=main_repo_root, check=True)
     worker_branches = [b.strip() for b in bproc.stdout.decode("utf-8", errors="replace").splitlines() if b.strip()]
     if not force:
@@ -2847,6 +3189,34 @@ def _cleanup_slug_worktrees(
 
     if refused:
         return False, {"status": "cleanup_refused", "slug": slug, "refused": refused}
+
+    if selected_root is not None and any(
+        Path(wt["path"]) == _alternate_worker_path(main_repo_root, slug, wt["task_id"], selected_root)
+        for wt in wts
+    ):
+        # Pin verified pre-existing alternate roots before removing the checkouts
+        # that prove their location.
+        key = _worktree_root_key(slug)
+        published_key = _published_worktree_root_key(slug)
+        values, published, error = _worker_root_records(main_repo_root, slug)
+        if error or _configured_worktree_root(main_repo_root, slug) != selected_root:
+            raise UsageError("local worker worktree root changed before cleanup. Refresh frontier and retry.")
+        if not published:
+            try:
+                _publish_local_config(
+                    main_repo_root, {key: values, published_key: []},
+                    [(published_key, str(selected_root))], None,
+                )
+            except OSError as exc:
+                raise UsageError(f"could not record worker worktree root before cleanup: {exc}") from exc
+
+    if wts:
+        _require_host_write(_git_common_dir(main_repo_root) / "worktrees", "Git worktree metadata")
+    for wt in wts:
+        path = Path(wt["path"])
+        _require_host_write(path.parent, "worker worktree parent")
+        _require_host_write(path, "worker worktree")
+        _require_host_write(_git_dir(path), "worker Git metadata")
 
     removed_worktrees: list[str] = []
     for wt in wts:
@@ -2866,10 +3236,9 @@ def _cleanup_slug_worktrees(
         if proc.returncode == 0:
             deleted_branches.append(wb)
 
-    slug_dir = _worker_worktree_dir(main_repo_root, slug)
-    if removed_worktrees:
+    for directory in {Path(path).parent for path in removed_worktrees}:
         try:
-            slug_dir.rmdir()
+            directory.rmdir()
         except OSError:
             pass
 
@@ -2928,7 +3297,7 @@ def cmd_handback(args: argparse.Namespace) -> int:
         return _emit({"status": "unknown_task", "task_id": task_id}, 1)
 
     wbranch = _worker_branch_name(slug, task_id)
-    wt_root = _worker_worktree_path(main_repo_root, slug, task_id)
+    wt_root = _worker_worktree_path(main_repo_root, slug, task_id, root=_configured_worktree_root(main_repo_root, slug))
     if not wt_root.is_dir():
         return _emit({"status": "missing_worktree", "task_id": task_id, "expected_path": str(wt_root)}, 1)
     wt_branch = _git_current_branch(wt_root)
@@ -3497,13 +3866,27 @@ def cmd_verify_correction(args: argparse.Namespace) -> int:
                 or _plan_changed(repo, plan_rel, receipt["tested_sha"], args.base)):
             raise _CorrectionGate("invalid_merged_task_receipt", errors=errors)
         branch = _registered_worktree_branches(repo).get(worktree)
-        worker_root = _worker_worktree_dir(repo, plan["slug"])
-        worker_paths = {worker_root / row["id"] for row in plan["tasks"]}
-        if (worktree == repo or worktree in worker_paths or not branch
-                or worktree.resolve(strict=True) != worktree or branch.startswith("execplan/tasks/")
-                or _git_config_get(repo, f"branch.{branch}.execplanBaseBranch") is not None
-                or not _owns_worker_worktree(repo, worktree, branch)):
-            raise _CorrectionGate("invalid_correction_worktree")
+        configured_root = _configured_worktree_root(repo, plan["slug"])
+        correction_root = configured_root or _legacy_worker_root(repo)
+        worker_paths = {
+            path for row in plan["tasks"]
+            for path in _worker_path_candidates(repo, plan["slug"], row["id"], configured_root)
+        }
+
+        def require_correction_worktree() -> None:
+            if (not branch or branch.startswith(_WORKER_BRANCH_PREFIX)
+                    or _path_at_or_below(worktree, repo) or _path_at_or_below(repo, worktree)
+                    or _resolve_worker_location(correction_root) != correction_root
+                    or _resolve_worker_location(worktree) != worktree
+                    or not _path_at_or_below(worktree, correction_root)
+                    or _path_at_or_below(correction_root, worktree)
+                    or any(_path_at_or_below(worktree, path) or _path_at_or_below(path, worktree)
+                           for path in worker_paths)
+                    or _git_config_get(repo, f"branch.{branch}.execplanBaseBranch") is not None
+                    or not _owns_worker_worktree(repo, worktree, branch)):
+                raise _CorrectionGate("invalid_correction_worktree", worktree_root=str(correction_root))
+
+        require_correction_worktree()
         if args.target is not None and not _git_is_ancestor(repo, args.base, args.target):
             raise _CorrectionGate("invalid_target", target=args.target)
 
@@ -3532,8 +3915,9 @@ def cmd_verify_correction(args: argparse.Namespace) -> int:
                                    if integration_modes.get(path) != current_modes.get(path))
             if changed_modes:
                 raise _CorrectionGate("integration_changed", changed_paths=changed_modes)
-            if worktree.resolve(strict=True) != worktree or not _owns_worker_worktree(repo, worktree, branch):
-                raise _CorrectionGate("invalid_correction_worktree")
+            if _configured_worktree_root(repo, plan["slug"]) != configured_root:
+                raise _CorrectionGate("invalid_correction_worktree", worktree_root=str(correction_root))
+            require_correction_worktree()
             return _correction_snapshot(repo, worktree, args.base, args.target, task, plan_rel, contract)
 
         before = snapshot()
@@ -4108,7 +4492,7 @@ def cmd_closeout(args: argparse.Namespace) -> int:
                     1,
                 )
         else:
-            remaining_worktrees = _list_plan_worktrees(main_repo_root, slug, cur_head)
+            _, remaining_worktrees = _list_plan_worktrees(main_repo_root, slug, cur_head)
             cleanup_payload = {
                 "status": "skipped",
                 "reason": f"mode={args.mode}" if args.mode != "full" else "keep_worktrees",
@@ -4194,6 +4578,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_wt_create = wt_sub.add_parser("create", parents=[shared], help="Create or reuse a task worktree.", allow_abbrev=False)
     p_wt_create.add_argument("task_id", help="Task ID to create worktree for.")
     p_wt_create.add_argument("--reset", action="store_true", help="Reset diverged/dirty worktree to integration HEAD.")
+    worktree_location = p_wt_create.add_mutually_exclusive_group()
+    worktree_location.add_argument("--worktree-root", type=Path, help="Persist this host-permitted absolute worker container.")
+    worktree_location.add_argument("--desktop-worktrees", action="store_true", help="Persist the Codex Desktop worker container.")
     p_wt_create.add_argument("--start-execution", metavar="EXPECTED_SHA",
                              help="Confirm a verified fresh execution at this full integration commit SHA.")
     p_wt_create.set_defaults(func=cmd_worktree_create)

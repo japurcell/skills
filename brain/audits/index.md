@@ -8,3 +8,4 @@
 
 - [Skill CLI audit, todo 58](2026-12-14-skill-cli.md)
 - [Skill CLI improvements, todo 59](59-skill-cli/index.md)
+- [Why ExecPlan implementation asks for permission](2026-12-16-execplan-autonomy.md)
