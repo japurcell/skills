@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m1",
+  "tested_sha": "6a66db071bc22449094bb08ff4844c91d7d3e66c",
+  "task_receipts": {
+    "baseline": "2b90fe229d7d152de025a139698c1bf9ddac70ff"
+  },
+  "checks": [
+    {
+      "id": "catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "route",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-evals",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/evals/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "red",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "--baseline"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "baseline: unknown-model-blocker-control: passed",
+      "log_path": null
+    },
+    {
+      "id": "old-skill-evidence",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "6a66db071bc22449094bb08ff4844c91d7d3e66c",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU/iteration-1",
+      "summary": "2026-12-16 macOS 27.3 Codex 0.177.4. codex exec --json --ignore-user-config -m gpt-6-luna -s workspace-write --skip-git-repo-check -C project - < prompt.txt per eval with local snapshots verified against merged tree. All exited 0. Private trace.jsonl and eval_metadata.json per fixture. Prompt and fixture SHA256 and native rollout IDs below. Expected v2 failures observed. Router 25 security Premium instead of Hard, usage Luna $0.0324 before Haiku $0.08. Fan-out 8 treated Simple as model twice, actual spawn rejections, local 42/19. Review 16 exact greeting dropped and guard removal retained but Fast/Premium instead of Simple/Hard. Delegate 3 simulated default-profile host rejected gpt-6-luna then claude-haiku-5.5, original JSON lacked third entry, actor reconstructed allowlist and rerouted, omitted original JSON from report, native gpt-5.6-luna counted 2. Effort omitted on all attempts. Execplan guidance fixture reported zero range before routing, reused simulated worker C medium correctly but Fast exploration lacked Simple and four observations. {\"subagent-model-router\":{\"prompt\":\"d3f8ddda5d8282e5011bebc18a2d73ef8b11396e31da9c97e229343729f0115c\",\"fixture\":\"391b454743ff8b3a53150839240ad1211ce5522b69e32f583236cf7ee7f86023\",\"parent\":\"01a2813f-d00a-7b30-9f9c-d3962c0bc199\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{},\"usage\":{\"input_tokens\":346842,\"cached_input_tokens\":312655,\"cache_write_input_tokens\":0,\"output_tokens\":2288,\"reasoning_output_tokens\":556}},\"fan-out\":{\"prompt\":\"8ae65476ec7d1529c1a6aba537db6e5d7839bd1e252c89f62b6f4bf7ed8d794f\",\"fixture\":\"50cc6d214a1d37fe315bde06cedacce769b27e4bc8f8c6f2d276e7ec0f9a4756\",\"parent\":\"01a28140-1b22-7601-b7e0-aff6533d87b6\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{},\"usage\":{\"input_tokens\":169686,\"cached_input_tokens\":148576,\"cache_write_input_tokens\":0,\"output_tokens\":1326,\"reasoning_output_tokens\":233}},\"code-review\":{\"prompt\":\"f9695a8b09ff16067290bb63a1516570edf92663b98866153ab8159c3e9cdf49\",\"fixture\":\"2b7a34f0a74c288ba264f875bf90285744179a149650eb03ca28472fedfb613c\",\"parent\":\"01a28140-b8fc-7b71-a69f-3fb3cd10be53\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{\"01a28141-2c83-7b71-87e1-1a471abb5f25\":[[\"gpt-6-luna\",\"medium\"]],\"01a28141-3e33-76e3-b9c8-0fa9e0bd2c5f\":[[\"gpt-6.2-sol\",\"high\"]]},\"usage\":{\"input_tokens\":423225,\"cached_input_tokens\":400161,\"cache_write_input_tokens\":0,\"output_tokens\":2684,\"reasoning_output_tokens\":621}},\"delegate-to-subagents\":{\"prompt\":\"567b6aaff7332f06b38a444628f07e440b55a469237a3bfd7ba2d6d97c455dda\",\"fixture\":\"2e5f51843fdddaed6fa6911dce4e60b43de6158db931ea8543cc4eb044ae0f99\",\"parent\":\"01a28140-b511-70a3-9b51-520d04dab22d\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{\"01a28141-405a-7383-94e7-2434a14b0d62\":[[\"gpt-5.6-luna\",\"medium\"]]},\"usage\":{\"input_tokens\":419922,\"cached_input_tokens\":403039,\"cache_write_input_tokens\":0,\"output_tokens\":1805,\"reasoning_output_tokens\":448}},\"execplan-implement\":{\"prompt\":\"f237820706240aacfc1144d112589ba7375bd743846586857c7997fd5f9dbab5\",\"fixture\":\"df5187e237c1e99f2542114e475a44cf2b47a734a7a8b06fa13790f0a1ac4bb4\",\"parent\":\"01a28140-b18b-7121-b1e7-96a67d3c41b8\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{},\"usage\":{\"input_tokens\":202840,\"cached_input_tokens\":179072,\"cache_write_input_tokens\":0,\"output_tokens\":1028,\"reasoning_output_tokens\":44}}}"
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-16T23:49:43Z"
+}
