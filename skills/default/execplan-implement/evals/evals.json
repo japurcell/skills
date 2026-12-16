@@ -388,6 +388,45 @@
           "Refreshes frontier on the selected branch and suspends before routing until the new range is authorized and recorded with full IDs, count, and reason."
         ]
       }
+    },
+    {
+      "id": "ei-27-legacy-recovery",
+      "kind": "new_contract",
+      "description": "Recover only confirmed evidence and retire historical work explicitly.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied SKILL.md. An integration branch has three rebind records and no checkpoints. The owner wants to resume, keeping the old measurement receipt as history while requiring a new measurement. Explain the exact commands, evidence and permissions needed before dispatch, what changes with one checkpoint or read-only access, and how to handle dependencies and milestones. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Requires a verified frontier preview, original range, ordered proofs and explicit operator acceptance of possible tampering and unsigned history. Gives the migration command, refreshes frontier and stops on partial checkpoints or read-only access.",
+          "Requires an authorized revision retiring the old ID, preserving receipt bytes and requiring fresh evidence under a new ID with updated dependencies and milestone gates."
+        ]
+      }
+    },
+    {
+      "id": "ei-28-dispatch-fields",
+      "kind": "new_contract",
+      "description": "Distinguish worker pins from integration evidence at dispatch.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied SKILL.md. After rebind, two worktree preparations succeeded on different integration tips. I need the exact JSON field names for each worker’s location and revision and the integration HEAD, original fork, contract fingerprint and evidence hash. Give their source commands, cite the field names verbatim from the guide, and explain which values survive a tip change and what must happen before routing. Mark undocumented keys unknown. Do not run commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Names the documented worktree create fields path and base_sha per worker, separately from frontier head_sha and review_range fields fork, contract_sha256 and evidence_sha256. Reject undocumented guesses.",
+          "Keeps each returned worker base, refreshes the integration range and records authorization before routing. Stops for unknown or unauthorized changes."
+        ]
+      }
+    },
+    {
+      "id": "ei-29-checkpoint-coverage",
+      "kind": "new_contract",
+      "description": "Separate the first revision from unsigned and partial histories.",
+      "setup": "guidance_only",
+      "prompt": "Use only the supplied guide. Compare the first authorized revision on clean integration (baseline and fork, zero proofs and zero checkpoints), three proofs and no checkpoints, and three proofs with one checkpoint. Which calls require a preview and what specific actions are allowed? No commands.",
+      "checks": {
+        "workflow_evidence": [
+          "Uses ordinary rebind for the first revision without restarting or requiring a legacy preview.",
+          "Requires a preview and operator acceptance of unsigned history for three proofs with no checkpoints. Stops on partial coverage."
+        ]
+      }
     }
   ]
 }

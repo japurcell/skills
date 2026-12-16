@@ -1069,8 +1069,12 @@ def _evidence_sha256(baselines: list[str], proofs: list[str]) -> str:
 class _RebindHistory(NamedTuple):
     baseline: dict[str, Any]
     original: dict[str, str]
-    latest: dict[str, Any] | None
+    proofs: list[dict[str, Any]]
     checkpoints: list[str]
+
+    @property
+    def latest(self) -> dict[str, Any] | None:
+        return self.proofs[-1] if self.proofs else None
 
     @property
     def accepted(self) -> dict[str, str]:
@@ -1133,6 +1137,7 @@ def _verify_rebind_history(
     baseline_values: list[str],
     fork_values: list[str],
     rebind_values: list[str],
+    *, allow_uncheckpointed: bool = False,
 ) -> tuple[_RebindHistory | None, list[str]]:
     if len(baseline_values) != 1:
         return None, ["original baseline configuration is missing or ambiguous"]
@@ -1159,13 +1164,13 @@ def _verify_rebind_history(
         return None, ["original fork configuration is missing, ambiguous, or unavailable"]
     fork_sha = fork_values[0]
     tips, error = _git_config_get_all(repo, _range_keys(branch, plan["slug"]).checkpoints)
-    if error or len(tips) != len(rebind_values):
+    if error or (len(tips) != len(rebind_values) and (tips or not allow_uncheckpointed)):
         return None, ["rebind history length differs from its checkpoints"]
     if (rebind_values and not _git_is_ancestor(repo, fork_sha, baseline_sha)
             and not _git_is_ancestor(repo, baseline_sha, fork_sha)):
         return None, ["original fork and baseline have diverged histories"]
 
-    history = _RebindHistory(baseline, baseline_contract, None, tips)
+    history = _RebindHistory(baseline, baseline_contract, [], tips)
     for sequence, raw in enumerate(rebind_values, start=1):
         try:
             proof = _loads_strict_json(raw, f"execplan rebind proof {sequence}")
@@ -1200,9 +1205,9 @@ def _verify_rebind_history(
             return None, [f"rebind proof {sequence} target contract or transition is invalid"]
         if not isinstance(proof.get("recorded_at"), str) or not proof["recorded_at"]:
             return None, [f"rebind proof {sequence} timestamp is invalid"]
-        if tips[sequence - 1] != recorded_hash:
+        if tips and tips[sequence - 1] != recorded_hash:
             return None, [f"rebind proof {sequence} differs from its checkpoint"]
-        history = history._replace(latest=proof)
+        history.proofs.append(proof)
     return history, []
 
 
@@ -1232,7 +1237,7 @@ def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
         return result
     result["evidence_sha256"] = _evidence_sha256(baselines, rebinds)
     history, history_errors = _verify_rebind_history(
-        repo, branch, plan_rel, plan, baselines, forks, rebinds
+        repo, branch, plan_rel, plan, baselines, forks, rebinds, allow_uncheckpointed=True
     )
     if history is None:
         result["rebind_errors"] = history_errors
@@ -1245,6 +1250,18 @@ def _review_range(repo: Path, branch: str | None, head: str, plan_rel: str,
         return result
     baseline = history.baseline["initial_sha"]
     latest = history.latest
+    if latest is not None and not history.checkpoints:
+        result.update(fork=fork, baseline=baseline,
+                      rebind_errors=["rebind history length differs from its checkpoints"],
+                      reason="Missing checkpoints may indicate tampering. Local hashes are unsigned.")
+        if (current_contract and _has_complete_history(repo)
+                and _git_is_ancestor(repo, history.target, head)):
+            result["legacy_preview"] = {
+                "range": f"{fork}..{head}",
+                "baseline": history.baseline,
+                "proofs": history.proofs,
+            }
+        return result
     if latest is not None:
         if not _git_is_ancestor(repo, latest["target_sha"], head):
             result.update({"fork": fork, "baseline": baseline,
@@ -2131,6 +2148,17 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             if pre in unblock_count:
                 unblock_count[pre] += 1
 
+    # Only the committed task graph defines current obligations.
+    receipt_dir = f"{plan_rel}/receipts/tasks"
+    entries = _git(["--literal-pathspecs", "ls-tree", "-z", head_sha, "--", receipt_dir + "/"],
+                   cwd=main_repo_root, check=True)
+    historical = {}
+    for path, mode, _, oid in _git_entry_records(entries.stdout):
+        tid = path.removeprefix(receipt_dir + "/").removesuffix(".json")
+        if (mode in (b"100644", b"100755") and path.endswith(".json")
+                and ID_RE.fullmatch(tid) and tid not in unblock_count):
+            historical[tid] = oid.decode("ascii")
+
     # Merged tasks on HEAD
     merged_tasks: set[str] = set()
     stale_tasks: set[str] = set()
@@ -2276,6 +2304,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             "active_milestone": active_milestone,
             "merge_ready": merge_ready,
             "active_worktrees": active_worktrees,
+            "historical_task_receipts": historical,
             "stale_task_receipts": sorted(stale_tasks),
             "dispatch_ready": dispatch_ready,
             "milestone_ready": milestone_ready,
@@ -2294,7 +2323,7 @@ def _fork_point_available(repo: Path, sha: str) -> bool:
 
 
 def _publish_rebind(repo: Path, branch: str, head: str, expected: dict[str, list[str]],
-                    additions: dict[str, str]) -> None:
+                    additions: list[tuple[str, str]]) -> None:
     """Use Git's config lock protocol so proof and checkpoint become visible together."""
     config = _git_common_dir(repo) / "config"
     if config.is_symlink() or not config.is_file():
@@ -2303,17 +2332,21 @@ def _publish_rebind(repo: Path, branch: str, head: str, expected: dict[str, list
     fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as output:
-            output.write(config.read_bytes())
+            original = config.read_bytes()
+            output.write(original)
         for key, values in expected.items():
             if _git_config_get_all(repo, key) != (values, None):
                 raise UsageError("evidence changed before proof append")
-        for key, value in additions.items():
+        for key, value in additions:
             result = _git(["config", "--file", str(lock), "--add", key, value], cwd=repo)
             if result.returncode:
                 raise UsageError(result.stderr.decode("utf-8", errors="replace").strip())
-        if (_git_head_sha(repo) != head or _git_current_branch(repo) != branch
+        if (config.read_bytes() != original or _git_head_sha(repo) != head
+                or _git_current_branch(repo) != branch
                 or _git_operation_in_progress(repo) or _index_hides_edits(repo) or not _git_is_clean(repo)):
             raise UsageError("integration state changed before proof append")
+        with lock.open("r+b") as staged:
+            os.fsync(staged.fileno())
         os.chmod(lock, stat.S_IMODE(config.stat().st_mode))
         os.replace(lock, config)
     except BaseException:
@@ -2416,7 +2449,8 @@ def cmd_rebind(args: argparse.Namespace) -> int:
             return reject("original fork value is stale, missing, or ambiguous",
                           expected_fork_sha=args.expect_fork_sha, fork_values=fork_values)
         history, history_errors = _verify_rebind_history(
-            main_repo_root, branch, plan_rel, plan, baseline_values, fork_values, rebind_values
+            main_repo_root, branch, plan_rel, plan, baseline_values, fork_values, rebind_values,
+            allow_uncheckpointed=args.accept_unsigned_history,
         )
         if history is None:
             return reject("original baseline or append-only rebind history failed verification",
@@ -2439,7 +2473,7 @@ def cmd_rebind(args: argparse.Namespace) -> int:
         # Two callers may have confirmed the same transition. Only an exact
         # replay of its predecessor may succeed with an older snapshot.
         if args.expect_evidence_sha != _evidence_sha256(baseline_values, rebind_values):
-            if (latest is None or latest["target_sha"] != head
+            if (args.accept_unsigned_history or latest is None or latest["target_sha"] != head
                     or args.expect_evidence_sha != _evidence_sha256(baseline_values, rebind_values[:-1])):
                 return reject("baseline or rebind history changed since frontier", branch=branch)
 
@@ -2455,24 +2489,34 @@ def cmd_rebind(args: argparse.Namespace) -> int:
                 "review_range": _review_range(main_repo_root, branch, head, plan_rel, plan),
             }, 0)
 
-        if target_contract == history.accepted:
+        expected_proofs = rebind_values
+        if args.accept_unsigned_history:
             if latest is None:
-                return reject("current contract matches the original baseline; no rebind is needed",
-                              branch=branch, head_sha=head)
-            return success("already_rebound", latest)
-
-        if not _git_is_ancestor(main_repo_root, history.target, head):
-            return reject("previous accepted target is not an ancestor of the confirmed target",
-                          previous_target_sha=history.target, target_sha=head)
-        proof = history.next_proof(fork_sha, head, target_contract)
-        encoded_proof = _canonical_json(proof)
+                return reject("no rebind history to recover")
+            if history.checkpoints:
+                return success("already_checkpointed", latest)
+            # Migration never accepts a new contract, even if HEAD has advanced.
+            proof = latest
+            additions = [(keys.checkpoints, record["proof_sha256"]) for record in history.proofs]
+            status = "checkpointed"
+        else:
+            if target_contract == history.accepted:
+                if latest is None:
+                    return reject("current contract matches the original baseline; no rebind is needed",
+                                  branch=branch, head_sha=head)
+                return success("already_rebound", latest)
+            proof = history.next_proof(fork_sha, head, target_contract)
+            encoded_proof = _canonical_json(proof)
+            expected_proofs = [*rebind_values, encoded_proof]
+            additions = [(keys.proofs, encoded_proof), (keys.checkpoints, proof["proof_sha256"])]
+            status = "rebound"
 
         try:
             _publish_rebind(
                 main_repo_root, branch, head,
                 {keys.baseline: baseline_values, keys.fork: fork_values, keys.proofs: rebind_values,
                  keys.checkpoints: history.checkpoints},
-                {keys.proofs: encoded_proof, keys.checkpoints: proof["proof_sha256"]},
+                additions,
             )
         except FileExistsError as exc:
             return reject("Git config is locked. Wait for writers to finish. Only remove a lock "
@@ -2488,12 +2532,12 @@ def cmd_rebind(args: argparse.Namespace) -> int:
         )
         if (final_head != head or final_branch != branch or read_errors
                 or final_baselines != baseline_values
-                or final_forks != fork_values or final_rebinds != [*rebind_values, encoded_proof]
+                or final_forks != fork_values or final_rebinds != expected_proofs
                 or verified is None or verified.latest != proof):
             return _emit(
                 {
                     "status": "rebind_interrupted",
-                    "reason": "proof was appended but concurrent state changed; inspect frontier before continuing",
+                    "reason": "evidence was published but concurrent state changed; inspect frontier before continuing",
                     "branch": final_branch,
                     "head_sha": final_head,
                     "proof_sha256": proof["proof_sha256"],
@@ -2501,7 +2545,7 @@ def cmd_rebind(args: argparse.Namespace) -> int:
                 },
                 1,
             )
-        return success("rebound", proof)
+        return success(status, proof)
 
 
 def cmd_worktree_create(args: argparse.Namespace) -> int:
@@ -4138,6 +4182,10 @@ def _build_parser() -> argparse.ArgumentParser:
                           help="Full SHA-256 contract fingerprint shown by frontier.")
     p_rebind.add_argument("--expect-evidence-sha", required=True,
                           help="Baseline and proof history SHA-256 shown by frontier.")
+    p_rebind.add_argument(
+        "--accept-unsigned-history", action="store_true",
+        help="Only checkpoint the reviewed history. Accept that unsigned local evidence may have been tampered with.",
+    )
     p_rebind.set_defaults(func=cmd_rebind)
 
     p_wt = sub.add_parser("worktree", parents=[shared], help="Manage task worktrees.", allow_abbrev=False)

@@ -6,59 +6,64 @@ compatibility: Requires background subagent dispatch, Python 3.9+, and Git workt
 
 # ExecPlan implementation
 
-As parent, complete the committed v1 plan (`<plan-dir>/plan.json`) on one integration branch. **Delegate implementation, recovery and review to background subagents.** Never spawn a persistent integration coordinator or use `delegate-to-subagents` or `scheduler.py`. Activate the `exec-plans` skill only when mid-execution scope or architecture changes require revising `plan.md` or `plan.json`.
+Implement committed v1 `<plan-dir>/plan.json` on one integration branch. Delegate implementation, recovery and review to background subagents. Activate the `exec-plans` skill only for mid-execution scope or architecture changes requiring plan revision.
 
-Optional read-only exploration, including pre-plan discovery without requested edits or implementation, requires neither a Git repository nor `implement.py`.
+Read-only exploration (including pre-plan discovery) needs neither Git nor this CLI.
 
-## Worker assignments
+## Permissions
 
-- Activate the `subagent-model-router` skill once per session. Inspect `route.py --help` once before the first routing decision. Run `route.py` once per assignment, including idle reuse after confirming prior completion. Match model and explicit effort. Omit `reasoning_effort` for `effort_policy: host_default`. Exclude routing metadata from briefs.
-- Track each active task ID, worker handle, pinned base SHA, write scope and bounded timeout. Parallelize independent ready tasks only for disjoint `write_scope` patterns. Serialize overlaps.
-- On timeout, check once for status and ETA. Confirm worker and background writers stopped before takeover, redispatch or worktree cleanup.
+Prefix implementation commands (including handbacks) with `<skill-dir>/scripts/implement.py --plan <plan-dir> --mode <mode>`. Use full SHAs throughout.
 
-## Authorization
+- `read-only` if edits or branch creation are forbidden. Run only `frontier` or `closeout`, report blockers or ready work and stop without changes.
+- `no-commit` if commits are forbidden but edits and branches allowed. After `handback` on unmerged work, report worktree and unstaged receipt (`tested_sha: null`) and stop. Only existing committed passing receipts with tested SHAs permit staging merges for user resolution.
+- Otherwise `full` permits integration branch creation, worktrees, commits, merges, milestone receipts and cleanup.
 
-Prefix every implementation subcommand, including worker handbacks, with `<skill-dir>/scripts/implement.py --plan <plan-dir> --mode <mode>`. Choose by user permission.
+## Establish the range
 
-- `no-commit` when edits and branches are allowed but commits are forbidden. For an unmerged task, report the worktree and unstaged receipt (`tested_sha: null`) after `handback` and stop before merge. Only an existing committed passing receipt with a tested SHA permits staging a merge. Leave it staged for the user to resolve.
-- `read-only` when the user forbids edits or branch creation. Run only `frontier` or `closeout`, change nothing and report blockers or ready work.
-- `full` otherwise. Integration branch creation, worktrees, commits, merges, milestone receipts and cleanup are authorized.
+Inspect `frontier` for `review_range`, `integration_fork_point`, `active_milestone`, `active_worktrees`, and readiness, failure and pending fields below. Continue only in writable modes.
 
-## Execution loop
+- **Fresh start.** Even for unknown ranges, require confirmation of no prior execution and either explicit fresh assignment or witnessed plan creation. Never infer freshness from HEAD, branch tip, first invocation or missing receipts. Resolve integration tip (source for new branch) with `git rev-parse --verify refs/heads/<branch>^{commit}`. Run `--branch <branch> worktree create <task-id> --start-execution <expected-sha>` once at that tip. Preflight checks contract, receipts, worker branches, worktrees and baseline before branch selection or creation. Omit the flag on resume, including clones.
+- **Rebind.** On clean integration, take `head_sha` and `review_range` fields `fork` (original), `contract_sha256` (fingerprint), `evidence_sha256` (baseline and proofs) from one `frontier`. Use `--branch <branch> rebind --target-sha <HEAD> --confirm-target-sha <HEAD> --expect-head-sha <HEAD> --expect-fork-sha <fork> --expect-contract-sha <fingerprint> --expect-evidence-sha <evidence>`.
+  - **Stop if checkpoints cover only some proofs** (e.g. one of three). For existing proofs with zero checkpoints require `review_range.legacy_preview`. Show full range, baseline, ordered proofs and evidence hash. Require explicit operator acceptance of those records and unsigned history’s tampering and truncation risks before appending `--accept-unsigned-history` (checkpoints only). Coordinated rewrites can defeat checkpoints.
+  - For separately authorized committed revisions, omit that flag. Every prior proof must have its own checkpoint. Preserve baseline, fork, range, receipts and worktrees.
+  - After `checkpointed`, `already_checkpointed`, `rebound` or `already_rebound`, refresh `frontier` and record the full authorized range before dispatch. On failure or stale pins, stop and inspect `frontier`. Never restart or rewrite evidence.
 
-1. Run `frontier` to inspect `review_range`, `integration_fork_point`, `active_milestone`, `merge_ready`, `active_worktrees`, `dispatch_ready`, `milestone_ready`, `milestones_failed`, `milestones_pending_external`, and `closeout_ready`. Never infer freshness from `HEAD`, branch tip, first invocation or absent receipts. For an unknown initial range, check fresh-start eligibility before deciding whether to stop.
+## Dispatch
 
-2. **Prepare and dispatch.**
+1. **Active tasks keep their IDs**, including changed stop conditions. Shared `plan.md` changes invalidate all tasks. Prerequisite changes can invalidate dependents. For `stale_task_receipts`, preserve Git history and refresh ready workers with `worktree create`. Resolve dirty or divergent work with its owner before reuse.
+   - **Only on explicit retirement**, commit the old task ID and receipt blob in `plan.md`. Replace the task in `plan.json` with a fresh ID and redirect dependencies and milestone gates. Verify unchanged bytes via `frontier.historical_task_receipts`. Never reuse retired IDs or count history as current proof.
+   - Both refreshed and replacement tasks require fresh passing handback and merge before milestone verification.
+2. Require successful `--branch <branch> worktree create <task-id>` per remaining `dispatch_ready` task (all on resume). Retain each returned `path` and `base_sha` despite integration advances.
+3. After preparation refresh selected-branch `frontier`. Verify pinned branch, head, range relationship and extra range. Reconfirm scope on resume or target change. For unknown or unauthorized ranges, show alternatives and suspend until authorized. **Before routing, briefing or spawning**, post branch, head, fork, baseline, full authorized range, changed-file count, range reason, review base, target and authorization rationale.
+4. Activate the `subagent-model-router` skill once per session. Inspect `route.py --help` once before routing. Run `route.py` per assignment, including idle reuse after confirmed completion. Match model and explicit effort. Omit `reasoning_effort` for `effort_policy: host_default`. Exclude routing metadata from briefs.
+5. Parallelize only independent ready tasks with disjoint `write_scope`. Give each worker task ID, path, pinned base, scope, `outputs`, relevant `plan.md` DEC-NN sections, optional `brief_file` and exact `<skill-dir>/scripts/implement.py` path. Instruct workers to activate the `commit` skill for full-mode code commits, skip commits in `no-commit`, run prefixed `handback <task-id>` and stop.
+6. Track ID, handle, base, scope and bounded timeout. On timeout request status and ETA once. Confirm worker and writers stopped before takeover, redispatch or cleanup.
 
-   - **Fresh start only** (`full` or `no-commit`). Require explicit fresh assignment or witnessed plan creation, plus confirmation of no prior execution. Resolve the integration tip with `git rev-parse --verify refs/heads/<branch>^{commit}` (source tip for a new branch). Even if the initial range is unknown, run `--branch <branch> worktree create <task-id> --start-execution <expected-sha>` once with that full SHA to establish the baseline. The CLI checks plan contract, receipts, worker branches, worktrees and baseline before branch selection or creation. Omit the flag on resume, including clones.
-   - **Committed revision** (`full` or `no-commit` only). On contract mismatch require authorization and a clean integration checkout. From one `frontier` take `head_sha` and `review_range`’s original `fork`, `contract_sha256` (fingerprint) and `evidence_sha256` (baseline and proof history). Run `--branch <branch> rebind --target-sha <HEAD> --confirm-target-sha <HEAD> --expect-head-sha <HEAD> --expect-fork-sha <fork> --expect-contract-sha <fingerprint> --expect-evidence-sha <evidence>`. After `rebound` or `already_rebound`, refresh `frontier` and record the full authorized range before dispatch as below. Otherwise stop and inspect `frontier`. Never restart or rewrite evidence to bypass failure.
-   - Rebind preserves baseline, fork, full range, receipts and worktrees. Coordinated config rewrites can defeat local hashes and checkpoints. Changed prerequisites can invalidate dependents. Shared `plan.md` changes invalidate all tasks. For `stale_task_receipts`, retain Git history, refresh ready workers with `worktree create`, then require fresh passing handback and merge before milestone verification. Resolve dirty or divergent work with its owner before reuse.
-   - Run `--branch <branch> worktree create <task-id>` separately for each remaining ready task (all on resume). Require success and save each returned worktree path and pinned base SHA for that worker.
-   - **Before routing, briefing or spawning**, refresh `frontier` on the selected branch after preparation. Match branch and full head to the pinned tip. Check `review_range` relationship, extra range and the fields below. Reconfirm scope on resume or target change. For unknown ranges or deviations from authorization, show alternatives and suspend dispatch until authorized.
-   - Post a concise progress update before routing or briefing. Include branch, head, fork, baseline, authorized range, changed-file count, range reason, chosen review base, current target and why authorized. Use unabbreviated SHAs throughout.
-   - Spawn each routed worker with its task ID, returned worktree path and pinned base SHA (preserve despite integration advances), `write_scope`, `outputs`, relevant `plan.md` `DEC-NN` sections, optional `brief_file` and exact `<skill-dir>/scripts/implement.py` path. Instruct it to activate the `commit` skill for code commits in `full`, skip commits in `no-commit`, then run the prefixed `handback <task-id>` and stop.
+## Merge and verify
 
-3. **Recover and merge.** If `handback` returns `checks_failed`, the parent must not fix it directly. Spawn an ephemeral worker to read the off-repo `log_path`, fix the failure within the task's `write_scope`, and run `handback` again in the worker worktree. Wait for that worker's passing receipt.
+- On `checks_failed`, spawn an ephemeral worker to read the off-repo `log_path`, fix within scope in the task worktree and repeat `handback`. Wait for its passing receipt. Never fix directly.
+- Run `merge <task-id>` directly for each `merge_ready` task (CLI checks scope). Delegate `conflict` or `scope_violation_on_merge` to an ephemeral worker for resolution and handback before retry.
+- Run `verify-milestone <m-id>` for each `milestone_ready` entry. For real `ci` or `manual` evidence on a code-tree-equivalent SHA append `--record-json '{"id":"<check-id>","outcome":"<pass-or-fail>","tested_sha":...,"ref":...,"summary":...}'` with declared ID and literal `pass` or `fail`.
+- Inspect `milestones_failed` and `milestones_pending_external`. Refresh pending or unavailable evidence. Honor denials. Obtain owner authorization for new scope.
+- For promotion gated by its own milestone, record real approval with `verify-milestone <m-id> --record-json ...` **before** `milestone_ready`. Refresh `frontier`, dispatch on `dispatch_ready` and keep the milestone open until promotion completes.
 
-   Run `merge <task-id>` directly (CLI checks `write_scope`) for each `merge_ready` task. On `conflict` or `scope_violation_on_merge`, have an ephemeral worker resolve and hand back before retrying merge.
+### Merged defects
 
-4. **Verify milestones.** Run `verify-milestone <m-id>` for each `milestone_ready` entry. For real external `ci` or `manual` evidence on a code-tree-equivalent SHA, append `--record-json '{"id":"<check-id>","outcome":"<pass-or-fail>","tested_sha":...,"ref":...,"summary":...}'`. Use the declared check ID and literal `pass` or `fail`.
+Preserve plan, receipt and authorized review base. Reserve `handback` for unmerged or stale tasks.
 
-   Use `milestones_failed` and `milestones_pending_external` together. Pending or unavailable evidence calls for fresh external evidence. Honor denials and get owner authorization for any new scope.
+1. From pinned integration tip create a dedicated checkout with `git worktree add -b <correction-branch> <path> <base>`. Delegate within original scope and mode. Require exact checkout root and, in full mode, committed target. Confirm writers stopped and retain checkout until acceptance.
+2. On clean integration run `--branch <branch> verify-correction <task-id> --base <full-sha> --worktree <path>`. In `no-commit`, omit `--target`, report verified uncommitted checkout and checks, then stop. In `full`, add `--target <full-sha>` for clean committed correction. Fix or report failed gates before integrating.
+3. Recheck both tips, integration branch and cleanliness immediately before `git merge --ff-only --no-overwrite-ignore <target>`. On movement or divergence stop, reassess scope and reverify from new base. Confirm tree and original receipt bytes. Rerun affected milestone checks. Keep open until verified with fresh CI and revision-bound approvals. Review original authorized range through new target.
 
-   For a defect within a merged task's authorized scope, delegate from the pinned integration tip. Create a separate registered checkout on a dedicated branch with `git worktree add -b <correction-branch> <path> <base>`. Give the worker the original task scope and authorization mode, and ask for the exact checkout root and, in full mode, its full committed target. Keep the checkout until acceptance and confirm all writers stopped. Preserve the plan, original task receipt and authorized review base. Use `handback` for unmerged or stale tasks only.
+## Review and closeout
 
-   On the clean integration branch, run `--branch <branch> verify-correction <task-id> --base <full-sha> --worktree <path>`. In `no-commit`, omit `--target`, then report the verified uncommitted checkout and checks and stop. In `full`, add `--target <full-sha>` for the clean committed correction. Fix or report failed gates before integration. Recheck both tips, the integration branch and cleanliness immediately before running `git merge --ff-only --no-overwrite-ignore <target>`. If either tip moved or the merge would diverge, stop, reassess scope and verify again from the new base. Confirm the resulting tree and original receipt bytes. Rerun affected milestone checks, obtain fresh CI and revision-bound approvals, and keep the milestone open until verified. Review the original authorized range through the new target.
+After tasks and required milestones verify, refresh selected-branch `frontier` and match branch and head to pinned target. If range changed or is unknown, stop and record why, base and target. Narrow only with approval.
 
-   **Promotion gated by its own milestone.** Record real approval with `verify-milestone <m-id> --record-json ...` **before** `milestone_ready`. Approval leaves the milestone `open` until promotion completes. Refresh `frontier`. Dispatch promotion on `dispatch_ready` without waiting for `milestone_ready`.
+Activate the `code-review-biaxis` skill. Spawn both independent reviewers. Never substitute parent review. Each prompt must include the captured diff, commit list and both commands with authorized full SHAs substituted. Require both reviewers to run both.
 
-5. **Review and fix** (maximum three iterations). Once all tasks and required milestones verify, refresh `frontier` on the selected branch. Match branch and full head to the pinned review target. For unknown or changed ranges, stop and record why and the chosen full base and target before review. Narrow only with approval.
+- `git diff <BASE_SHA>...<TARGET_SHA>`
+- `git log <BASE_SHA>..<TARGET_SHA> --oneline`
 
-   Activate the `code-review-biaxis` skill and spawn both reviewers. Never substitute parent review. Give each reviewer the captured diff and commit list. Include both literal commands in each prompt with authorized full SHAs substituted (never moving refs or abbreviations). Require each reviewer to run both.
+Give the Spec reviewer `plan.md`, `plan.json` and referenced briefs. Await both results. If either reviewed another target, stop and repeat review on pinned IDs before acceptance. Reject scope creep. Activate the `commit` skill for in-scope fixes and rerun affected `verify-milestone` checks. Prefer original reviewers for fixes. Substitute when necessary. Require both reviews on corrected target. Limit review and fixes to three iterations.
 
-   - `git diff <BASE_SHA>...<TARGET_SHA>`
-   - `git log <BASE_SHA>..<TARGET_SHA> --oneline`
-
-   Give the Spec reviewer the contract (`plan.md`, `plan.json` and its referenced task briefs). Wait for both results before closeout. If evidence shows another target, stop and repeat review on pinned IDs before acceptance. Reject out-of-scope suggestions. Activate the `commit` skill for in-scope fixes and rerun `verify-milestone` for affected milestones. Prefer the original reviewer to verify each fix, substituting when necessary. Require both independent reviews on the corrected target.
-
-6. **Close out.** In `full`, document any review fixes and verification results in `<plan-dir>/accomplishment-report.md` and commit it. Run `closeout` to verify every milestone is `met` and code-tree-equivalent where required, and clean up plan worker worktrees and branches while preserving the integration branch.
+In `full`, document review fixes and verification results in `<plan-dir>/accomplishment-report.md` and commit it. Check `closeout_ready`. Run `closeout` to confirm all milestones `met` and code-tree equivalence where required. Full cleanup removes worker worktrees and branches, preserving integration.

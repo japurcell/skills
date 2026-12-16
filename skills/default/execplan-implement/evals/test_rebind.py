@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,7 @@ CLI = SKILL_DIR / "scripts" / "implement.py"
 PLAN = "plans/demo"
 BRANCH = "execplan/integration/demo"
 PROOF_KEY = f"branch.{BRANCH}.execplanRebind-demo"
+TIP_KEY = f"branch.{BRANCH}.execplanRebindTip-demo"
 BASELINE_KEY = f"branch.{BRANCH}.execplanBaseline-demo"
 FORK_KEY = f"branch.{BRANCH}.execplanForkPoint"
 
@@ -249,6 +251,110 @@ class RangeRebindTests(unittest.TestCase):
         result = fixture.rebind()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def legacy(self) -> RebindFixture:
+        fx = RebindFixture(Path(self.temp.name) / "legacy", merged=True, earlier_fork=True)
+        plan = plan_data("Refresh measurement")
+        plan["tasks"][0]["id"] = "refresh"
+        for revision in range(3):
+            fx.plan_path.with_suffix(".md").write_text(f"one is historical. Refresh v{revision}")
+            fx.commit_plan(plan, "require new baseline")
+            self.assert_rebound(fx)
+        git(fx.repo, "config", "--unset-all", TIP_KEY)
+        return fx
+
+    def test_legacy_recovery_preserves_range_and_receipt(self):
+        fx = self.legacy()
+        before = [fx.config_values(k) for k in (BASELINE_KEY, FORK_KEY, PROOF_KEY)]
+        receipt = fx.receipt.read_bytes()
+        state = fx.frontier()
+        review = state["review_range"]
+        self.assertEqual(review["relationship"], "unknown")
+        self.assertIn("rebind history length differs from its checkpoints", review["rebind_errors"])
+        self.assert_rebind_rejected(fx.rebind())
+        self.assertIn("legacy_preview", review)
+        preview = review["legacy_preview"]
+        self.assertEqual(preview["range"], f"{fx.fork}..{state['head_sha']}")
+        self.assertEqual(preview["proofs"], list(map(json.loads, before[2])))
+        args = (*confirmed_rebind(review), "--accept-unsigned-history")
+        for _ in range(2):
+            fx.require_success(*args)
+        self.assertEqual(fx.config_values(TIP_KEY), [p["proof_sha256"] for p in preview["proofs"]])
+        self.assertEqual(before, [fx.config_values(k) for k in (BASELINE_KEY, FORK_KEY, PROOF_KEY)])
+        state = fx.frontier()
+        self.assertEqual(state["review_range"]["extra_range"], fx.initial_range["extra_range"])
+        self.assertEqual(state["historical_task_receipts"], {"one": git(fx.repo, "rev-parse",
+                         f"HEAD:{PLAN}/receipts/tasks/one.json")})
+        self.assertEqual([t["task_id"] for t in state["dispatch_ready"]], ["refresh"])
+        self.assertFalse(state["closeout_ready"])
+        self.assertNotEqual(fx.cli("verify-milestone", "m1").returncode, 0)
+        for command in (("worktree", "create", "refresh"), ("handback", "refresh"),
+                        ("merge", "refresh"), ("verify-milestone", "m1")):
+            fx.require_success(*command)
+        self.assertTrue(fx.frontier()["closeout_ready"])
+        self.assertEqual(fx.receipt.read_bytes(), receipt)
+
+    def test_legacy_rejects_corruption(self):
+        fx = self.legacy()
+        a, b, c = fx.config_values(PROOF_KEY)
+        args = (*fx.rebind_args(), "--accept-unsigned-history")
+
+        def altered(**updates):
+            proof = dict(json.loads(c), **updates)
+            del proof["proof_sha256"]
+
+            def encode():
+                return json.dumps(proof, sort_keys=True, separators=(",", ":"))
+
+            proof["proof_sha256"] = hashlib.sha256(encode().encode()).hexdigest()
+            return encode()
+
+        for records in ([a, c], [b, a, c], [a, b, c + " "], [a, b, c.replace("demo", "fake")],
+                        [a, b, altered(target_sha="a" * 40)], [a, b, altered(target_contract_blob_ids={})],
+                        [a, b, altered(previous_proof_sha256="0" * 64)]):
+            git(fx.repo, "config", "--unset-all", PROOF_KEY)
+            for value in records:
+                git(fx.repo, "config", "--add", PROOF_KEY, value)
+            self.assertNotIn("legacy_preview", fx.frontier()["review_range"])
+            self.assert_rebind_rejected(fx.cli(*fx.rebind_args(), "--accept-unsigned-history"))
+            self.assertEqual(fx.config_values(TIP_KEY), [])
+        git(fx.repo, "config", "--unset-all", PROOF_KEY)
+        for value in (a, b):
+            git(fx.repo, "config", "--add", PROOF_KEY, value)
+        self.assert_rebind_rejected(fx.cli(*args))  # suffix lost after confirmation
+        git(fx.repo, "config", "--add", PROOF_KEY, c)
+        git(fx.repo, "config", "--add", TIP_KEY, json.loads(a)["proof_sha256"])
+        self.assertNotIn("legacy_preview", fx.frontier()["review_range"])
+        self.assert_rebind_rejected(fx.cli(*args))
+        self.assertEqual(len(fx.config_values(TIP_KEY)), 1)
+
+    def test_legacy_publication_guards(self):
+        fx = self.legacy()
+        args = (*fx.rebind_args(), "--accept-unsigned-history")
+        config = fx.repo / ".git/config"
+        before = config.read_bytes()
+        preview = fx.cli("frontier", mode="read-only")
+        self.assertIn("legacy_preview", json.loads(preview.stdout)["review_range"])
+        self.assertEqual(fx.cli(*args, mode="read-only").returncode, 2)
+        self.assertEqual(config.read_bytes(), before)
+        dirty = fx.repo / "dirty"
+        dirty.touch()
+        self.assert_rebind_rejected(fx.cli(*args))
+        dirty.unlink()
+        lock = config.with_suffix(".lock")
+        lock.write_text("other writer")
+        self.assert_rebind_rejected(fx.cli(*args))
+        self.assertEqual(lock.read_text(), "other writer")
+        lock.unlink()
+        self.check_atomic_failure(fx, args, 2)
+        git(fx.repo, "commit", "--allow-empty", "-m", "advance")
+        self.assert_rebind_rejected(fx.cli(*args))
+        self.assertEqual(config.read_bytes(), before)
+        args = (*fx.rebind_args(), "--accept-unsigned-history")
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: fx.cli(*args), range(2)))
+        self.assertEqual([r.returncode for r in results], [0, 0])
+        self.assertEqual(len(fx.config_values(TIP_KEY)), 3)
+
     def test_revision_reopens_merged_task_until_new_handback(self) -> None:
         fx = RebindFixture(Path(self.temp.name) / "merged", merged=True)
         self.assertTrue(fx.frontier()["closeout_ready"])
@@ -398,27 +504,35 @@ class RangeRebindTests(unittest.TestCase):
     def test_recovery_checkpoint_failure_is_atomic(self) -> None:
         fx = self.fixture
         args = fx.rebind_args()
+        self.check_atomic_failure(fx, args, 1)
+        self.assertEqual(self.proof_values(), [])
+        self.assertEqual(fx.cli(*args).returncode, 0)
+        self.assertEqual(len(self.proof_values()), 1)
+
+    def check_atomic_failure(self, fx, args, fail_at):
         before = (fx.repo / ".git/config").read_bytes()
         inject = """
 import runpy, subprocess, sys
 original = subprocess.run
+remaining = int(sys.argv.pop(1))
 def fail_checkpoint(argv, **kwargs):
     if "--add" in argv and any("execplanRebindTip-" in arg for arg in argv):
-        return subprocess.CompletedProcess(argv, 1, b"", b"checkpoint failure")
+        global remaining
+        remaining -= 1
+        if not remaining:
+            return subprocess.CompletedProcess(argv, 1, b"", b"checkpoint failure")
     return original(argv, **kwargs)
 subprocess.run = fail_checkpoint
 sys.argv.pop(0)
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
         result = subprocess.run(
-            [sys.executable, "-c", inject, str(CLI), "--plan", PLAN, "--branch", BRANCH, *args],
+            [sys.executable, "-c", inject, str(fail_at), str(CLI), "--plan", PLAN, "--branch", BRANCH, *args],
             cwd=fx.repo, text=True, capture_output=True,
         )
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(self.proof_values(), [])
+        self.assertIn("checkpoint failure", result.stdout)
         self.assertEqual((fx.repo / ".git/config").read_bytes(), before)
-        self.assertEqual(fx.cli(*args).returncode, 0)
-        self.assertEqual(len(self.proof_values()), 1)
 
     def test_revision_invalid_contract(self) -> None:
         fx = self.fixture
