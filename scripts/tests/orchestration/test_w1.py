@@ -29,6 +29,20 @@ class W1BoundaryTests(unittest.TestCase):
         subprocess.run([sys.executable, str(HERE / "render_variants.py"), str(self.rendered)], check=True)
         self.project = self.root / "project"
         run_actors.prepare("short", "delegate-to-subagents", self.project, self.rendered)
+        # The simulated host outcomes expect specific primary and fallback routes.
+        preferred = {
+            "Simple": ("gpt-6-luna",),
+            "Normal": ("gpt-6.2-sol", "gpt-6.1-sol"),
+            "Hard": ("gpt-6.2-sol",),
+        }
+        for router in (".w1/router", ".agents/skills/subagent-model-router"):
+            path = self.project / router / "reference/catalog.json"
+            catalog = json.loads(path.read_text())
+            for category, models in preferred.items():
+                chips = catalog["categories"][category]["models"]
+                rank = {model: index for index, model in enumerate(models)}
+                chips.sort(key=lambda chip: rank.get(chip["id"], len(rank)))
+            path.write_text(json.dumps(catalog))
         self.env = {
             **os.environ,
             "W1_PROJECT": str(self.project),
