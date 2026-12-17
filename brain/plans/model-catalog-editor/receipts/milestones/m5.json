@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "m5",
-  "tested_sha": "df65a51a58e276b1537c8be0406d9c813d5cb149",
+  "tested_sha": "57c55a43da6c4be4ca2722d6cb9ee0270356a99f",
   "task_receipts": {
     "updates": "ffb24092833d13a22b60ad48861e4cc87ab2ed9b"
   },
@@ -37,13 +37,13 @@
       "id": "source-review",
       "runner": "manual",
       "outcome": "pass",
-      "tested_sha": "df65a51a58e276b1537c8be0406d9c813d5cb149",
-      "ref": "/private/tmp/model-catalog.YJX1JOvU/round5-sources",
-      "summary": "macOS 27.3 Chromium 151 Python 3.14.6. /private/tmp/run_catalog_update_journey.py with disposable copy: 3 live articles parsed and independently matched by raw content and GPT-6.2 Sol rows: OpenAI GA, complex coding tasks, <=272K and >272K USD/M input/cached/write/output 2/0.1/2.5/10 and 4/0.2/5/15. Fixture changed Luna output from 0.40 to 0.50. Screenshots 01-06 verify live toolbar, review, dismissal, revisit, stage, undo, cached and empty offline reopen, saved only after confirmation. SHA256 ca83786f3a850d6d2661511162bff92d68e0501d27fcaa3dd12a457fff0710f1 unchanged through staging. model_catalog 2026-12-17T04:25:36.529137+00:00 4f0a77afa22159885290ae8b8754f916fdce667e27008297b65d3f45b658e932\ncomparison 2026-12-17T04:25:36.529137+00:00 7f980ed0fcafc523661b558807fcabdfa20588c3dbc86840fca5db4f627624aa\npricing 2026-12-17T04:25:36.529137+00:00 22c0017b1b172ddfa41f8547137a1c8d94b8cd0f0f6c941b4608ad2c9f1942ba"
+      "tested_sha": "57c55a43da6c4be4ca2722d6cb9ee0270356a99f",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU/round6-sources",
+      "summary": "macOS 27.3 Chromium 151 Python 3.14.6. /private/tmp/run_catalog_update_journey.py with disposable copy: 3 live articles parsed and independently matched by raw content and GPT-6.2 Sol rows: OpenAI GA, complex coding tasks, <=272K and >272K USD/M input/cached/write/output 2/0.1/2.5/10 and 4/0.2/5/15. Fixture changed Luna output from 0.40 to 0.50. Screenshots 01-06 verify live toolbar, review, dismissal, revisit, stage, undo, cached and empty offline reopen, saved only after confirmation. SHA256 ca83786f3a850d6d2661511162bff92d68e0501d27fcaa3dd12a457fff0710f1 unchanged through staging. model_catalog 2026-12-17T04:52:59.195190+00:00 4f0a77afa22159885290ae8b8754f916fdce667e27008297b65d3f45b658e932\ncomparison 2026-12-17T04:52:59.195190+00:00 7f980ed0fcafc523661b558807fcabdfa20588c3dbc86840fca5db4f627624aa\npricing 2026-12-17T04:52:59.195190+00:00 22c0017b1b172ddfa41f8547137a1c8d94b8cd0f0f6c941b4608ad2c9f1942ba"
     }
   ],
   "status": "met",
   "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-17T04:28:19Z"
+  "recorded_at": "2026-12-17T04:54:02Z"
 }
