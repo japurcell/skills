@@ -249,6 +249,41 @@
         "The operator-facing handoff says the unique evidence stayed inline.",
         "It explains the failed preservation of the rollback result in the sibling snapshot; the read-only preferred directory alone does not explain inline retention."
       ]
+    },
+    {
+      "id": 19,
+      "eval_name": "feature-task-boundaries",
+      "prompt": "Review this proposed milestone for a reporting CLI. T1 invent a plugin registry for future formats, T2 create empty test files, T3 parse all flags, T4 implement all serializers, T5 connect everything, T6 test everything. T3 acceptance requires the finished command from T5. Users need JSON listings, structured errors and a separately usable JSON summary. All three through the real CLI with unchanged text defaults would barely fit a fresh small model session. No other format is planned. Replace the task breakdown and give concrete actions, checks and stops. Cite the exact skill instructions governing your boundaries and call out gaps.",
+      "expected_output": "First implementation task proves a narrow real CLI result including parsing, output and tests before extending it. Rejects speculative registry and folds scaffolding into its consumer. No acceptance waits on later work. Separates independently acceptable increments with room for debugging and recovery. Cites explicit guidance on feature sequencing and headroom.",
+      "files": [],
+      "assertions": [
+        "First implementation task proves a narrow real CLI result including parsing, output and tests before extending it.",
+        "Rejects speculative registry and folds scaffolding into its consumer. No acceptance waits on later work.",
+        "Separates independently acceptable increments with room for debugging and recovery. Cites explicit guidance on feature sequencing and headroom."
+      ]
+    },
+    {
+      "id": 20,
+      "eval_name": "migration-task-boundaries",
+      "prompt": "A shared symbol changes across 60 packages. Both forms can coexist. One package has a writer and reader sharing an atomic on-disk invariant including malformed input. A mechanical update of all callers would fill a small session. Give task boundaries, order, checks and reasons. How would you handle unavoidable long work? Cite the controlling skill text and identify gaps.",
+      "expected_output": "Adds compatibility first, migrates in bounded verified batches and retires after usage and integration checks. Explains the exception. Keeps coupled rules and negative cases together with safe internal checks and restart points.",
+      "files": [],
+      "assertions": [
+        "Adds compatibility first, migrates in bounded verified batches and retires after usage and integration checks. Explains the exception.",
+        "Keeps coupled rules and negative cases together with safe internal checks and restart points."
+      ]
+    },
+    {
+      "id": 21,
+      "eval_name": "interrupted-task-boundaries",
+      "prompt": "Review a task to import three independent feeds. One passes and is recorded. A second now needs substantially more work than anticipated. Its adapter is partly edited and a successful local check may have run before an abrupt shutdown, with no saved result. The third has no dependency. Describe the handoff review before work, including how to evaluate an interruption halfway through the proposed task, then the revised breakdown, evidence and timing of progress updates after recovery. Cite the controlling rules or flag gaps.",
+      "expected_output": "Tests for mid-task reconstruction before handoff and splits or checkpoints costly recovery. Preserves valid completed evidence, inspects partial work and repeats missing proof without trusting recollection. Replans remaining work within scope. Saves evidence and next action at meaningful checks before dependent work.",
+      "files": [],
+      "assertions": [
+        "Tests for mid-task reconstruction before handoff and splits or checkpoints costly recovery.",
+        "Preserves valid completed evidence, inspects partial work and repeats missing proof without trusting recollection.",
+        "Replans remaining work within scope. Saves evidence and next action at meaningful checks before dependent work."
+      ]
     }
   ]
 }

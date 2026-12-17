@@ -46,7 +46,15 @@ Order edits by dependency. Use headings like `### Milestone 1: ...`, never `Mile
 
 Give each milestone an independently useful outcome, shared correctness rules and integration proof. Map tasks to Progress entries tagged `[milestone-1]` without duplicating milestones. List prerequisites explicitly. Checklist order implies none. Shared state can require serialization.
 
-Assess behavioral scope, unresolved decisions, coupled state and acceptance effort. Split independent behaviors. Keep inseparable rules and negative cases together, naming risks and entry points. Each task needs an owner, current design, prerequisite evidence, inputs, ordered edits naming each repository-relative file, function, exact signature and change, outcome, check, failure response and stop. Make retries safe. Explain partial failure detection, cleanup, backups and rollback for destructive changes.
+### Break milestones into tasks
+
+Assess behavioral scope, unresolved decisions, coupled state and acceptance effort. Split independent behaviors into the smallest separately acceptable results. Keep inseparable rules and negative cases together, naming risks and entry points.
+
+Start features with a vertical slice. Prove one useful behavior through every necessary layer at the real interface, then extend it incrementally. Include setup, tests and documentation with their consumer. Avoid speculative scaffolding. Explain exceptions such as independently verifiable prerequisites or experiments. For wide migrations add compatibility, migrate callers in verified batches, then check all callers and integration before retiring the old form.
+
+Narrow tasks until a fresh small model session comfortably fits investigation, implementation, verification, recovery and recording. Give unavoidable long tasks intermediate checks and safe restart points. Distinguish prerequisites from concrete actions.
+
+Each task needs an owner, current design, prerequisite evidence, inputs, ordered edits naming each repository-relative file, function, exact signature and change, outcome, check, failure response and stop. Make retries safe. Explain partial failure detection, cleanup, backups and rollback for destructive changes.
 
 ### Experiments and replacements
 
@@ -78,6 +86,8 @@ Keep the entry path. In a sibling directory named for its stem, move each milest
 
 Before handoff, reject any new step that would make the executor wait for a person or external check. Check new tasks individually in dependency order. After edits check only changed pages, affected links and dependent tasks. After restructuring remeasure all routine files, resolve links and heading fragments at final locations and check dependencies. Repeat until each fits. Never require loading the whole split plan.
 
+Check each task can prove its result without later work. Say what would prove it wrong. Imagine interruption halfway through. Split or checkpoint if a fresh executor must reconstruct substantial work.
+
 Read back as a novice using only the entry, assignment and cited prerequisites. Verify the entry alone identifies the next action and owner. Check setup against project instructions, terms, exact edit sites, every new or changed signature with inputs and result, expected checks and recovery. Fix gaps before delivery. For replacements have the reviewer check runnable prerequisites and the original, candidate, comparison and dependent promotion. If unavailable for this final check, do it yourself and record the limitation.
 
 Commit only when authorized. Mark uncommitted plans provisional. For committed handoff give target branch, repository-relative entry, full plan commit, expected starting commit and prior execution evidence or gaps. Keep the plan's own ID outside its files. Verify the committed entry, linked files and heading targets in the plan checkout and confirm the target tip matches the expected start. If commits differ compare the entry, even when it stands alone, and all linked plan files at both revisions. Resolve differences and revalidate.
@@ -88,7 +98,9 @@ Mark a task ready only when the saved plan gives its decisions, owner, completed
 
 Reconcile on resume, discovery, scope or approach changes, milestone completion and stop. Compare current instructions, source, tests and task state. Mark inaccessible state unverified. Adapt reversible steps within scope independently. Record discoveries with evidence and substantive changes with dated rationale. Update every affected active section, including unfinished task instructions, requirements, decisions, links, dependencies, acceptance and restart points. A new note cannot correct stale steps. Repeat checks whose evidence no longer applies. Pause affected work and return new policy, scope or permission decisions to planning. Continue independent work.
 
-At checkpoints synchronize task evidence, milestone status and entry. Record material changes and blockers promptly. Batch routine plan edits at checkpoints. Keep user updates on the project schedule independently. Split partial progress. Check completed items with their calendar date (YYYY-MM-DD), leaving remaining work unchecked. Update status and acceptance together. Use in progress only during work, open for unstarted or blocked work and done only with proof. Remove or mark completed steps. Compare results with purpose. State remaining work, owner, next action and blockers.
+After interruption inspect partial edits, keep valid proof and run missing checks. Reapply task boundaries when remaining work grows.
+
+Have the executor record each meaningful result and exact next step before dependent work. Synchronize task evidence, milestone and all restart points at checkpoints. Record material changes and blockers promptly. Batch routine plan edits at checkpoints. Keep user updates on the project schedule independently. Split partial progress. Check completed items with their calendar date (YYYY-MM-DD), leaving remaining work unchecked. Update status and acceptance together. Use in progress only during work, open for unstarted or blocked work and done only with proof. Remove or mark completed steps. Compare results with purpose. State remaining work, owner, next action and blockers.
 
 ## Preserve lessons and history
 

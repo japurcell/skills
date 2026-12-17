@@ -19,3 +19,5 @@ Run the [Markdown checkpoint walkthrough](markdown-checkpoint.md) against both s
 Use the [sequence walkthrough](planning-order.md) with the exact local skill snapshots and planning outline. Compare the steps and omissions against the rubric in a fresh read-only session for each revision.
 
 Run the [autonomous handoff](autonomous-handoff.md) exercise and the isolated small-model reader check on each revision.
+
+Run manifest cases 19-21 as qualitative scenarios with the same inline snapshots. Then run [live task recovery](task-recovery.md) before and after minimization. A description of recovery cannot substitute for execution.
