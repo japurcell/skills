@@ -22,7 +22,7 @@ class TestCatalogCLI(unittest.TestCase):
         self.script = self.bundle / "scripts" / "route.py"
         self.catalog = self.bundle / "reference" / "catalog.json"
         self.data = json.loads(self.catalog.read_text(encoding="utf-8"))
-        self.planning, _, self.budget, *_ = self.data["task_defaults"]
+        self.hard = self.data["categories"]["Hard"]["models"]
 
     def run_cli(self, *args):
         return subprocess.run(
@@ -33,15 +33,14 @@ class TestCatalogCLI(unittest.TestCase):
     def write_catalog(self):
         self.catalog.write_text(json.dumps(self.data), encoding="utf-8")
 
-    def assert_invalid(self, *details):
+    def assert_invalid(self, code, path):
         self.write_catalog()
         result = self.run_cli("--validate-catalog")
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stderr, "")
         report = json.loads(result.stdout)
         self.assertIs(report["valid"], False)
-        for detail in details:
-            self.assertTrue(any(detail in error for error in report["errors"]), report)
+        self.assertIn((code, path), [(error["code"], error["path"]) for error in report["errors"]])
 
     def assert_usage_error(self, result, detail):
         self.assertEqual(result.returncode, 2, result.stderr)
@@ -49,45 +48,51 @@ class TestCatalogCLI(unittest.TestCase):
         self.assertIn(detail, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
-    def test_shipped_catalog_and_cross_tier_preferences(self):
+    def test_shipped_catalog(self):
         result = self.run_cli("--validate-catalog")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         self.assertEqual(json.loads(result.stdout), {"valid": True, "errors": []})
 
-    def test_repeated_starter_changes_ordinary_planning_route(self):
-        original = json.loads(self.run_cli("--work", "planning").stdout)
-        self.planning["alternatives"].append({"model": "gpt-6.2-sol", "effort": "high"})
+    def test_duplicate_membership_fails_closed(self):
+        self.hard[:] = [{"id": "gpt-6.2-sol", "effort": "high"}]
         self.write_catalog()
-        changed = json.loads(self.run_cli("--work", "planning").stdout)
-        self.assertEqual(original["model"], "gpt-6.2-sol")
-        self.assertEqual(changed["model"], "gpt-6.1-sol")
-        self.assert_invalid("Planning", "duplicate", "gpt-6.2-sol")
+        self.assertEqual(json.loads(self.run_cli("--work", "planning").stdout)["model"], "gpt-6.2-sol")
+        self.hard.append({**self.hard[0]})
+        self.assert_invalid("duplicate_membership", "categories.Hard.models.1")
+        blocked = self.run_cli("--work", "planning")
+        self.assertEqual(blocked.returncode, 1)
+        self.assertEqual(blocked.stderr, "")
+        self.assertIn("duplicate_membership", blocked.stdout)
 
-    def test_duplicate_tier_row(self):
-        fast = self.data["tiers"]["Fast"]
-        fast.append({**fast[0], "effort_spec": "high"})
-        self.assert_invalid("Fast", "duplicate", "gpt-6-luna")
+    def test_unknown_model_even_if_its_id_appears_in_retired_prices(self):
+        self.hard[0] = {"id": "gpt-5.4", "effort": "high"}
+        self.assert_invalid("unknown_model", "categories.Hard.models.0")
 
-    def test_unknown_model_even_if_it_has_a_price(self):
-        self.budget["starting"]["model"] = "rates-only"
-        self.data["rates"]["rates-only"] = self.data["rates"]["gpt-6.1-terra"]
-        self.assert_invalid("Budget review", "unknown", "rates-only")
-
-    def test_effort_supported_only_below_default_tier(self):
-        self.budget["alternatives"][0]["effort"] = "medium"
-        self.assert_invalid("Budget review", "Standard", "medium", "gpt-6-luna")
+    def test_effort_requires_support(self):
+        self.hard[0] = {"id": "gpt-6.2-sol", "effort": "xhigh"}
+        self.assert_invalid("unsupported_effort", "categories.Hard.models.0")
 
     def test_policy_exclusions(self):
         for model in ("gemini-4-argon", "gpt-6.2-astra"):
             with self.subTest(model=model):
-                self.planning["starting"]["model"] = model
-                self.assert_invalid("Planning", "policy", model)
+                self.hard[:] = [{"id": model, "effort": "medium"}]
+                self.write_catalog()
+                result = self.run_cli("--work", "planning", "--model", model)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                output = json.loads(result.stdout)
+                self.assertFalse(output["route_available"])
+                self.assertIn("policy_excluded", output["diagnostics"]["rejections"][0]["codes"])
 
-    def test_conflicting_tier_order(self):
-        premium = self.data["tiers"]["Premium"]
-        premium[1], premium[2] = premium[2], premium[1]
-        self.assert_invalid("Planning", "Premium", "order")
+    def test_category_order_is_independent(self):
+        ids = ["gpt-6.1-sol", "gpt-6.2-sol"]
+        self.hard[:] = [{"id": model, "effort": "high"} for model in ids]
+        self.data["categories"]["Normal"]["models"] = [{"id": model} for model in reversed(ids)]
+        self.write_catalog()
+        planning = json.loads(self.run_cli("--work", "planning").stdout)
+        coding = json.loads(self.run_cli("--work", "coding").stdout)
+        self.assertEqual([planning["model"], planning["fallbacks"][0]["model"]], ids)
+        self.assertEqual([coding["model"], coding["fallbacks"][0]["model"]], list(reversed(ids)))
 
     def test_invalid_json(self):
         self.catalog.write_text("{", encoding="utf-8")
@@ -101,23 +106,23 @@ class TestCatalogCLI(unittest.TestCase):
             encoding="utf-8",
         )
         self.assert_usage_error(self.run_cli("--validate-catalog"), "duplicate JSON key")
-        self.assertEqual(self.run_cli("--work", "planning").returncode, 0)
+        self.assert_usage_error(self.run_cli("--work", "planning"), "duplicate JSON key")
 
     def test_unreadable_catalog(self):
         self.catalog.unlink()
         self.assert_usage_error(self.run_cli("--validate-catalog"), "catalog.json")
 
-    def test_missing_task_default_is_a_semantic_error(self):
-        self.data["task_defaults"].remove(self.planning)
-        self.assert_invalid("Planning default")
+    def test_missing_category_is_a_semantic_error(self):
+        del self.data["categories"]["Hard"]
+        self.assert_invalid("invalid_categories", "categories")
 
-    def test_invalid_task_tier_is_a_semantic_error(self):
-        self.planning["tier"] = "Impossible"
-        self.assert_invalid("invalid tier for Planning default")
+    def test_invalid_default_effort_is_a_semantic_error(self):
+        self.data["categories"]["Hard"]["default_effort"] = "Impossible"
+        self.assert_invalid("invalid_default_effort", "categories.Hard.default_effort")
 
     def test_oversized_integer_rate_is_a_semantic_error(self):
-        self.data["rates"]["gpt-6.1-terra"][0]["input"] = 10**400
-        self.assert_invalid("invalid rate for 'gpt-6.1-terra'")
+        self.data["models"]["gpt-6.1-terra"]["rates"][0]["input"] = 10**400
+        self.assert_invalid("invalid_rate", "models.gpt-6.1-terra.rates.0")
 
     def test_nonfinite_constants_are_malformed_json(self):
         for constant in (float("nan"), float("inf"), -float("inf")):

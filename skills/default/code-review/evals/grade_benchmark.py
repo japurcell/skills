@@ -322,8 +322,8 @@ def grade(eval_id: int, output_path: str, output_text: str, skill_text: str = ""
         data = load_json(output_text) or {}
         return [
             expectation(
-                "Assigns false-positive filtering to a subagent with Fast as its minimum tier.",
-                data.get("filter_owner") == "subagent" and data.get("routing_tier_floor") == "fast",
+                "Assigns false-positive filtering to a subagent with Simple as its minimum category.",
+                data.get("filter_owner") == "subagent" and data.get("routing_tier_floor") == "simple",
                 output_text or "missing answer",
             ),
             expectation(

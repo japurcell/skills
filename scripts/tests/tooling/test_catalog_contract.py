@@ -4,9 +4,7 @@
 import argparse
 from copy import deepcopy
 from datetime import date
-from fnmatch import fnmatchcase
 import itertools
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -15,7 +13,6 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = Path(__file__).with_name("model_routing") / "cases.json"
-DELTAS = FIXTURE.with_name("expected_deltas.json")
 PUBLISHED = ROOT / "skills/default/subagent-model-router"
 
 # Keep the real CLI entry point and argv. Freeze the clock in its subprocess
@@ -99,28 +96,13 @@ def mismatches(case, document, version):
     return differences
 
 
-def verify(bundle, fixture, cwd, version, *, prove_red=False, compare=False):
-    if version == "baseline":
-        for name, expected in fixture["baseline_sha256"].items():
-            observed = hashlib.sha256((bundle / name).read_bytes()).hexdigest()
-            if observed != expected:
-                raise ValueError(f"{name} SHA-256: {observed}, expected {expected}")
+def verify(bundle, fixture, cwd):
     for case in fixture["cases"]:
         document = route(bundle, case, cwd, fixture["as_of"])
-        case_id = case["id"]
-        failed = mismatches(case, document, "common") | mismatches(case, document, version)
+        failed = mismatches(case, document, "common") | mismatches(case, document, "candidate")
         if failed:
-            raise ValueError(f"{case_id}: {version} mismatch (actual, expected): {failed}")
-        if prove_red:
-            red = mismatches(case, document, "candidate")
-            deltas = case.get("deltas", {})
-            if set(red) != set(deltas):
-                raise ValueError(f"{case_id}: observed red fields {sorted(red)}, expected {sorted(deltas)}")
-            for field, (actual, expected) in red.items():
-                print(f"{case_id}: {field}: {actual!r} -> {expected!r}")
-                if compare:
-                    print(f"  {deltas[field]}")
-        print(f"{version}: {case_id}: passed")
+            raise ValueError(f"{case['id']}: mismatch (actual, expected): {failed}")
+        print(f"{case['id']}: passed")
 
 
 def require(label, actual, expected):
@@ -330,170 +312,15 @@ def candidate_controls(bundle, cwd, route_fixture):
     print("candidate: routing and CLI controls passed")
 
 
-def reconcile_catalog(bundle, cwd, fixture, deltas):
-    """Reconcile the reviewed v2 catalog directly against the pinned source facts."""
-    original = PUBLISHED / "reference/catalog.json"
-    candidate = bundle / "reference/catalog.json"
-    v1 = json.loads(original.read_bytes())
-    v2 = json.loads(candidate.read_bytes())
-    old_rows = {}
-    for tier in v1["tiers"].values():
-        for row in tier:
-            old_rows.setdefault(row["model"], []).append(row)
-    models = v2["models"]
-    retired = {name.casefold().replace(" ", "-"): row for name, row in v2["retired_models"].items()}
-    reviewed_retirements = deltas["retirements"]
-    require("retirement IDs", set(retired), set(reviewed_retirements))
-    for model_id, (name, retired_on) in reviewed_retirements.items():
-        record = retired[model_id]
-        require(f"{name}: retirement facts", (record["display_name"], record["retired_on"]), (name, retired_on))
-    require("v1 JSON retirements retained", sorted(set(v1["retired_models"]["names"]) -
-                                                   {row["display_name"] for row in retired.values()}), [])
-    require("active IDs", set(models), set(old_rows) - set(retired))
-    require("unmapped legacy rate IDs", sorted(set(v1["rates"]) - set(models) - set(retired)), [])
-
-    removed_promos = {}
-    for model_id, record in {**models, **retired}.items():
-        expected = []
-        for rate in v1["rates"].get(model_id, []):
-            condition = rate["condition"]
-            if condition.startswith("promotional "):
-                _, mode, until = condition.split()
-                when = date.fromisoformat(fixture["as_of"])
-                deadline = date.fromisoformat(until)
-                if when > deadline or (mode == "before" and when == deadline):
-                    removed_promos.setdefault(model_id, []).append(condition)
-                    continue
-            expected.append(rate)
-        require(f"{model_id}: retained rates", record.get("rates", []), expected)
-    require("expired promotion inventory", removed_promos, deltas["expired_promotions"])
-
-    groups = {group["name"]: [group["starting"], *group["alternatives"]] for group in v1["task_defaults"]}
-    require("legacy task group inventory", set(groups),
-            {name for names in deltas["membership_sources"].values() for name in names})
-    old_policies = v1["routing_policy"]
-    widened = {
-        f"{pattern}*": "prohibited" for pattern in old_policies["never_route"]
-    } | {
-        pattern if pattern.endswith("*") else f"{pattern}*": "explicit_only"
-        for pattern in old_policies["explicit_only"]
-    }
-    require("family policies", v2["family_policies"], widened)
-    policy = {model_id: next((value for pattern, value in widened.items() if fnmatchcase(model_id, pattern)),
-                             "automatic") for model_id in models}
-    require("per-model policy overrides", {model_id: row["routing_policy"] for model_id, row in models.items()
-                                           if row["routing_policy"] != "automatic"}, {})
-
-    old_sources = v1["sources"]
-    expected_sources = {key: {field: source[field] for field in ("url", "snapshot")}
-                        for key, source in old_sources.items() if key != deltas["dropped_source"]}
-    expected_sources["legacy_routing"] = {"url": "urn:subagent-model-router:catalog-v1",
-                                         "snapshot": old_sources["model_catalog"]["snapshot"]}
-    require("dated sources", v2["sources"], expected_sources)
-    require("pricing units", v2["pricing_units"],
-            {key: old_sources["pricing"][key] for key in ("currency", "unit_tokens")})
-    require("Copilot credits", v2["credits"], v1["credits"])
-
-    ranges = {}
-    for model_id, rows in old_rows.items():
-        model = models[model_id]
-        require(f"{model_id}: provider", {row["provider"] for row in rows}, {model["provider"]})
-        require(f"{model_id}: availability", {row["status"] for row in rows}, {model["availability"]})
-        expected_verification = {"model_catalog": old_sources["model_catalog"]["snapshot"]}
-        if model["rates"]:
-            expected_verification["pricing"] = old_sources["pricing"]["snapshot"]
-        require(f"{model_id}: verification provenance", model["verification"], expected_verification)
-        row_efforts = {row["effort_spec"] for row in rows}
-        if ranged := sorted(effort for effort in row_efforts if effort.endswith("+")):
-            ranges[model_id] = ranged
-        require(f"{model_id}: exact effort evidence", model["effort_evidence"],
-                {effort: "legacy_routing" for effort in row_efforts if not effort.endswith("+")})
-        require(f"{model_id}: usable efforts", set(model["efforts"]), set(model["effort_evidence"]))
-        require(f"{model_id}: restricted efforts", set(model["effort_eligibility"]) - set(model["efforts"]), set())
-        for row in rows:
-            effort = row["effort_spec"]
-            conditions = model["eligibility"] | model["effort_eligibility"].get(effort, {})
-            expected = row["eligibility"].copy()
-            if model_id in v1["special_conditions"]:
-                expected["special_conditions"] = v1["special_conditions"][model_id]
-            require(f"{model_id}: {effort} restrictions", conditions, expected)
-    require("unverified effort ranges", ranges, deltas["unverified_effort_ranges"])
-    require("special condition identities", set(v1["special_conditions"]) - set(models), set())
-
-    assigned = set()
-    conflicts = {}
-    for category, default in (("Simple", "medium"), ("Normal", "medium"), ("Hard", "xhigh"), ("Premium", "xhigh")):
-        config = v2["categories"][category]
-        require(f"{category}: default effort", config["default_effort"], default)
-        if category == "Premium":
-            order = deltas["premium_order"]
-            require("Premium explicit-use inventory", set(order),
-                    {model_id for model_id, rule in policy.items() if rule == "explicit_only"})
-            preferences = {model_id: {"medium"} for model_id in order}
-        else:
-            preferences = {}
-            for name in deltas["membership_sources"][category]:
-                for entry in groups[name]:
-                    preferences.setdefault(entry["model"], set()).add(entry["effort"])
-            order = list(preferences)
-        require(f"{category}: membership and order", [chip["id"] for chip in config["models"]], order)
-        for chip in config["models"]:
-            model_id = chip["id"]
-            assigned.add(model_id)
-            legacy = preferences[model_id]
-            conflict_key = f"{category}:{model_id}"
-            effective = chip.get("effort", default)
-            if legacy != {effective}:
-                conflict = deltas["effort_conflicts"].get(conflict_key, {})
-                conflicts[conflict_key] = conflict
-                require(f"{conflict_key}: legacy efforts", sorted(legacy), sorted(conflict.get("legacy", [])))
-                require(f"{conflict_key}: reviewed effort", effective, conflict.get("selected"))
-            elif default in legacy:
-                require(f"{conflict_key}: inherited default", "effort" in chip, False)
-    require("accounted effort conflicts", conflicts, deltas["effort_conflicts"])
-    require("automatic IDs losing board placement", sorted(model_id for model_id in set(models) - assigned
-                                                          if policy[model_id] == "automatic"),
-            deltas["unassigned_automatic"])
-
-    converter = bundle / "migrate.py"
-    migrated = cwd / "rerun.json"
-    roundtripped = cwd / "roundtrip.json"
-    for src, dst in ((original, migrated), (migrated, roundtripped)):
-        check = subprocess.run([sys.executable, str(converter), str(src), str(dst)],
-                               cwd=cwd, capture_output=True, timeout=30, check=False)
-        require("migration exit and streams", (check.returncode, check.stdout, check.stderr), (0, b"", b""))
-        if dst.read_bytes() != candidate.read_bytes():
-            raise ValueError(f"migration bytes differ for {dst.name}")
-    print("compare: all catalog facts, migration rerun and v2 round-trip passed")
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--baseline", action="store_true", help="confirm the specific old behavior failures")
-    modes.add_argument("--candidate", type=Path, metavar="DIR", help="verify the isolated v2 bundle")
-    modes.add_argument("--compare", type=Path, metavar="DIR", help="verify both bundles and report intentional differences")
-    args = parser.parse_args(argv)
-    requested = args.compare or args.candidate
-    if requested is not None:
-        requested = requested.resolve()
-        if not all((requested / member).is_file() for member in ("scripts/route.py", "reference/catalog.json")):
-            parser.error(f"expected a routing bundle with scripts/route.py and reference/catalog.json: {requested}")
+    parser.parse_args(argv)
     try:
         fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory(prefix="catalog-contract-") as temporary:
             cwd = Path(temporary)
-            if args.compare or not args.candidate:
-                verify(PUBLISHED, fixture, cwd, "baseline",
-                       prove_red=bool(args.baseline or args.compare), compare=bool(args.compare))
-            if requested is not None:
-                verify(requested, fixture, cwd, "candidate")
-                candidate_controls(requested, cwd, fixture)
-            if args.compare:
-                deltas = json.loads(DELTAS.read_bytes())
-                require("reviewed route deltas",
-                        {case["id"]: case["deltas"] for case in fixture["cases"] if "deltas" in case}, deltas["routes"])
-                reconcile_catalog(requested, cwd, fixture, deltas)
+            verify(PUBLISHED, fixture, cwd)
+            candidate_controls(PUBLISHED, cwd, fixture)
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
         print(f"catalog contract: {error}", file=sys.stderr)
         return 1

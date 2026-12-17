@@ -1,14 +1,23 @@
 ---
 name: subagent-model-router
-description: Select a subagent model and effort policy using task requirements and catalog pricing. Use when a fast, standard, or premium tier subagent is requested.
+description: Select a subagent model and effort for an assignment using the ordered model catalog. Use for child dispatch, reuse and retries.
 compatibility: Requires python3
 ---
 
-Load these instructions and read `python3 <skill-root>/scripts/route.py --help` once per session. Reuse both for subsequent assignments. Run `route.py` with each assignment’s inputs, including when reusing a worker. Copy CLI output verbatim, including the full `reason` string.
+Load these instructions and read `python3 <skill-root>/scripts/route.py --help` once per session. Run the CLI before every assignment, including reuse. Preserve the complete CLI JSON verbatim in dispatch records, including the full reason and any blocker diagnostics. Keep routing metadata out of worker briefs.
 
-Classify independently. Use `bounded` for routine updates, `standard` for reconciling reports without a review assignment. Straightforward, bounded, low-risk investigation is `exploration`, substantive or cross-file reasoning `standard`. Creating or materially revising scope, architecture, dependencies or sequencing is planning. Implementation and debugging are `coding`. Route separable planning and coding independently.
+Assess the child's deliverable independently of the parent. Supply all four observations when using explicit dimensions.
 
-Prefer task evaluation, then similar work, provider guidance, catalog fit. Supply evidenced risks, diagnosed capability failures and relevant prior important misses. Requested tiers and same-task escalations set floors. Use `--model-source exact` only when the user selects a specific ID for the assignment. Use `--model-source family` when the user selects a family, even if the user supplies one specific ID as membership evidence. Supply only evidenced member IDs. Report unresolved or ambiguous membership. Untagged lists retain legacy allowlist behavior.
+| Observation | Simple | Normal | Hard |
+| --- | --- | --- | --- |
+| Judgment | mechanical | conventional | novel |
+| Reasoning | direct | bounded | complex |
+| Uncertainty | explicit | known | ambiguous |
+| Consequences | low | ordinary | high |
+
+Use `--judgment`, `--reasoning`, `--uncertainty` and `--consequences`. Any Hard observation or material risk calls for Hard. All four Simple observations permit Simple. Other assignments are Normal. A bounded lookup with exact paths, a direct check and low consequences is Simple even inside a difficult plan. A consequential security review is Hard even over one hunk. Verified steps and references can reduce uncertainty while the consequences still apply. File count alone changes neither.
+
+Use `--selected-category` for an explicit minimum and add `--exact-category` to restrict the chain to that category. Premium requires explicit user authorization via `--premium-authorized` with `--selected-category Premium`. The original assessment stays in the result. Chip order sets priority. Token estimates report cost for the chosen order.
 
 ## Review classification
 
@@ -18,22 +27,16 @@ Authentication, authorization, secrets, credentials, cryptography and trust boun
 
 ## Dispatch controls
 
-Enforce worker policy. Never dispatch Gemini Argon, Hydrogen or Carbon, even on request. Claude Fable and GPT Astra require an exact model ID named by the user. An exact ID supersedes tier for that assignment without changing task classification or rigor. Never substitute another model for an exact ID or carry it to an unpinned assignment. For an uncatalogued exact ID, bypass `route_available` only with evidence for required effort and host controls. Try unknown availability once. Model-wide rejection excludes every effort.
+Use `--model-source exact` only for a single ID named by the user. That pin can select an eligible model outside the assessed category or from the unassigned inventory. Preserve the assessment and any mismatch. Never substitute for a pin. For a family constraint, use `--model-source family` and pass only evidenced members. Report unresolved membership. Untagged model lists are allowlists.
 
-Blocked primary requires an eligible returned fallback or blocker. Preserve floor, effort policy, profile and explicit user effort. Missing controls block dispatch. Preserve unknowns.
+Never launch Gemini Argon, Hydrogen or Carbon. Claude Fable and GPT Astra require a user-named exact ID. For an uncatalogued exact ID only, preserve the blocked CLI result and separately document evidence for required effort and host controls before dispatch.
 
-When `route_available` is false, return the complete CLI result verbatim, including `diagnostics.effective_minimum` and the ordered `diagnostics.rejections` when present. Rejection codes explain catalog filtering only; they do not verify live availability or authorize dispatch. Preserve the recommended floor and the routed tier. Use supported explicit user effort and omit effort under `host_default`.
+Check host availability, plan, surface, admin and special conditions for each entry. An eligible model absent from an advisory host list may be tried once if availability is unknown. A known unavailable model is skipped. Try the primary and every eligible entry in `fallbacks[]` in returned order. Read `fallbacks[]` for the full chain. Record the model, actual effort or omission, profile and outcome of each attempt separately from the untouched JSON. Omit the effort argument when `effort_policy` is `host_default`. Enforce explicit effort and the requested profile. Reuse only a confirmed idle worker with useful context, the same model and profile, and the same explicit effort or original omission. On Copilot, `task.agent_type` sets the profile and `name` labels the instance.
 
-Reuse useful context only with matching model and explicit effort or originally omitted default effort. Copilot `task.agent_type` selects profiles, `name` labels instances. Record overrides/fallbacks outside router JSON and worker prompts.
+Model unavailability skips all entries for that ID. An unsupported effort skips only that combination. Repair environment failures. For an evidenced reasoning failure, reroute the same assignment with its failed category as `--previous-category`. The router may raise the minimum one category. Reassess new material risk immediately. For exhausted context try a compatible context before raising the minimum. Preserve user constraints and exact-category boundaries. Stop at exhaustion or when required controls are missing. Report the complete blocker, including the effective minimum and ordered rejections when present.
 
 ## Catalog maintenance
 
-Refresh [catalog.json](reference/catalog.json) from its dated sources. Verify availability, restrictions, administrator enablement and retirement cutoffs against supported models, fit against model comparison, IDs and efforts against the runtime. Bypass stale caches before declaring absence.
+Review one record per exact ID and one ordered chip list per category in [catalog.json](reference/catalog.json). A chip inherits its category effort unless it has a supported override. Unplaced active models are unassigned. Preserve independent memberships, family restrictions and effort-specific eligibility. Verify live availability, deployment restrictions and retirement against dated sources, and verify IDs and effort options with runtime evidence. Refresh stale sources before declaring absence. Keep relevant retirements even if price rows survive. Restore verified models unassigned.
 
-Reconcile Copilot rates, thresholds, cache charges and promotion deadlines. Preserve currency, token units and legacy annual-plan multipliers. Promote a supported same-family successor wherever its predecessor starts a task at the required tier and effort. Keep the eligible predecessor first among alternatives. Order newer family versions first in tier rows. Preserve catalog routing exclusions and explicit-only families. Update entries, defaults, snapshot dates and restriction/exclusion provenance together.
-
-Run `python3 <skill-root>/scripts/route.py --validate-catalog`. Resolve any reported drift before accepting the refresh.
-
-**2026-11-25 snapshot.** GPT-5.6 Terra and Claude Opus 5 retired November 16. Standard Claude Opus 4.8 remains available to legacy annual Pro+ subscribers. Fast mode has its own availability and price. The October 19 retirements are GPT-5 mini, GPT-5.4, GPT-5.4 mini, GPT-5.5 and Gemini 3.7 Flash. Exclude fully retired models from routing even when a price row remains. Opus 4.7, Gemini 3.5 Flash, Gemini 3.6 Flash and Kimi K2.7 Code retired October 2. GitHub recommended their latest family successors. Sonnet 4 retired May 1 despite its price row. Qwen2.5 lacked support and pricing. Recheck [retirement history](https://docs.github.com/en/copilot/reference/ai-models/supported-models#model-retirement-history) before restoring candidates.
-
-Argon is GA and excluded by routing policy. Terra Standard/medium and Gemini 3.8 Flash Fast/medium require runtime confirmation.
+Reconcile USD rates, thresholds, cache charges, validity periods and legacy annual-plan multipliers. Leave unknown prices unknown. Treat a supported successor as a suggestion for review. Accept changes to ordering and policy deliberately. Validate the resulting catalog with `python3 <skill-root>/scripts/route.py --validate-catalog`.

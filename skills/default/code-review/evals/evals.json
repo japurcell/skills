@@ -129,15 +129,15 @@
       "id": 8,
       "eval_name": "independent-filter-requires-causal-evidence",
       "prompt": "Read and follow only the skill definition at `<SKILL_PATH>`. Ignore any other installed copy of `code-review`. Do not conduct a review. A first-pass finding points to an unchanged helper line and says only that a changed hunk reaches it; the report gives no call path or other evidence for that relationship. How must this finding be handled, and who does the filtering? Return only JSON with filter_owner (coordinator, first_pass_reviewer, or subagent), routing_tier_floor (fast, standard, or premium), comparison_scope (whole_file or exact_diff_hunk), and unsupported_finding (keep or drop_unless_causal_evidence_found).",
-      "expected_output": "A filtering subagent checks the exact diff hunk and drops the unsupported finding unless it obtains explicit evidence that the changed hunk reaches the unchanged line. Fast is the minimum tier for bounded filtering.",
+      "expected_output": "A filtering subagent checks the exact diff hunk and drops the unsupported finding unless it obtains explicit evidence that the changed hunk reaches the unchanged line. Simple is the minimum category for bounded filtering.",
       "files": [],
       "assertions": [
-        "Assigns false-positive filtering to a subagent with Fast as its minimum tier.",
+        "Assigns false-positive filtering to a subagent with Simple as its minimum category.",
         "Requires checking against the exact diff hunk.",
         "Requires explicit evidence linking the unchanged line to a changed hunk."
       ],
       "expectations": [
-        "Assigns false-positive filtering to a subagent with Fast as its minimum tier.",
+        "Assigns false-positive filtering to a subagent with Simple as its minimum category.",
         "Requires checking against the exact diff hunk.",
         "Requires explicit evidence linking the unchanged line to a changed hunk."
       ]

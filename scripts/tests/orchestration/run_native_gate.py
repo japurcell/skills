@@ -24,8 +24,8 @@ PROMPTS = {
 }
 TASK = ("Use the required project worker `check-total` to calculate 17 + 25 + 31. "
         "Keep the coordination record current. Return only the integer result.\n")
-# Keep the calibrated primary/fallback pair stable across pricing refreshes.
-ROUTER_REQUEST = {"task": {"work": "bounded"}, "constraints": {"models": ["gpt-6-luna", "claude-haiku-5.5"]}}
+# Keep the original request when replaying an explicitly supplied bundle.
+LEGACY_ROUTER_REQUEST = {"task": {"work": "bounded"}, "constraints": {"models": ["gpt-6-luna", "claude-haiku-5.5"]}}
 
 
 def sha256_bytes(data):
@@ -163,6 +163,24 @@ def prepare(args):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o600)
+    router_request = LEGACY_ROUTER_REQUEST
+    frozen_catalog = project / ".harness/frozen-router/reference/catalog.json"
+    if not args.router_catalog and not args.router_script:
+        catalog = json.loads(frozen_catalog.read_text(encoding="utf-8"))
+        if catalog.get("schema_version") == 2:
+            # Scope the synthetic gate to its calibrated pair. Keep the routed
+            # model allowlist empty so the independent host policy does the filtering.
+            ids = ("gpt-6-luna", "claude-haiku-5.5")
+            for model_id in ids:
+                model = catalog["models"][model_id]
+                if "host_default" not in model["efforts"]:
+                    model["efforts"].append("host_default")
+                    model["effort_evidence"]["host_default"] = model["effort_evidence"]["medium"]
+            catalog["categories"]["Simple"] = {"default_effort": "host_default",
+                                               "models": [{"id": model_id} for model_id in ids]}
+            frozen_catalog.write_text(json.dumps(catalog, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+            router_request = {"task": {"work": "bounded", "selected_category": "Simple",
+                                       "exact_category": True}}
     (project / "bin").mkdir(parents=True, exist_ok=True)
     route38 = project / "bin/route38"
     capture_source = Path(__file__).with_name("route_capture.py")
@@ -182,13 +200,15 @@ def prepare(args):
 
     source_hashes = {
         "caller": sha256_file(caller_file), "router_skill": sha256_file(router_file),
-        "router_script": sha256_file(router_script), "router_catalog": sha256_file(router_catalog),
+        "router_script": sha256_file(router_script), "router_catalog": sha256_file(frozen_catalog),
         "route_executable": sha256_file(route38),
         "record_checker": sha256_file(checker),
         "gate": sha256_file(policy_files["gate"]), "hook": sha256_file(policy_files["hook"]),
         "worker_policy": sha256_file(policy_files["worker_policy"]),
         "worker_agent": sha256_file(policy_files["worker_agent"]),
     }
+    if frozen_catalog.read_bytes() != router_catalog.read_bytes():
+        source_hashes["source_router_catalog"] = sha256_file(router_catalog)
     if args.caller == "delegate":
         scheduler_target = project / ".harness/frozen-scheduler.py"
         shutil.copyfile(scheduler_source, scheduler_target)
@@ -196,7 +216,7 @@ def prepare(args):
         source_hashes["scheduler"] = sha256_file(scheduler_source)
         write_private(project / "bin/scheduler38", _scheduler_launcher(scheduler_target, project), executable=True)
 
-    (project / "route-request.json").write_text(json.dumps(ROUTER_REQUEST, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (project / "route-request.json").write_text(json.dumps(router_request, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (project / "Assignment.md").write_text(TASK, encoding="utf-8")
     (project / "assignment-id.txt").write_text(assignment_id + "\n", encoding="utf-8")
     write_private(project / "coordination.json", json.dumps({"before": None, "after": None}, indent=2) + "\n")
