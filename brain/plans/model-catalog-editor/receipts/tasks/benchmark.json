@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "benchmark",
+  "base_sha": "4a3d5c726fb7f01ae753d9505f495e3d3e7626bb",
+  "tested_sha": "a0622472899f9fff5efa41c592be991aaa50e9a5",
+  "dirty": false,
+  "outputs": [
+    "scripts/tests/tooling/test_routing_benchmark.py",
+    "scripts/tests/tooling/model_routing/benchmark.json",
+    "scripts/tests/tooling/model_routing/README.md",
+    "scripts/tests/tooling/model_routing/grade.py",
+    "scripts/test-all.py",
+    "scripts/tests/runner/test_test_all.py"
+  ],
+  "checks": [
+    {
+      "id": "benchmark",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_routing_benchmark.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T01:28:58Z"
+}

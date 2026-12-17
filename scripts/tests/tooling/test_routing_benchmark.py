@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Offline routing policy and evidence-grader benchmark."""
+from copy import deepcopy
+from datetime import date
+import importlib.util
+import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+DATA = Path(__file__).with_name("model_routing")
+ROUTER = ROOT / "skills/default/subagent-model-router/scripts/route.py"
+SPEC = importlib.util.spec_from_file_location("benchmark_router", ROUTER)
+router = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(router)
+CASES = json.loads((DATA / "benchmark.json").read_text())
+TOKENS = ("input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens")
+
+
+def model(efforts, **eligibility):
+    return {"availability": "available", "efforts": efforts, "eligibility": eligibility,
+            "effort_eligibility": {}, "rates": []}
+
+
+def category(effort, *models):
+    return {"default_effort": effort, "models": [{"id": item} for item in models]}
+
+
+def catalog():
+    return {
+        "models": {
+            "fixture-fast": model(["low"]),
+            "fixture-balanced": model(["medium", "high"]),
+            "fixture-restricted": model(["medium"], surface_any_of=["remote"]),
+            "fixture-premium": model(["high"]),
+        },
+        "family_policies": {},
+        "retired_models": {},
+        "categories": {
+            "Simple": category("low", "fixture-fast"),
+            "Normal": category("medium", "fixture-balanced", "fixture-balanced", "fixture-restricted"),
+            "Hard": category("high", "fixture-balanced"),
+            "Premium": category("high", "fixture-premium"),
+        },
+    }
+
+
+def project(result):
+    return {
+        "chain": [
+            {"model": row["model"], "effort": row["reasoning_effort"] or "host_default",
+             "category": row["category"]}
+            for row in ([result, *result["fallbacks"]] if result["route_available"] else [])
+        ],
+        "blockers": list(dict.fromkeys(code for row in result.get("diagnostics", {}).get("rejections", [])
+                                      for code in row["codes"])),
+    }
+
+
+def fixture():
+    case = deepcopy(CASES["cases"][0])
+    condition = case["conditions"]["proposed"]
+    start, end = "2027-01-01T10:00:00Z", "2027-01-01T10:01:00Z"
+    run = {
+        "case_id": case["id"], "condition": "proposed", "repetition": 1, "host": "fixture",
+        "started_at": start, "ended_at": end, "assessment": deepcopy(case["expected"]),
+        "route": {key: deepcopy(condition[key]) for key in ("chain", "blockers")},
+        "attempts": [{**condition["chain"][0], "observed_model": "fixture-fast", "observed_effort": "low",
+                      "trace": "fixture-run-1", "started_at": start, "ended_at": end,
+                      "outcome": "completed", "usage": dict(zip(TOKENS, (1000, 100, 10, 100))),
+                      "rates": dict(zip(TOKENS, (1, 0.1, 2, 3))), "cost_usd": 0.00133}],
+        "grade": {"checks": {"acceptance": {"passed": True, "evidence": "fixture-assertion"}},
+                  "verification_cost_usd": 0.00867},
+        "total_cost_usd": 0.01,
+    }
+    return {"version": 1, "cases": [case]}, {
+        "version": 1, "source_revision": "a" * 40, "catalog_hash": "b" * 64, "runs": [run],
+    }
+
+
+class OfflineBenchmark(unittest.TestCase):
+    def test_case_matrix_and_contrasts(self):
+        families = ("research", "planning", "exploration", "coding", "debugging", "review",
+                    "testing", "refactoring", "documentation", "migration")
+        rows = CASES["cases"]
+        self.assertEqual(len({row["id"] for row in rows}), len(rows))
+        for family in families:
+            self.assertEqual({row["expected"]["category"] for row in rows if row["family"] == family},
+                             {"Simple", "Normal", "Hard"}, family)
+        indexed = {row["id"]: row for row in rows}
+        self.assertGreater(len(indexed["documentation-simple"]["prompt"]), len(indexed["debugging-hard"]["prompt"]))
+        self.assertEqual(indexed["exploration-lookup-paraphrase"]["expected"], indexed["exploration-simple"]["expected"])
+        self.assertEqual({row["family"] for row in rows if row["split"] == "held-out"}, {"testing", "migration"})
+
+    def test_routing_policy_against_independent_expected_order(self):
+        for case in CASES["cases"]:
+            with self.subTest(case_id=case["id"]):
+                data = catalog()
+                for name in case.get("empty_categories", ()):
+                    data["categories"][name]["models"].clear()
+                request = deepcopy(case["request"])
+                request.setdefault("constraints", {}).setdefault("surface", "local")
+                result = router.decide(data, request, date(2027, 1, 1))
+                expected = case["expected"]
+                self.assertEqual(result["classification"]["observations"], expected["dimensions"])
+                self.assertEqual(result["floor"], expected["category"])
+                condition = case["conditions"]["proposed"]
+                self.assertEqual(project(result), {key: condition[key] for key in ("chain", "blockers")})
+
+    def test_router_cli(self):
+        for case in CASES["cases"]:
+            with self.subTest(case_id=case["id"]):
+                result = subprocess.run([sys.executable, str(ROUTER), "--input", "-"],
+                                        input=json.dumps(case["request"]), text=True,
+                                        capture_output=True, timeout=10, check=True, cwd=DATA)
+                output = json.loads(result.stdout)
+                self.assertEqual(output["floor"], case["expected"]["category"])
+                self.assertEqual(output["classification"]["observations"], case["expected"]["dimensions"])
+                if case["id"] in ("environment-failure", "premium-unauthorized"):
+                    self.assertEqual(project(output)["blockers"], case["conditions"]["proposed"]["blockers"])
+
+
+class GraderCLI(unittest.TestCase):
+    def grade(self, cases, observations):
+        with TemporaryDirectory() as temp:
+            paths = [Path(temp) / name for name in ("cases.json", "observations.json")]
+            for path, value in zip(paths, (cases, observations)):
+                path.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+            result = subprocess.run([sys.executable, str(DATA / "grade.py"), "--cases", str(paths[0]),
+                                     "--observations", str(paths[1])], text=True, capture_output=True, timeout=10)
+        self.assertFalse(result.stderr)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_positive_and_measured_failure(self):
+        cases, observations = fixture()
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["aggregate"]["verified_task_successes"], 1)
+        self.assertEqual(report["aggregate"]["cost_per_accepted_task_usd"], 0.01)
+        self.assertEqual(report["aggregate"]["reported_tokens"]["cache_write_tokens"], 10)
+        run = observations["runs"][0]
+        run["grade"]["checks"]["acceptance"]["passed"] = False
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["aggregate"]["verified_task_successes"], 0)
+        self.assertEqual(report["aggregate"]["verified_workers"], 1)
+
+    def test_host_rejection_then_verified_fallback(self):
+        cases, observations = fixture()
+        run = observations["runs"][0]
+        first = run["attempts"][0]
+        fallback = deepcopy(first)
+        fallback.update(run["route"]["chain"][1], observed_model="fixture-balanced",
+                        observed_effort="medium", trace="fixture-run-2", started_at=first["ended_at"])
+        first.update(outcome="host_rejected", observed_model=None, observed_effort=None,
+                     usage=dict.fromkeys(TOKENS, 0), rates=dict.fromkeys(TOKENS), cost_usd=0)
+        run["attempts"].append(fallback)
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["aggregate"]["verified_workers"], 1)
+        self.assertEqual(report["aggregate"]["retries"], 1)
+        self.assertEqual(report["aggregate"]["attempt_outcomes"], {"host_rejected": 1, "completed": 1})
+        first["outcome"] = "environment_error"
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 1, report)
+        self.assertIn("retry_after_terminal_outcome:2", report["results"][0]["discrepancies"])
+
+    def test_blocker_requires_no_dispatch(self):
+        cases, observations = fixture()
+        condition = cases["cases"][0]["conditions"]["proposed"]
+        condition.update(chain=[], blockers=["environment_repair_required"])
+        run = observations["runs"][0]
+        run["route"] = {"chain": [], "blockers": ["environment_repair_required"]}
+        run["attempts"].clear()
+        run["total_cost_usd"] = run["grade"]["verification_cost_usd"]
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["aggregate"]["verified_workers"], 0)
+
+    def test_proven_discrepancies(self):
+        def wrong_order(run):
+            run["route"]["chain"].reverse()
+
+        def wrong_worker(run):
+            run["attempts"][0]["observed_model"] = "other-worker"
+
+        def unauthorized(run):
+            run["attempts"][0]["category"] = "Premium"
+
+        def wrong_rate_calculation(run):
+            run["attempts"][0]["cost_usd"] = 0.0015
+
+        def omit_verification_cost(run):
+            run["total_cost_usd"] = run["attempts"][0]["cost_usd"]
+
+        controls = {
+            "wrong_route_order_or_configuration": wrong_order,
+            "observed_configuration_mismatch:1": wrong_worker,
+            "unauthorized_premium_attempt:1": unauthorized,
+            "incorrect_attempt_cost:1": wrong_rate_calculation,
+            "incorrect_total_cost": omit_verification_cost,
+        }
+        for expected, mutate in controls.items():
+            with self.subTest(discrepancy=expected):
+                cases, observations = fixture()
+                mutate(observations["runs"][0])
+                status, report = self.grade(cases, observations)
+                self.assertEqual(status, 1, report)
+                self.assertIn(expected, report["results"][0]["discrepancies"])
+
+    def test_missing_unknown_and_malformed_evidence(self):
+        cases, observations = fixture()
+        run = observations["runs"][0]
+        attempt = run["attempts"][0]
+        attempt["rates"]["output_tokens"] = None
+        attempt["cost_usd"] = run["total_cost_usd"] = None
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertIsNone(report["aggregate"]["cost_per_accepted_task_usd"])
+        attempt["observed_model"] = None
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 2, report)
+        self.assertEqual(report["aggregate"]["verified_workers"], 0)
+        self.assertIn("unverified_worker:1", report["results"][0]["insufficient_evidence"])
+        attempt["trace"] = ""
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 2)
+        self.assertIn("trace", report["error"])
+        observations["runs"].clear()
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 2, report)
+        self.assertEqual(len(report["missing_runs"]), 1)
+        status, report = self.grade(cases, '{"version":1,"version":1}')
+        self.assertEqual(status, 2, report)
+        self.assertIn("duplicate JSON key", report["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()
