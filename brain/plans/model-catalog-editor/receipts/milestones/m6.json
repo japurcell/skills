@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "m6",
-  "tested_sha": "3c4559cfb93fd916dff3fe02bd4540e76ac8b1df",
+  "tested_sha": "555f831cd0bd6f4a79cc40d774bc4faf4e5809e6",
   "task_receipts": {
     "benchmark": "a0622472899f9fff5efa41c592be991aaa50e9a5",
     "integrate": "f0ccc9ce037edca41add01433530ac45caba3801"
@@ -58,16 +58,16 @@
       "exit_code": 0,
       "timed_out": false,
       "outcome": "pass",
-      "summary": "Suites: 47 passed, 0 failed in 790.0s. Host-specific skips, if any, are shown in suite output.",
+      "summary": "Suites: 47 passed, 0 failed in 842.4s. Host-specific skips, if any, are shown in suite output.",
       "log_path": null
     },
     {
       "id": "final-evidence",
       "runner": "manual",
-      "outcome": "pass",
-      "tested_sha": "2a2cb49bd6d80f50c325ce80ad70bf1a127544a8",
-      "ref": "/private/tmp/model-catalog.YJX1JOvU",
-      "summary": "Code revision d929353c9d9fcd2576ad61f6c87dd00521142d70. reviewed-board: 2026-12-16 macOS 27.3 Python 3.14.6, disposable editor --offline --no-open. Chromium 151.0.7922.34, node layout.cjs, restore.cjs, retry.cjs, journey.cjs, touch.cjs and /private/tmp/model-simulate.2O1UD3/simulate.cjs. Compared desktop and phone with approved prototype. Actual membership adds rows. Screenshots include board-desktop, board-mobile, board-light, board-inspector, board-issues, board-review, board-conflict, drag, focused-price-detail, simulator-results and simulator-mobile. Sampled 320 to 1440 incl 390x844,1360x920: no horizontal page overflow. Keyboard and drag/copy, filtered moves, no-op and history, hard retirement block, restore, review, stale tab and reload passed. Unsaved draft matched copied CLI. Actual saved default changed from Sol 6.2 to Sol 6.1 only on confirmation. Price modes, Premium and failure controls passed. Touch emulation and 2x pinch zoom plus 680px reflow passed. Physical phone and browser chrome zoom untested. Safari 27.3 WebDriver not enabled and desktop control timed out. Confirmed restoration provider OpenAI retained, restored unassigned after verification. Unsupported medium Normal rejection visible alongside eligible high Hard. Safari excluded per owner. Also ran aliases.cjs in alias-reviewed. Dated identity alias retained through retire and restore. reviewed-sources: macOS 27.3 Chromium 151 Python 3.14.6. /private/tmp/run_catalog_update_journey.py with disposable copy: 3 live articles parsed and independently matched by raw content and GPT-6.2 Sol rows: OpenAI GA, complex coding tasks, <=272K and >272K USD/M input/cached/write/output 2/0.1/2.5/10 and 4/0.2/5/15. Fixture changed Luna output from 0.40 to 0.50. Screenshots 01-06 verify live toolbar, review, dismissal, revisit, stage, undo, cached and empty offline reopen, saved only after confirmation. SHA256 93bdfe30a4475a9a54afd1154d7627628c326a6cbb3228d3f98e445590ea96fd unchanged through staging. model_catalog 2026-12-17T02:51:22.005011+00:00 4f0a77afa22159885290ae8b8754f916fdce667e27008297b65d3f45b658e932\ncomparison 2026-12-17T02:51:22.005011+00:00 7f980ed0fcafc523661b558807fcabdfa20588c3dbc86840fca5db4f627624aa\npricing 2026-12-17T02:51:22.005011+00:00 22c0017b1b172ddfa41f8547137a1c8d94b8cd0f0f6c941b4608ad2c9f1942ba\n /tmp/verify-skills.INLSOd/evidence install-journey.sh twice with identical hashes, modes, unrelated cwd offline Normal Sol 6.2, 45 skills 19 agents no editor assets. pilot/reviewed: protocol.json, manifest.json, cases.json, observations.json, inspection.json, grades.json. Lookup, trace, race, rename, guide x policy, fixed Sol medium, role Luna except coding Sol medium, legacy excluding two unauthorized auto Premium. One each. Grade exit 1 retained: 15 completed, policy race and fixed and policy guide aborted, 13 task passes, 8 strict. 10 dimension disagreements, zero over, 2 under (role), zero disallowed or unauthorized or observed configuration mismatches or retries. CLI independently matched all 18 sets of parent inputs, 5 frozen and 5 actual policy chains. No billing or verification costs. Pass for evidence collection only."
+      "outcome": "pending",
+      "tested_sha": null,
+      "ref": null,
+      "summary": null
     },
     {
       "id": "review-grader",
@@ -83,8 +83,10 @@
       "log_path": null
     }
   ],
-  "status": "met",
-  "pending_checks": [],
+  "status": "open",
+  "pending_checks": [
+    "final-evidence"
+  ],
   "failed_checks": [],
-  "recorded_at": "2026-12-17T03:12:11Z"
+  "recorded_at": "2026-12-17T03:50:34Z"
 }
