@@ -64,10 +64,10 @@
     {
       "id": "final-evidence",
       "runner": "manual",
-      "outcome": "pending",
-      "tested_sha": null,
-      "ref": null,
-      "summary": null
+      "outcome": "pass",
+      "tested_sha": "f5e737a8ddd56b3a2c4d4a9181e1b5604157f240",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU",
+      "summary": "Code revision c3a4f25a616fe47c73532eb4f58bda2d81b009d1. corrected-board: 2026-12-16 macOS 27.3 Python 3.14.6, disposable editor --offline --no-open. Chromium 151.0.7922.34, node layout.cjs, restore.cjs, retry.cjs, journey.cjs, touch.cjs and /private/tmp/model-simulate.2O1UD3/simulate.cjs. Compared desktop and phone with approved prototype. Actual membership adds rows. Screenshots include board-desktop, board-mobile, board-light, board-inspector, board-issues, board-review, board-conflict, drag, focused-price-detail, simulator-results and simulator-mobile. Sampled 320 to 1440 incl 390x844,1360x920: no horizontal page overflow. Keyboard and drag/copy, filtered moves, no-op and history, hard retirement block, restore, review, stale tab and reload passed. Unsaved draft matched copied CLI. Actual saved default changed from Sol 6.2 to Sol 6.1 only on confirmation. Price modes, Premium and failure controls passed. Touch emulation and 2x pinch zoom plus 680px reflow passed. Physical phone and browser chrome zoom untested. Safari 27.3 WebDriver not enabled and desktop control timed out. Confirmed restoration provider OpenAI retained, restored unassigned after verification. Unsupported medium Normal rejection visible alongside eligible high Hard. Safari excluded per owner. corrected-sources: macOS 27.3 Chromium 151 Python 3.14.6. /private/tmp/run_catalog_update_journey.py with disposable copy: 3 live articles parsed and independently matched by raw content and GPT-6.2 Sol rows: OpenAI GA, complex coding tasks, <=272K and >272K USD/M input/cached/write/output 2/0.1/2.5/10 and 4/0.2/5/15. Fixture changed Luna output from 0.40 to 0.50. Screenshots 01-06 verify live toolbar, review, dismissal, revisit, stage, undo, cached and empty offline reopen, saved only after confirmation. SHA256 93bdfe30a4475a9a54afd1154d7627628c326a6cbb3228d3f98e445590ea96fd unchanged through staging. model_catalog 2026-12-17T02:15:47.191622+00:00 4f0a77afa22159885290ae8b8754f916fdce667e27008297b65d3f45b658e932\ncomparison 2026-12-17T02:15:47.191622+00:00 7f980ed0fcafc523661b558807fcabdfa20588c3dbc86840fca5db4f627624aa\npricing 2026-12-17T02:15:47.191622+00:00 22c0017b1b172ddfa41f8547137a1c8d94b8cd0f0f6c941b4608ad2c9f1942ba\n /tmp/verify-skills.wKBgI0/evidence install-journey.sh install and repeat, 45 skills and 19 agents, identical modes and hashes and same offline Normal Sol 6.2 from unrelated cwd without editor assets. pilot/corrected: protocol.json, manifest.json, cases.json, observations.json, inspection.json, grades.json. Lookup, trace, race, rename, guide x policy, fixed Sol medium, role Luna except coding Sol medium, legacy excluding two unauthorized auto Premium. One each. Grade exit 1 retained: 17 completed, fixed lookup aborted after duplicate worker name rejected, legacy lookup inherited expected Luna. 14 task passes, 7 strict successes. Zero over, 2 under, race policy disallowed against Hard reference (parent assessed Normal), zero observed model/effort mismatches or dispatched retries. No unauthorized Premium. Independent CLI matched all 18 actual assessments, all 5 expected and all 5 actual policy chains. No billing or verification costs. Pass represents collection, not model quality."
     },
     {
       "id": "review-grader",
@@ -83,10 +83,8 @@
       "log_path": null
     }
   ],
-  "status": "open",
-  "pending_checks": [
-    "final-evidence"
-  ],
+  "status": "met",
+  "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-17T02:36:58Z"
+  "recorded_at": "2026-12-17T02:37:24Z"
 }
