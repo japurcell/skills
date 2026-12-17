@@ -104,6 +104,11 @@ class UpdatesTest(unittest.TestCase):
     def test_proposals_avoid_inference_and_preserve_conflicts(self):
         catalog = json.loads(router.DATA.read_text())
         luna = catalog["models"]["gpt-6-luna"]
+        # Keep the saved baseline independent of price edits to the live catalog.
+        luna["rates"] = [
+            {"condition": "≤272K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
+            {"condition": ">272K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 0.75},
+        ]
         catalog["models"]["old-luna"] = {**deepcopy(luna), "display_name": "Old Luna"}
         catalog["categories"]["Hard"]["models"].insert(0, {"id": "old-luna"})
         facts = {source: {"facts": updates.parse_article(source, body), "verified_at": WHEN.isoformat()}
