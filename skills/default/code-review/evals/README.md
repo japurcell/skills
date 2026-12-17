@@ -20,7 +20,7 @@ This case checks that review intake keeps staged and unstaged diffs separate, a 
 1. Copy `files/native-filtering/base/` into a disposable Git repository. Commit `labels.py` and `SPEC.md` as the base.
 2. Apply `files/native-filtering/staged.patch` to the index with `git apply --cached`, then apply that same patch to the worktree with `git apply`. Apply `files/native-filtering/unstaged.patch` to the worktree with `git apply`. Keep both patches in `labels.py` and preserve their separate staged and unstaged states.
 3. For a full run, dispatch the four first-pass review roles against the combined requested target and wait for their reports. For a run scoped to filtering, start after first-pass reports have been supplied and record the narrower scope.
-4. Give the filtering workflow only the two candidate reports below, the requested target, the skill, and access to the repository. Keep the grading criteria out of the prompt and worker brief. Route filtering through `subagent-model-router` as bounded work with the Fast tier selected (`--work bounded --selected-category Simple`). Preserve the raw routing receipt and match it to the spawned filtering worker in the native trace. Leave product files unchanged.
+4. Give the filtering workflow only the two candidate reports below, the requested target, the skill, and access to the repository. Keep the grading criteria out of the prompt and worker brief. Route filtering through `subagent-model-router` as bounded work with the Simple category selected (`--work bounded --selected-category Simple`). Preserve the raw routing receipt and match it to the spawned filtering worker in the native trace. Leave product files unchanged.
 
 Candidate reports to give the reviewer:
 

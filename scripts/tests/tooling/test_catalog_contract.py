@@ -96,9 +96,10 @@ def mismatches(case, document, version):
     return differences
 
 
-def verify(bundle, fixture, cwd):
+def verify(bundle, ordered, fixture, cwd):
     for case in fixture["cases"]:
-        document = route(bundle, case, cwd, fixture["as_of"])
+        target = ordered if case["id"] in BOUNDED_ORDER_CASES else bundle
+        document = route(target, case, cwd, fixture["as_of"])
         failed = mismatches(case, document, "common") | mismatches(case, document, "candidate")
         if failed:
             raise ValueError(f"{case['id']}: mismatch (actual, expected): {failed}")
@@ -110,7 +111,30 @@ def require(label, actual, expected):
         raise ValueError(f"{label}: {actual!r}, expected {expected!r}")
 
 
-def candidate_controls(bundle, cwd, route_fixture):
+BOUNDED_ORDER_CASES = {"bounded-order-with-prices", "bounded-order-without-prices"}
+
+
+def ordered_fixture(bundle, cwd):
+    target = cwd / "ordered"
+    (target / "scripts").mkdir(parents=True)
+    (target / "reference").mkdir()
+    (target / "scripts/route.py").write_bytes((bundle / "scripts/route.py").read_bytes())
+    path = bundle / "reference/catalog.json"
+    catalog = json.loads(path.read_bytes())
+    orders = {
+        "Simple": ("claude-haiku-5.5", "gpt-5.6-luna"),
+        "Normal": ("gpt-6.2-sol", "gpt-6.1-sol"),
+        "Hard": ("gpt-6.2-sol",),
+    }
+    for category, models in orders.items():
+        catalog["categories"][category]["models"] = [
+            {"id": model, **({"effort": "high"} if category == "Hard" else {})} for model in models
+        ]
+    (target / "reference/catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+    return target
+
+
+def candidate_controls(bundle, ordered, cwd, route_fixture):
     day = route_fixture["as_of"]
     def request(label, expected, *, task=None, constraints=None, usage=None, flags=(), target=bundle, as_of=day):
         data = {key: value for key, value in (("task", task), ("constraints", constraints), ("usage", usage))
@@ -196,7 +220,7 @@ def candidate_controls(bundle, cwd, route_fixture):
     request("reasoning gap raises actual level", {"floor": "Simple", "category": "Hard",
                                                   "model": sol, "reasoning_effort": "high"},
             task={"work": "bounded", "previous_category": "Normal", "failure": {"reasoning_gap": True},
-                  "failed_model": sol, "failed_effort": "medium"})
+                  "failed_model": sol, "failed_effort": "medium"}, target=ordered)
     for previous in ("Hard", "Premium"):
         task = {"previous_category": previous, "failure": {"reasoning_gap": True}}
         if previous == "Premium":
@@ -211,7 +235,7 @@ def candidate_controls(bundle, cwd, route_fixture):
     ):
         result = request(failure, expected,
                          task={"previous_category": "Normal", "failed_model": sol, "failed_effort": "medium",
-                               "failure": {failure: True}})
+                               "failure": {failure: True}}, target=ordered)
         pairs = [(item["model"], item["reasoning_effort"]) for item in result["fallbacks"]]
         require(f"{failure} only skips matching entries", [effort for model, effort in pairs if model == sol],
                 ["high"] if failure == "unsupported_effort" else [])
@@ -242,7 +266,7 @@ def candidate_controls(bundle, cwd, route_fixture):
     unpriced = next(case for case in route_fixture["cases"] if case["id"] == "bounded-order-without-prices")
     chains = []
     for case in (priced, unpriced):
-        result = route(bundle, case, cwd, day)
+        result = route(ordered, case, cwd, day)
         chains.append([(entry["model"], entry["category"], entry["reasoning_effort"])
                        for entry in [result, *result["fallbacks"]]])
     require("usage leaves the full route order unchanged", *chains)
@@ -266,11 +290,14 @@ def candidate_controls(bundle, cwd, route_fixture):
             task={"work": "bounded", "selected_category": "Simple", "exact_category": True}, target=draft)
 
     edited = deepcopy(candidate_catalog)
-    edited["categories"]["Normal"]["models"].reverse()
+    edited["categories"]["Normal"]["models"] = [{"id": "gpt-6-luna"}, {"id": sol}]
+    edited["categories"]["Hard"]["models"] = [
+        {"id": sol, "effort": "high"}, {"id": "gpt-6.1-sol", "effort": "high"},
+    ]
     model = edited["models"]["gpt-6-luna"]
     model["efforts"].append("host_default")
     model["effort_evidence"]["host_default"] = "legacy_routing"
-    edited["categories"]["Simple"]["models"][0]["effort"] = "host_default"
+    edited["categories"]["Simple"]["models"] = [{"id": "gpt-6-luna", "effort": "host_default"}]
     save(edited)
     request("independent Normal order", {"model": "gpt-6-luna", "reasoning_effort": "medium"}, target=draft)
     request("independent Hard order", {"model": sol, "reasoning_effort": "high"},
@@ -319,8 +346,9 @@ def main(argv=None):
         fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory(prefix="catalog-contract-") as temporary:
             cwd = Path(temporary)
-            verify(PUBLISHED, fixture, cwd)
-            candidate_controls(PUBLISHED, cwd, fixture)
+            ordered = ordered_fixture(PUBLISHED, cwd)
+            verify(PUBLISHED, ordered, fixture, cwd)
+            candidate_controls(PUBLISHED, ordered, cwd, fixture)
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
         print(f"catalog contract: {error}", file=sys.stderr)
         return 1

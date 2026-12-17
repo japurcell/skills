@@ -25,8 +25,8 @@ def run_route(value, script=ROUTE):
     return run_cli(input_text=json.dumps(value), script=script)
 
 
-def decision(value):
-    result = run_route(value)
+def decision(value, script=ROUTE):
+    result = run_route(value, script=script)
     if result.returncode:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
@@ -45,6 +45,15 @@ def copied_catalog():
         yield skill / "scripts" / "route.py", path, json.loads(path.read_text())
 
 
+def set_category_order(path, catalog, category, models, effort=None):
+    chips = [{"id": model} for model in models]
+    if effort is not None:
+        for chip in chips:
+            chip["effort"] = effort
+    catalog["categories"][category]["models"] = chips
+    path.write_text(json.dumps(catalog))
+
+
 def exact_model(model, effort=None):
     constraints = {"models": [model], "model_source": "exact"}
     if effort:
@@ -53,6 +62,36 @@ def exact_model(model, effort=None):
 
 
 class RouterCliTests(unittest.TestCase):
+    def test_rejection_collector_explains_skipped_chips_on_success(self):
+        spec = spec_from_file_location("router", ROUTE)
+        router = module_from_spec(spec)
+        spec.loader.exec_module(router)
+        today = date.today()
+        catalog = router._valid_catalog(today)
+        request = {
+            "task": {"previous_category": "Normal", "failed_model": "gpt-6.2-sol",
+                     "failed_effort": "medium", "failure": {"unsupported_effort": True}},
+            "constraints": {"models": ["gpt-6.2-sol"]},
+        }
+        evidence = []
+        result = router.decide(catalog, request, today, rejection_collector=evidence)
+        self.assertEqual(result, router.decide(catalog, request, today))
+        self.assertEqual((result["model"], result["category"], result["reasoning_effort"]),
+                         ("gpt-6.2-sol", "Hard", "high"))
+        self.assertIn({
+            "model": "gpt-6.2-sol", "codes": ["failed_effort"], "category": "Normal",
+            "tiers": ["Normal"], "efforts": ["medium"],
+        }, evidence)
+        self.assertTrue(any(item["codes"] == ["outside_allowlist"] for item in evidence))
+        request["task"]["exact_category"] = True
+        request["task"]["selected_category"] = "Normal"
+        blocked_evidence = []
+        blocked = router.decide(catalog, request, today, rejection_collector=blocked_evidence)
+        self.assertEqual(blocked, router.decide(catalog, request, today))
+        self.assertFalse(blocked["route_available"])
+        self.assertEqual([item for item in blocked_evidence if item["codes"] != ["outside_allowlist"]],
+                         blocked["diagnostics"]["rejections"])
+
     def test_exact_model_overrides_category_and_retains_effort(self):
         for effort, effective in ((None, "medium"), ("medium", "medium")):
             with self.subTest(effort=effort):
@@ -318,22 +357,28 @@ class RouterCliTests(unittest.TestCase):
         self.assertIn("replaces JSON list", help_text)
 
     def test_review_default_respects_escalation_without_usage(self):
-        result = decision({"task": {"work": "standard", "review": "substantive",
-                                    "prior_important_miss": True}})
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol"], "high")
+            result = decision({"task": {"work": "standard", "review": "substantive",
+                                        "prior_important_miss": True}}, script=route)
         self.assertEqual((result["floor"], result["model"], result["reasoning_effort"]),
                          ("Hard", "gpt-6.2-sol", "high"))
         self.assertIsNone(result["estimated_cost_usd"])
         self.assertFalse(result["cost_minimum_verified"])
 
-    def test_equal_price_prefers_newer_model_in_same_family(self):
-        result = decision({"task": {"risks": {"high_stakes": True}},
-                           "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
-                           "usage": {"input_tokens": 1000, "output_tokens": 1000}})
+    def test_equal_price_preserves_chip_order(self):
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol", "gpt-6.1-sol"], "high")
+            result = decision({"task": {"risks": {"high_stakes": True}},
+                               "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
+                               "usage": {"input_tokens": 1000, "output_tokens": 1000}}, script=route)
         self.assertEqual(result["model"], "gpt-6.2-sol")
         self.assertEqual(result["fallback"]["model"], "gpt-6.1-sol")
 
     def test_minimal_planning_request_has_primary_and_alternative(self):
-        result = decision({"task": {"work": "planning"}})
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol", "claude-opus-5.5"], "high")
+            result = decision({"task": {"work": "planning"}}, script=route)
         self.assertTrue(result["route_available"])
         self.assertEqual((result["floor"], result["model"], result["reasoning_effort"]),
                          ("Hard", "gpt-6.2-sol", "high"))
@@ -379,7 +424,9 @@ class RouterCliTests(unittest.TestCase):
         request = {"task": {"work": "bounded"},
                    "constraints": {"models": ["claude-haiku-5.5", "gpt-5.6-luna"]},
                    "usage": {"input_tokens": 150000, "output_tokens": 2000}}
-        result = decision(request)
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Simple", request["constraints"]["models"])
+            result = decision(request, script=route)
         self.assertEqual(result["estimated_cost_usd"], 0.08)
         self.assertEqual(result["fallbacks"][0]["estimated_cost_usd"], 0.0324)
         request["constraints"]["models"] = ["claude-haiku-5.5"]
@@ -473,8 +520,9 @@ class RouterCliTests(unittest.TestCase):
                     self.assertEqual(process.wait(timeout=2), 2)
                 finally:
                     os.close(master)
-        with copied_skill() as skill:
-            route = skill / "scripts" / "route.py"
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol"], "high")
+            skill = route.parents[1]
             request = {"task": {"work": "planning"}, "constraints": {}, "usage": {}}
             request_path = skill.parent / "request.json"
             request_path.write_text(json.dumps(request))

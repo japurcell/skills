@@ -606,6 +606,7 @@ def _attempts(catalog, candidates, constraints, task, usage, today, reject):
     seen = set()
     for model_id, category, configured in candidates:
         if not exact and requested is not None and model_id not in requested:
+            reject(model_id, "outside_allowlist", category)
             continue
         model = models.get(model_id)
         if _retired(catalog["retired_models"], model_id):
@@ -651,8 +652,9 @@ def _attempts(catalog, candidates, constraints, task, usage, today, reject):
                 return
 
 
-def decide(catalog: dict, request: dict, today: date) -> dict:
-    """Apply chip order, policy and the task's effective minimum."""
+def decide(catalog: dict, request: dict, today: date, *,
+           rejection_collector: list[dict] | None = None) -> dict:
+    """Apply chip order and policy, optionally collecting ordered rejection evidence."""
     _validate_request(request)
     task = request.get("task", {})
     constraints = request.get("constraints", {})
@@ -671,7 +673,9 @@ def decide(catalog: dict, request: dict, today: date) -> dict:
     def reject(model_id, code, category=None, efforts=()):
         evidence = {"model": model_id, "codes": [code], "category": category,
                     "tiers": [category] if category else [], "efforts": list(efforts)}
-        if evidence not in rejections:
+        if rejection_collector is not None and evidence not in rejection_collector:
+            rejection_collector.append(evidence)
+        if code != "outside_allowlist" and evidence not in rejections:
             rejections.append(evidence)
 
     if selected == "Premium" and not task.get("premium_authorized"):
