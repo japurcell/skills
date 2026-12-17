@@ -206,7 +206,8 @@ def metrics(data, issues, unknowns):
             verified_cost += row["cost_usd"]
     return {**totals, "verified_task_successes": accepted, "reported_tokens": token_totals,
             "attempt_outcomes": dict(outcomes),
-            "cost_per_accepted_task_usd": float(verified_cost / accepted) if accepted and accept_costs_known else None,
+            "cost_per_accepted_task_usd": (float(verified_cost / accepted)
+                                           if accepted and accept_costs_known and not unknowns else None),
             "discrepancies": issues, "insufficient_evidence": unknowns}
 
 

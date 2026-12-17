@@ -276,6 +276,44 @@ class GraderCLI(unittest.TestCase):
                 if not valid:
                     self.assertIn("wrong_attempt_order_or_configuration:2", report["results"][0]["discrepancies"])
 
+    def test_comparison_cost_requires_complete_evidence(self):
+        for gap in ("missing_run", "missing_retry_attempt", "missing_attempts"):
+            with self.subTest(gap=gap):
+                cases, observations = fixture()
+                conditions = cases["cases"][0]["conditions"]
+                conditions["control"] = deepcopy(conditions["proposed"])
+                conditions["proposed"]["repetitions"] = 2
+                passing = observations["runs"][0]
+                control = deepcopy(passing)
+                control["condition"] = "control"
+                control["attempts"][0]["trace"] = "fixture-control"
+                observations["runs"].append(control)
+                if gap != "missing_run":
+                    incomplete = deepcopy(passing)
+                    incomplete.update(repetition=2, total_cost_usd=0.00867)
+                    if gap == "missing_attempts":
+                        incomplete["attempts"] = []
+                    else:
+                        incomplete["attempts"][0].update(
+                            outcome="host_rejected", observed_model=None, observed_effort=None,
+                            trace="fixture-incomplete", usage=dict.fromkeys(TOKENS, 0),
+                            rates=dict.fromkeys(TOKENS), cost_usd=0,
+                        )
+                    observations["runs"].append(incomplete)
+
+                status, report = self.grade(cases, observations)
+                self.assertEqual(status, 2, report)
+                self.assertEqual(report["results"][0]["cost_usd"], 0.01)
+                self.assertEqual(report["aggregate"]["verified_task_successes"], 2)
+                self.assertEqual(report["conditions"]["control"]["cost_per_accepted_task_usd"], 0.01)
+                if gap == "missing_run":
+                    self.assertEqual(report["missing_runs"], [f'{passing["case_id"]}/proposed/2'])
+                else:
+                    self.assertEqual(report["results"][2]["cost_usd"], 0.00867)
+                    self.assertIn(gap, report["results"][2]["insufficient_evidence"])
+                self.assertIsNone(report["conditions"]["proposed"]["cost_per_accepted_task_usd"])
+                self.assertIsNone(report["aggregate"]["cost_per_accepted_task_usd"])
+
     def test_missing_retry_requires_remaining_route_and_budget(self):
         for outcome in ("host_rejected", "unsupported_effort", "reasoning_failure",
                         "completed", "environment_error", "new_risk"):
