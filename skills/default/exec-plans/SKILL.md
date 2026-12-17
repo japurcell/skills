@@ -1,6 +1,6 @@
 ---
 name: exec-plans
-description: Mandatory when creating, reviewing or modifying any 'exec-plan', 'ExecPlan', 'execution plan', '*ExecPlan*.md', or '*exec-plan*.md' file. Use for new features, multi-file refactors, or architectural changes - not small fixes. Load before inspecting or editing ExecPlan files.
+description: Mandatory for all work involving an ExecPlan. Always load when editing, reading, executing, implementing, or updating progress in any 'exec-plan', 'ExecPlan', 'execution plan', '*ExecPlan*.md', or '*exec-plan*.md' file - including a plan's milestones, tasks, and checkpoints. Use for new features, multi-file refactors, architectural changes, or plan execution. Do not use for small fixes.
 ---
 
 # Execution plans
