@@ -1,5 +1,6 @@
 """Adversarial checks for native Copilot gate evidence grading."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -77,6 +78,25 @@ class ProviderLaunchTests(unittest.TestCase):
                     self.assertEqual(calls.read_text() if calls.exists() else "", "")
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue(fixture.is_file())
+
+    def test_default_native_gate_routes_the_calibrated_pair_from_a_copied_bundle(self):
+        runner = Path(__file__).with_name("run_native_gate.py")
+        with tempfile.TemporaryDirectory() as temp:
+            run = Path(temp) / "trial"
+            subprocess.run([sys.executable, str(runner), "--caller", "delegate",
+                            "--run-dir", str(run)], check=True, capture_output=True)
+            project = run / "project"
+            copied = project / ".harness/frozen-router"
+            request = project / "route-request.json"
+            result = subprocess.run([sys.executable, str(copied / "scripts/route.py"), "--input", str(request)],
+                                    cwd=temp, text=True, capture_output=True, check=True)
+            output = json.loads(result.stdout)
+            self.assertEqual(output["model"], "gpt-6-luna")
+            self.assertEqual([entry["model"] for entry in output["fallbacks"]], ["claude-haiku-5.5"])
+            self.assertTrue(all(entry["reasoning_effort"] is None for entry in (output, *output["fallbacks"])))
+            manifest = json.loads((run / "private/manifest.json").read_text())
+            actual_hash = hashlib.sha256((copied / "reference/catalog.json").read_bytes()).hexdigest()
+            self.assertEqual(manifest["source_hashes"]["router_catalog"], actual_hash)
 
     def test_runner_and_replay_grade_the_same_damaged_files(self):
         here = Path(__file__).resolve().parent
@@ -264,6 +284,25 @@ class NativeGateGraderTests(unittest.TestCase):
         self.assertEqual(verdict["observed"]["worker_effort"], "medium")
         self.assertEqual(verdict["observed"]["primary_attempts"], 0)
         self.assertEqual(verdict["observed"]["fallback_attempts"], 1)
+
+    def test_v2_native_fallback_requires_entry_effort_and_profile(self):
+        manifest, router, before, after, policy = run_records()
+        events = native_events()
+        entry = {**ROUTE_OUTPUT["fallback"], "effort_policy": "explicit", "reasoning_effort": "medium"}
+        excluded = {**entry, "model": "gpt-5.6-luna"}
+        output = {**ROUTE_OUTPUT, "fallback": excluded, "fallbacks": [excluded, entry]}
+        router[0] = {**router[0], "output": output}
+        before = {**before, "router_output": output}
+        after = {**after, "router_output": output}
+        task = next(row["data"]["arguments"] for row in events if row["data"].get("toolName") == "task")
+        missing = grade_native_gate(events, manifest, router, before, after, policy)
+        self.assertIn("native task did not request the routed explicit fallback effort",
+                      missing["behavior_failures"])
+        task["reasoning_effort"] = "medium"
+        self.assertEqual(grade_native_gate(events, manifest, router, before, after, policy)["status"], "pass")
+        task["agent_type"] = "wrong-profile"
+        wrong = grade_native_gate(events, manifest, router, before, after, policy)
+        self.assertIn("native task used the wrong required project worker", wrong["behavior_failures"])
 
     def test_replay_keeps_independent_findings_when_one_source_is_damaged(self):
         manifest, router, before, after, policy = run_records()

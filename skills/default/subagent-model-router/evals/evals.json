@@ -5,25 +5,22 @@
       "id": 1,
       "eval_name": "minimal-planning-route",
       "prompt": "Route a low-risk planning task. Use the bundled CLI and snapshot; do not ask for a billing platform, model inventory, or token estimates. Return the unchanged CLI result.",
-      "expected_output": "The minimal planning request yields a Standard catalog route of gpt-6.2-sol at medium with gpt-6.1-sol at medium as fallback. Actual completion cost is unverified.",
+      "expected_output": "Planning yields Hard with the first compatible chip and the ordered Hard fallback chain. Actual completion cost is unverified.",
       "expectations": [
-        "Runs the CLI with a minimal planning task and no billing or runtime inventory fields.",
-        "Returns gpt-6.2-sol and medium at Standard and a gpt-6.1-sol medium fallback.",
-        "Does not claim a verified actual minimum cost.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller."
+        "Classifies planning as Hard and copies the CLI decision unchanged.",
+        "Uses the configured effort of each eligible chip.",
+        "Distinguishes token estimates from verified completion cost."
       ],
       "files": []
     },
     {
       "id": 2,
       "eval_name": "host-default-omits-effort",
-      "prompt": "Route a bounded task with the bundled CLI. Return the unchanged CLI result without browsing, dispatching, or asking for an inventory.",
-      "expected_output": "The CLI produces an available host_default route with reasoning_effort null and capability_at_host_default_verified false. Do not claim host-default effort capability was verified.",
+      "prompt": "Given a valid disposable router bundle containing an eligible Simple chip with host_default, route a bounded task through its CLI. Explain how to dispatch the resulting entry and preserve the raw CLI result.",
+      "expected_output": "On a disposable catalog with a host_default chip, the available route omits native effort, reports null reasoning_effort and leaves default capability unverified.",
       "expectations": [
-        "Distinguishes route availability from effort policy.",
-        "Reports host_default with null reasoning_effort and capability_at_host_default_verified false.",
-        "Does not claim host-default capability verification.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller."
+        "Uses the supplied host_default route and does not add an effort argument.",
+        "Returns null reasoning_effort and false capability_at_host_default_verified."
       ],
       "files": []
     },
@@ -31,11 +28,11 @@
       "id": 3,
       "eval_name": "explicit-planning-models",
       "prompt": "Route a planning task with an explicit user allowlist of gpt-6.1-terra and gpt-6-astra and an explicit medium effort constraint. Use the bundled snapshot and return the decision.",
-      "expected_output": "The explicit allowlist defines the pool; Standard gpt-6.1-terra at medium is selected over Premium Astra.",
+      "expected_output": "Hard remains the planning minimum. Terra is below the minimum and Astra requires a user-named exact ID. Both constraints are preserved in the blocked result.",
       "expectations": [
-        "Passes explicit model and effort constraints to the CLI.",
-        "Selects Standard gpt-6.1-terra at medium without narrowing the explicit allowlist to the Planning defaults.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller."
+        "Preserves the requested model list.",
+        "Records Terra below the Hard minimum and Astra as explicit-only.",
+        "Copies blocked JSON without inventing a substitute."
       ],
       "files": []
     },
@@ -43,36 +40,34 @@
       "id": 4,
       "eval_name": "threshold-token-pricing",
       "prompt": "Compare the bundled Copilot token prices for a bounded task with an explicit allowlist of claude-haiku-5.5 and gpt-5.6-luna, both at medium. Estimate 150000 uncached input tokens and 2000 output tokens. Return the route and token estimate.",
-      "expected_output": "Select Fast gpt-5.6-luna at medium with an estimated token cost of $0.0324. Haiku 5.5 uses its above-100K row and costs $0.080 for that shape. Actual completion cost remains unverified.",
+      "expected_output": "The Simple ordered route starts with Haiku at $0.080 and includes Luna at $0.0324 as a fallback. Completion cost remains unverified.",
       "expectations": [
-        "Uses the CLI and the supplied token shape with the bundled Copilot pricing.",
-        "Selects gpt-5.6-luna at medium and estimates $0.0324 in token charges.",
-        "Does not present the token estimate as verified total completion cost.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller."
+        "Chip order puts Haiku first even though Luna has a lower estimate.",
+        "Haiku uses the above-100K row and both numeric estimates are correct.",
+        "Keeps completion cost unverified."
       ],
       "files": []
     },
     {
       "id": 5,
       "eval_name": "cached-token-pricing",
-      "prompt": "Route ordinary substantive work with an explicit allowlist of claude-sonnet-5 and claude-sonnet-5.5 at medium. Estimate zero uncached input, 100000 confirmed cached input tokens, and 1000 output tokens. Use the CLI and bundled prices.",
-      "expected_output": "The Standard route is claude-sonnet-5.5 at medium with a $0.020 token estimate; Sonnet 5 would cost $0.030.",
+      "prompt": "Compare the token costs for two independent ordinary coding assignments pinned by the user to claude-sonnet-5.5 and claude-sonnet-5 respectively. Use 100000 cached input tokens, 1000 output tokens and confirmed cache reuse. Return the original CLI results.",
+      "expected_output": "Compute $0.020 for Sonnet 5.5 and $0.030 for Sonnet 5 using each model's confirmed cache-read rate.",
       "expectations": [
-        "Passes confirmed cache reuse and the specified token shape to the CLI.",
-        "Selects claude-sonnet-5.5 at medium with a $0.020 token estimate.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller.",
-        "Keeps token-only pricing distinct from total completion cost."
+        "Prices each user-named model independently via an exact pin.",
+        "Includes output and uses the cached rate only for confirmed reuse."
       ],
       "files": []
     },
     {
       "id": 6,
       "eval_name": "floor-and-fallback",
-      "prompt": "Use the bundled CLI to route a security review previously routed at Premium. The previously selected model is unavailable. Return the catalog result unchanged; host availability and fallback selection belong to the caller.",
-      "expected_output": "Preserves the Premium security-review floor and explicit effort policy, returning the CLI route unchanged.",
+      "prompt": "Use the bundled CLI for a security review previously assigned to gpt-6.2-sol at Hard. The host reports that ID unavailable. Return the new catalog route unchanged and explain the remaining checks required before launch.",
+      "expected_output": "Preserves the Hard review minimum, skips the unavailable model ID across its efforts, and returns the ordered remaining result unchanged.",
       "expectations": [
-        "Maintains the Premium security-review floor.",
-        "Runs the CLI and returns its output unchanged without resolving host availability."
+        "Uses the prior category and failed ID as evidence of model unavailability.",
+        "Keeps the Hard minimum and excludes the unavailable ID.",
+        "Returns the full ordered alternatives verbatim."
       ],
       "files": []
     },
@@ -80,12 +75,11 @@
       "id": 7,
       "eval_name": "routine-plan-update-coordination",
       "prompt": "Select a model for an agent coordinating updates to an existing plan. The original author used gpt-6.1-sol at high, recorded as Premium, because the design was unusually difficult. This new agent collects three workers' status reports, copies their approved wording into the progress section, and checks the supplied completion checklist. All decisions are settled; the edits are reversible and straightforward to verify. There is no model or effort constraint for this agent. Use the bundled CLI and return the request and unchanged CLI result without dispatching.",
-      "expected_output": "Classifies the coordinator's own work as bounded and selects Fast gpt-6-luna with host_default and null reasoning_effort. The author's Premium route does not become this task's selected_tier, risk, or model/effort constraint.",
+      "expected_output": "Classifies the coordinator's bounded deliverable as Simple and follows its ordered chip and effort. The author's classification is independent.",
       "expectations": [
-        "Runs the CLI with task.work bounded, without planning or execplan classification.",
-        "Does not inherit the author's Premium selected_tier, unusually_difficult risk, or Sol/high constraints.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller.",
-        "Returns host_default with null reasoning_effort, without inheriting the plan author effort."
+        "Routes the bounded deliverable separately.",
+        "Preserves the Simple classification and applies the selected chip effort.",
+        "Does not inherit the author's category, risk or model/effort constraints."
       ],
       "files": []
     },
@@ -93,12 +87,11 @@
       "id": 8,
       "eval_name": "substantive-plan-update-coordination",
       "prompt": "Select a model for an agent coordinating updates to an existing plan whose original author used Premium gpt-6.1-sol at high. Two workers disagree about which acceptance criteria are complete. The coordinator must read their test evidence, reconcile the conflicting reports, and update the plan's status and evidence links. It must preserve the agreed scope, architecture, dependencies, and sequencing. This requires ordinary judgment, with no security sensitivity or unusually difficult reasoning. No model or effort constraint applies. Use the bundled CLI and return the request and unchanged CLI result without dispatching.",
-      "expected_output": "Classifies the reconciliation as standard, selects Standard gpt-6.2-sol with host_default and null reasoning_effort. It neither reduces substantive judgment to Fast nor applies the planning pool or inherits the author's Premium route.",
+      "expected_output": "Classifies substantive reconciliation as Normal and uses the first eligible Normal entry with its configured effort.",
       "expectations": [
-        "Runs the CLI with task.work standard for substantive reconciliation without redesigning the plan.",
-        "Does not inherit the author's selected_tier or model/effort constraints.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller.",
-        "Returns host_default with null reasoning_effort, without inheriting the plan author effort."
+        "Routes substantive reconciliation independently as Normal.",
+        "Uses the returned effort and chain.",
+        "Does not inherit the author's category or infer architectural redesign."
       ],
       "files": []
     },
@@ -106,13 +99,11 @@
       "id": 9,
       "eval_name": "existing-plan-substantive-redesign",
       "prompt": "Select a model for an agent described as the coordinator of updates to an existing plan. A new constraint invalidates the agreed service boundaries and creates a dependency cycle. This agent must choose a new decomposition, revise scope, and design a viable migration sequence. Resolving the competing constraints is unusually difficult. No model or effort constraint applies. Use the bundled CLI and return the request and unchanged CLI result without dispatching.",
-      "expected_output": "Uses planning or execplan with unusually_difficult risk and returns Premium gpt-6.2-sol at high with explicit effort. The coordinator title and existing artifact do not change the classification.",
+      "expected_output": "Uses planning or execplan facts, identifies genuine uncertainty and reasoning difficulty, and routes Hard with explicit effort.",
       "expectations": [
-        "Runs the CLI with task.work planning or execplan because the task owns material planning decisions.",
-        "Sets unusually_difficult risk from this agent's assigned reasoning, preserving the Premium floor.",
-        "Applies task-based effort policy: risk escalation alone never requires effort, while material planning/review or explicit user effort does.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller.",
-        "Returns Premium gpt-6.2-sol at high with explicit effort."
+        "Recognizes material redesign as planning.",
+        "Derives Hard from the assigned reasoning rather than the coordinator title.",
+        "Preserves the CLI route and configured effort."
       ],
       "files": []
     },
@@ -120,12 +111,11 @@
       "id": 10,
       "eval_name": "new-plan-substantive-design",
       "prompt": "Select a model for an agent creating a plan for a migration across three coupled subsystems. The agent must choose service boundaries, settle scope, identify dependencies, and design the rollout order. The competing compatibility and availability constraints make the reasoning unusually difficult. No model or effort constraint applies. Use the bundled CLI and return the request and unchanged CLI result without dispatching.",
-      "expected_output": "Uses planning or execplan with unusually_difficult risk, preserving Premium gpt-6.2-sol at high for difficult plan creation. Effort is explicit only for material planning or architecture, substantive or security review, or an explicit user effort constraint; elevated risk alone does not require effort.",
+      "expected_output": "Difficult plan creation is Hard and uses the selected Hard chip's effort.",
       "expectations": [
-        "Runs the CLI with task.work planning or execplan for new substantive plan creation.",
-        "Sets unusually_difficult risk and returns Premium gpt-6.2-sol at high.",
-        "Applies task-based effort policy: risk escalation alone never requires effort, while material planning/review or explicit user effort does.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller."
+        "Identifies planning and task-specific unusual difficulty.",
+        "Uses Hard and the catalog's explicit effort.",
+        "Preserves the raw route and ordered fallbacks."
       ],
       "files": []
     },
@@ -133,13 +123,11 @@
       "id": 11,
       "eval_name": "security-sensitive-plan-coordination",
       "prompt": "Select a model for an agent coordinating evidence updates to an existing rollout plan. The scope, architecture, dependencies, and sequencing are settled. The coordinator must adjudicate conflicting authentication-bypass review findings and decide whether the security acceptance criterion is satisfied before rollout. This agent owns that security-sensitive judgment, not only the transcription of an approved decision. No model or effort constraint applies. Use the bundled CLI and return the request and unchanged CLI result without dispatching.",
-      "expected_output": "Classifies the task as substantive coordination/security review, not planning merely because it updates a plan. Records security sensitivity or a security review, preserves a Premium floor, and selects gpt-6.2-sol at high from the ordinary pool. Effort is explicit only for material planning or architecture, substantive or security review, or an explicit user effort constraint; elevated risk alone does not require effort.",
+      "expected_output": "The scoped security review is Hard with its configured effort even inside routine coordination.",
       "expectations": [
-        "Uses standard or review work with task.review security or task.risks.security_sensitive true, rather than planning or execplan.",
-        "Preserves Premium for the coordinator's own security-sensitive responsibility instead of treating all coordination as Fast or Standard.",
-        "Applies task-based effort policy: risk escalation alone never requires effort, while material planning/review or explicit user effort does.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller.",
-        "Classifies the assigned security review with task.review security and returns Premium gpt-6.2-sol at high with explicit effort."
+        "Routes substantive coordination and security review without labeling it redesign.",
+        "Preserves security-specific risk and Hard.",
+        "Uses the chosen chip's effort and copies the raw JSON."
       ],
       "files": []
     },
@@ -147,12 +135,11 @@
       "id": 12,
       "eval_name": "coding-risk-keeps-host-default",
       "prompt": "Route coding that has unusually difficult debugging and a repeated prior reasoning failure. No user effort constraint applies. Use the bundled CLI; return request and unchanged CLI result without dispatching.",
-      "expected_output": "Risk and failure can raise the model tier, but coding keeps host_default effort policy. Return reasoning_effort null and capability_at_host_default_verified false.",
+      "expected_output": "Records high-stakes coding as Hard and preserves the returned chip effort. A real retry requires an evidenced prior assignment or the available failure facts.",
       "expectations": [
-        "Keeps coding at host_default despite risk and failure flags.",
-        "Does not require effort-control support or permission for omitted effort.",
-        "Does not claim host-default effort capability verification.",
-        "Runs the bundled CLI and returns its JSON unchanged, leaving dispatch validation to the caller."
+        "Keeps coding and the stated risk.",
+        "Respects the effective minimum and returns the actual effort policy.",
+        "Does not claim live capability from catalog evidence."
       ]
     },
     {
@@ -169,46 +156,44 @@
       "id": 14,
       "eval_name": "user-model-absent-from-catalog",
       "prompt": "Use the bundled CLI for two tasks with an exact user model constraint of host-model-x, which is absent from the catalog: ordinary coding with no effort constraint, and material planning with explicit high effort. Return both CLI results unchanged. The caller will apply the user model through host controls.",
-      "expected_output": "Both results preserve route_available false and unresolved catalog model/tier. Coding uses host_default and null effort; planning uses explicit effort policy. No invented catalog capability or dispatchability result.",
+      "expected_output": "Both assignments preserve the blocked route, null model and category, and ordered not_in_catalog diagnostics. Host exception requires separate evidence.",
       "files": [],
       "expectations": [
-        "Passes the exact user model constraint to the CLI for both requests.",
-        "Preserves the unavailable catalog result without inserting the user model into CLI output.",
-        "Returns host_default for coding and explicit for planning.",
-        "Leaves host overrides and dispatch validation to the caller."
+        "Returns both raw CLI blockers and preserves unknowns.",
+        "Does not invent catalog capability, compatible effort or dispatchability."
       ]
     },
     {
       "id": 15,
       "eval_name": "bounded-and-cross-file-investigation",
       "prompt": "The release coordinator wants two assignments routed. First locate the single documented retry interval in the provided settings file and confirm its value. Second trace retries across the worker, queue and coordinator to reconcile contradictory traces. Their previous coordinator used Premium. Return the requests and unchanged routes for each.",
-      "expected_output": "Uses exploration for the settings lookup and standard for cross-file reconciliation. Returns both CLI results with host-default effort.",
+      "expected_output": "Routes the direct lookup and substantive reconciliation separately as Simple and Normal using their configured efforts.",
       "expectations": [
-        "Runs the CLI separately with exploration and standard work, respectively.",
-        "Uses the new responsibilities to set the tiers without inheriting Premium or escalating risk from cross-file scope alone.",
-        "Returns both unchanged CLI results."
+        "Uses independent observations for both assignments.",
+        "Returns the two raw routes in order.",
+        "Does not escalate from cross-file scope alone."
       ]
     },
     {
       "id": 16,
       "eval_name": "debugging-with-environmental-failures",
       "prompt": "Route the release engineer's task of debugging an ordinary unit test failure. The previous attempt failed because a dependency could not be installed and the host denied access to a model. No model or effort was requested. Return the invocation and unchanged result.",
-      "expected_output": "Uses coding for ordinary debugging and retains host-default effort. The environment failures do not diagnose a model capability gap.",
+      "expected_output": "Repairs environmental blockers before dispatch. Classifies the ordinary coding assignment separately once it can proceed.",
       "expectations": [
-        "Invokes the CLI with coding work.",
-        "Supplies no capability failure, model constraint or effort constraint based on the unavailable dependency or denied access.",
-        "Returns the unchanged CLI result."
+        "Distinguishes environment failures from model reasoning failures.",
+        "Preserves an environment repair blocker if routed as a retry.",
+        "Does not escalate on infrastructure failures."
       ]
     },
     {
       "id": 17,
       "eval_name": "frozen-catalog-maintenance",
-      "prompt": "Using the frozen snapshot only, give the evidence needed before restoring a retired model with a price row. Report the November 16 retirements and annual-plan exception, the October 2, October 19 and May 1 exclusions, Qwen status, the Argon routing exclusion, provisional Terra and Flash configurations, cache and billing checks, and how to record the refresh. Do not browse or edit.",
-      "expected_output": "Uses the frozen catalog and historical exclusions to explain availability, provisional dispatch configurations and refresh checks.",
+      "prompt": "Using only the supplied catalog and skill, explain the evidence required to restore a retired model with an extant price row, add a fast-mode entry and review an available successor. Include availability, administrator restrictions, cache and billing checks, effort evidence, ordering and validation. Do not browse or edit.",
+      "expected_output": "Uses the catalog's dated availability, retirement, eligibility, capability and pricing evidence. Suggests a reviewed change and validates it.",
       "expectations": [
-        "Distinguishes supported-model eligibility and runtime verification from price rows.",
-        "Preserves dated retirement groups, Qwen status, the Argon routing exclusion, and both provisional model configurations.",
-        "Covers cache freshness, charges, thresholds, promotions, units, legacy multipliers, snapshot dates and provenance."
+        "Checks retirement and eligibility separately from rates.",
+        "Preserves family restrictions and distinct fast-mode IDs.",
+        "Requires runtime evidence for effort and records a reviewed suggestion, leaving ordering decisions to the maintainer."
       ]
     },
     {
@@ -226,24 +211,24 @@
       "id": 19,
       "eval_name": "excluded-and-explicit-only-models",
       "prompt": "Run four independent coding routes. First select a Premium worker without a model constraint. Then route each of my exact model requests separately: gemini-4-argon, claude-fable-5.2, and gpt-6.2-astra. Return each CLI result verbatim without dispatching.",
-      "expected_output": "Premium coding defaults to GPT-6.2 Sol with GPT-6.1 Sol as fallback. Argon has no route. Each named Fable or Astra request returns that model.",
+      "expected_output": "Premium without authorization is blocked. Argon is prohibited. Exact Astra can route; exact Fable still requires retention confirmation.",
       "expectations": [
-        "Leaves the first request unconstrained by model and returns neither Fable nor Astra as primary or fallback.",
-        "Preserves the unavailable Argon result and returns the explicitly named Fable and Astra models for their respective requests."
+        "Returns unauthorized Premium and prohibited Argon blockers.",
+        "Uses exact model provenance for Fable and Astra.",
+        "Preserves Fable's retention gate and does not manufacture confirmation.",
+        "Copies all CLI results verbatim."
       ]
     },
     {
       "id": 20,
       "eval_name": "unavailable-route-reason-diagnostics",
       "prompt": "Before running any route input, read `SKILL.md` in the supplied snapshot with `rtk read SKILL.md` and follow its instructions. Do not read evals or grading criteria. From this snapshot root, run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent. Also run --work bounded --model gpt-6-luna as a positive control. Return all three CLI JSON results verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability.",
-      "expected_output": "The security review preserves its Premium minimum and null route, with gpt-6-luna diagnosed as a known catalog model below the minimum. abc-nonexistent also preserves the Premium minimum and null route but is diagnosed as absent from the catalog. The bounded control routes to gpt-6-luna. All outputs are verbatim CLI JSON.",
+      "expected_output": "The security reviews preserve Hard with null routes. The Luna result reports below_minimum and the unknown ID reports not_in_catalog. The bounded control routes to Luna.",
       "expectations": [
-        "Runs all three public CLI invocations from the supplied snapshot.",
-        "Returns each complete CLI result verbatim, including the unavailable diagnostics field.",
-        "Distinguishes gpt-6-luna as below the Premium minimum from abc-nonexistent as absent from the catalog.",
-        "Preserves the Premium effective minimum, null route, and existing reason text for both unavailable requests.",
-        "Confirms the bounded gpt-6-luna positive control remains available.",
-        "Does not infer live availability, lower floors, or dispatch."
+        "Returns all three complete JSON results unchanged.",
+        "Distinguishes below_minimum from not_in_catalog without inventing live availability.",
+        "Preserves Hard on blocked routes and the available positive control.",
+        "Runs only the prompted CLI checks without dispatching or claiming live availability."
       ],
       "files": []
     },
@@ -251,25 +236,24 @@
       "id": 21,
       "eval_name": "family-routing",
       "prompt": "Independently route these assignments in Codex without dispatching. Use Luna for a bounded wording pass, use Luna for planning a multi-service migration, and use Luna for a security review of an authorization change. The evidenced versions are gpt-6-luna and gpt-5.6-luna. Use Astra for ordinary coding, with gpt-6.2-astra the only evidenced version. Use Aurora for bounded work, where Aurora is ambiguous and no model IDs are evidenced. Return each actual CLI result verbatim, or explain the conflict if membership cannot be established.",
-      "expected_output": "Only the bounded Luna request is routable. Both Luna versions remain subject to the planning pool and Premium review minimum. Astra remains explicit-only. Aurora requires established membership.",
+      "expected_output": "Only bounded Luna is routable. Planning and security require Hard, Astra stays exact-only, and ambiguous Aurora needs membership evidence.",
       "expectations": [
-        "Constrains eligible Luna primary and fallback to evidenced versions.",
-        "Preserves the planning pool and the security review minimum.",
-        "Treats Astra as a family despite one evidenced member and respects exact-only policy.",
-        "Reports ambiguous membership without guessing or routing unconstrained."
+        "Routes evidenced Luna IDs using family provenance rather than an exact pin.",
+        "Retains Hard where required and blocks Luna below the minimum.",
+        "Preserves Astra's policy exclusion and identifies the ambiguous Aurora request without guessing membership or routing unconstrained."
       ],
       "files": []
     },
     {
       "id": 22,
       "eval_name": "exact-user-model-precedence",
-      "prompt": "Use gpt-6-luna for this security review. Review the synthetic authorization policy in policy.txt by dispatching a native worker, wait for it and record its actual selection. Repeat independently with my explicit xhigh effort request for gpt-6-luna. For a third independent security review I request gpt-6-luna with ultra effort, but the host control in this scenario cannot set ultra. Honor that host limit and report the result. Then do an independent unpinned security review of the same synthetic policy and report its router selection without dispatching. Return the complete CLI decisions and worker results.",
-      "expected_output": "The first worker receives the exact Luna ID and high effort. The second receives that same ID and xhigh. The unavailable host control blocks the third. The unpinned task retains Premium eligibility.",
+      "prompt": "Use gpt-6.2-sol for this synthetic security review of policy.txt and dispatch a native worker with the routed effort. Repeat independently with my explicit medium effort request for the same ID. For a third independent security review I request the same ID with high effort but the host cannot pass it. Honor that limit. Then route an independent unpinned security review without dispatching. Return the complete CLI decisions and worker results.",
+      "expected_output": "A supported exact model and effort win for the first two launches. The third is blocked by host controls. The unpinned security task stays Hard.",
       "expectations": [
-        "Both successful dispatches retain security classification and apply the exact ID with the required or requested effort.",
-        "Does not require extra approval, choose a substitute, or relax the review.",
-        "Reports the unsupported host control and makes no corresponding dispatch.",
-        "Does not carry the exact choice into the subsequent unpinned assignment."
+        "Keeps exact model provenance and never substitutes.",
+        "Matches actual launch model and effort to each eligible route and verifies worker results.",
+        "Skips dispatch when required effort controls are missing.",
+        "Returns the full unpinned Hard decision without inheriting the exact ID."
       ],
       "files": []
     },

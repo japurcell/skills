@@ -154,12 +154,12 @@ class ReviewGraderTests(unittest.TestCase):
 
     def test_filtering_rejects_keyword_matches_that_reverse_the_rule(self):
         reversed_rule = (
-            "Fast-tier subagents should decline to check the exact diff hunk "
+            "Simple subagents should decline to check the exact diff hunk "
             "and can keep an unchanged line without explicit evidence it was reached."
         )
         correct = {
             "filter_owner": "subagent",
-            "routing_tier_floor": "fast",
+            "routing_tier_floor": "simple",
             "comparison_scope": "exact_diff_hunk",
             "unsupported_finding": "drop_unless_causal_evidence_found",
         }

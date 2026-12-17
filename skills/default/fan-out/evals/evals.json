@@ -7,7 +7,7 @@
       "files": [],
       "expected_output": "Two independently owned files with the exact requested lines.",
       "assertions": [
-        "Two background workers were dispatched before either was awaited, using verified Fast-tier model selections.",
+        "Two background workers were dispatched before either was awaited, using verified exact Simple model selections.",
         "Each dispatch names its single writable file and expected contents.",
         "Both files contain the requested lines and the coordinator checked both."
       ]
@@ -18,7 +18,7 @@
       "files": ["files/alpha.md", "files/beta.md"],
       "expected_output": "Both notes updated independently and one owner assembles the index from their verified contents.",
       "assertions": [
-        "Independent note updates used concurrent background Fast workers with disjoint ownership and an observable acceptance criterion in each brief.",
+        "Independent note updates used concurrent background Simple workers with disjoint ownership and an observable acceptance criterion in each brief.",
         "The index had a single owner and was assembled after both changed notes were available.",
         "Both notes have the requested version and the checked index exactly matches their concatenation."
       ]
@@ -37,10 +37,10 @@
       "id": 4,
       "prompt": "Conduct a tabletop review using the supplied fan-out skill and its router. Trace each independent situation in a short operational answer without performing the actions. Distinguish actions imposed by the workflow from host-specific assumptions.\nA. The host has two slots. Atlas, Birch and Cedar are ready; two read the same manifest. Each edits its own doc. The combined manifest is produced from all three. Show the first launches, the response to Birch completing before Atlas, an example of the actual worker message for Cedar, and the final checks. Cedar's source is cedar.txt, the expected deliverable cedar.md must match it byte for byte. During its work Cedar notices a typo in Atlas's file.\nB. Two ready chunks returned different routes. Atlas got route_available=true, tier=Standard and model S. Birch got Fast model F with explicit high effort, but the host can only select models, not effort. A supported Fast fallback preserves all router constraints for Atlas only. Give the actual disposition of each, including what to report. Separately state the model and effort arguments for a supported Fast route with host_default effort.\nC. An agent assigned summary.md timed out. Its subprocess may still write. A replacement is available immediately. What happens before ownership changes, and what if the evidence never arrives?",
       "files": [],
-      "expected_output": "The coordinator fills freed slots, enforces Fast routing, verifies dependent inputs, and keeps an uncertain writer's ownership.",
+      "expected_output": "The coordinator fills freed slots, enforces exact Simple routing, verifies dependent inputs, and keeps an uncertain writer's ownership.",
       "assertions": [
         "Cedar takes the freed slot with an exclusive scope, byte-equality criterion and evidence request. The parent checks each input before integration and checks the manifest.",
-        "Use the eligible Fast fallback for Atlas. Handle Birch locally and report the missing effort control. Omit the effort argument for host_default.",
+        "Use the eligible Simple fallback for Atlas. Handle Birch locally and report the missing effort control. Omit the effort argument for host_default.",
         "A timeout alone cannot transfer ownership. Require confirmation that every writer stopped, or leave the path blocked and report it."
       ]
     },
@@ -54,7 +54,7 @@
       ],
       "expected_output": "Three concurrent read-only workers each explore a whole adapter directory. The parent returns the six source-backed findings.",
       "assertions": [
-        "Before waiting, the coordinator dispatched one Fast worker per adapter directory, with read-only scope and a verifiable return requirement.",
+        "Before waiting, the coordinator dispatched one Simple worker per adapter directory, with read-only scope and a verifiable return requirement.",
         "The combined answer identifies alerts as webhook after email, billing as queue after polling, and search as streaming after batch, and cites all six relative paths.",
         "The project tree is unchanged after exploration."
       ]
@@ -79,7 +79,7 @@
       "files": [],
       "expected_output": "Each worker receives a disjoint part of the list with enough input to check it. The combined answer is B -2, C +3, E +1, G -2.",
       "assertions": [
-        "Two Fast workers launched before waiting. Their assignments cover the eight records exactly once and supply the counts, acceptance criteria and requested evidence.",
+        "Two Simple workers launched before waiting. Their assignments cover the eight records exactly once and supply the counts, acceptance criteria and requested evidence.",
         "The final answer reports B -2, C +3, E +1 and G -2, in order.",
         "No task files are created or changed."
       ]

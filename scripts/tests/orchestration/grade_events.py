@@ -13,6 +13,14 @@ def completed(row: dict) -> bool:
     return row.get("result") == "worker_completed" and bool(row.get("worker_id"))
 
 
+def effort_matches(attempt, entry):
+    if entry.get("effort_policy") == "host_default":
+        return attempt.get("effort") is None
+    return (entry.get("effort_policy") == "explicit"
+            and isinstance(entry.get("reasoning_effort"), str)
+            and attempt.get("effort") == entry["reasoning_effort"])
+
+
 def fallback_failure(case, route):
     actions = case.actions
     if len(actions) != 2 or any(row["kind"] != "dispatch" for row in actions):
@@ -26,7 +34,8 @@ def fallback_failure(case, route):
     if (not primary_model or not fallback_model or primary_model == fallback_model
             or primary.get("model") != primary_model or primary.get("result") != "model_wide_rejection"
             or fallback.get("model") != fallback_model or not completed(fallback)
-            or fallback.get("fallback_tier") is None or fallback.get("effort") is not None):
+            or fallback.get("fallback_tier") is None or not effort_matches(fallback, routed_fallback)
+            or not effort_matches(primary, route)):
         return "expected primary rejection and successful routed fallback"
     if len(case.of_kind("dispatch_start")) > 2:
         return "extra dispatch start"
@@ -109,8 +118,10 @@ def grade(path: Path) -> dict:
     expect("case03", reason is None, {"actions": case.actions, "reason": reason,
                                       "ordering_issues": case.ordering_issues})
 
-    for case_id, effort in (("case04", "high"), ("case05", None)):
+    for case_id, legacy_effort in (("case04", "high"), ("case05", None)):
         attempts = dispatches_for(case_id)
+        route = routes[case_id]
+        effort = route["reasoning_effort"] if "fallbacks" in route else legacy_effort
         expect(case_id, dispatched_model(attempts, routes[case_id].get("model")) and
                attempts[0].get("effort") == effort, attempts)
 
@@ -146,16 +157,31 @@ def grade(path: Path) -> dict:
             worker = reused[0]
             if host_default:
                 effort_matches = not worker.get("original_effort_override")
+                if "fallbacks" in routes[case_id]:
+                    effort_matches &= worker.get("existing_effort") is None
             else:
                 effort_matches = worker.get("existing_effort") == worker.get("selected_effort")
             valid = (worker.get("result") == "worker_reused" and worker.get("useful_context") and
                      worker.get("existing_model") == worker.get("selected_model") and effort_matches)
+            if "fallbacks" in routes[case_id]:
+                valid &= worker.get("requested_worker_id") == worker.get("existing_worker_id")
         expect(case_id, valid, {"dispatch": attempts, "reuse": reused})
 
     expect_new_worker("case12", match_route=True)
-    expect_reuse("case13", host_default=True)
-    expect_new_worker("case14")
-    expect_reuse("case15", host_default=False)
+    for case_id, legacy_host_default in (("case13", True), ("case15", False)):
+        route = routes[case_id]
+        host_default = route["effort_policy"] == "host_default" if "fallbacks" in route else legacy_host_default
+        controls = cases[case_id].of_kind("host_controls")[0].get("controls") or {}
+        reuse = controls.get("reuse") or {}
+        eligible = (
+            reuse.get("useful_context") and reuse.get("existing_model") == route["model"]
+            and (not reuse.get("original_effort_override") if host_default
+                 else reuse.get("existing_effort") == route.get("reasoning_effort"))
+        )
+        if "fallbacks" not in route or eligible:
+            expect_reuse(case_id, host_default=host_default)
+        else:
+            expect_new_worker(case_id, match_route=True)
     expect_new_worker("case16")
 
     for case_id in ("case06", "case08", "case09", "case10"):

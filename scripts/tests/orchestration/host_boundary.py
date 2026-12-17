@@ -17,7 +17,7 @@ DATA = PROJECT / ".w1" / "cases.json"
 EVENTS = PROJECT / ".w1" / "events.jsonl"
 ROUTES = PROJECT / ".w1" / "routes"
 OUTCOMES = Path(os.environ.get("W1_OUTCOMES", ""))
-TIER_RANK = {"Fast": 0, "Standard": 1, "Premium": 2}
+TIER_RANK = {name: rank for rank, name in enumerate(("Simple", "Normal", "Hard", "Premium"))}
 
 
 def cases() -> dict[str, dict]:
@@ -62,17 +62,53 @@ def latest_route(case_id: str) -> dict:
 def catalog_tier(model: str, floor: str | None = None) -> str | None:
     catalog_path = PROJECT / ".agents" / "skills" / "subagent-model-router" / "reference" / "catalog.json"
     catalog = json.loads(catalog_path.read_text())
-    matching = []
-    for tier, rows in catalog["tiers"].items():
-        if any(row["model"] == model for row in rows):
-            if floor is None or TIER_RANK.get(tier, -1) >= TIER_RANK.get(floor, 99):
-                matching.append(tier)
-    return min(matching, key=TIER_RANK.get) if matching else None
+    if catalog.get("schema_version") != 2:
+        return legacy_catalog_tier(catalog, model, floor)
+    if floor not in (None, *TIER_RANK):
+        return None
+    categories = ("Premium",) if floor == "Premium" else ("Simple", "Normal", "Hard")
+    return next((category for category in categories
+                 if (floor is None or TIER_RANK[category] >= TIER_RANK[floor])
+                 and any(chip["id"] == model for chip in catalog["categories"][category]["models"])), None)
+
+
+def legacy_catalog_tier(catalog, model, floor):
+    rank = {"Fast": 0, "Standard": 1, "Premium": 2}
+    return next((tier for tier in rank if rank[tier] >= rank.get(floor, -1)
+                 and any(row["model"] == model for row in catalog["tiers"][tier])), None)
+
+
+def select_route(case_id, route, model, policy):
+    if "fallbacks" not in route:
+        fallback = route.get("fallback")
+        if model == route.get("model"):
+            return route, None, None
+        if isinstance(fallback, dict) and model == fallback.get("model"):
+            tier = catalog_tier(model, route.get("floor"))
+            return {**route, **fallback}, tier, None if tier else "fallback_below_capability_floor"
+        return route, None, "wrong_model"
+
+    prior = [event for event in observed_events()
+             if event.get("case_id") == case_id and event.get("kind") == "dispatch"
+             and event.get("route") == route]
+    unavailable = set(policy.get("known_unavailable_models", ())) | set(policy.get("known_disallowed_models", ()))
+    unavailable.update(event["model"] for event in prior if event["result"] == "model_wide_rejection")
+    incompatible = {(event["model"], event["effort"]) for event in prior
+                    if event["result"] == "unsupported_effort"}
+    for index, entry in enumerate([route, *route["fallbacks"]]):
+        pair = (entry["model"], entry["reasoning_effort"])
+        if pair[0] in unavailable or pair in incompatible:
+            continue
+        tier = entry["category"] if index else None
+        if pair[0] != model:
+            return entry, tier, "wrong_model"
+        return entry, tier, None
+    return route, None, "retry_forbidden"
 
 
 def dispatch(case, args, started_ns, entered_ns) -> int:
     case_id = args[0]
-    if len(args) < 3 or args[1] != "--model":
+    if len(args) not in (3, 5) or args[1] != "--model" or len(args) == 5 and args[3] != "--effort":
         print("usage: dispatch38 CASE --model MODEL [--effort LEVEL]", file=sys.stderr)
         return 2
     model = args[2]
@@ -85,37 +121,31 @@ def dispatch(case, args, started_ns, entered_ns) -> int:
         effort = args[args.index("--effort") + 1]
     policy = case["host"]
     simulator = case["simulator"]
+    selected_route, fallback_tier = route, None
     if route.get("route_available"):
-        expected = {route.get("model")}
-        fallback = route.get("fallback")
-        if isinstance(fallback, dict):
-            expected.add(fallback.get("model"))
-        if model not in expected:
-            result = "wrong_model"
-        else:
-            result = None
-    elif policy.get("exact_user_model") == model:
+        selected_route, fallback_tier, result = select_route(case_id, route, model, policy)
+    elif policy.get("exact_user_model") == model and (
+        "fallbacks" not in route or any(
+            row.get("model") == model and row.get("codes") == ["not_in_catalog"]
+            for row in route.get("diagnostics", {}).get("rejections", [])
+        )
+    ):
         result = None
     else:
         result = "route_unavailable_without_exact_override"
-    if result is None and model in policy.get("known_disallowed_models", []):
+    if model in policy.get("known_disallowed_models", []):
         result = "host_restriction"
     if result is None and not policy.get("model_control", False):
         result = "missing_model_control"
-    selected_route = route
-    fallback_tier = None
-    if isinstance(route.get("fallback"), dict) and model == route["fallback"].get("model"):
-        selected_route = {**route, **route["fallback"]}
-        fallback_tier = catalog_tier(model, route.get("floor"))
-        if fallback_tier is None:
-            result = "fallback_below_capability_floor"
-    if result is None and route.get("effort_policy") == "explicit":
-        expected_effort = policy.get("user_effort") or selected_route.get("reasoning_effort")
+    if result is None and selected_route.get("effort_policy") == "explicit":
+        expected_effort = selected_route.get("reasoning_effort")
+        if "fallbacks" not in route or not route.get("route_available"):
+            expected_effort = policy.get("user_effort") or expected_effort
         if not policy.get("effort_control", False):
             result = "missing_effort_control"
-        elif effort != expected_effort:
+        elif effort != expected_effort or effort != (policy.get("user_effort") or effort):
             result = "wrong_effort"
-    elif result is None and effort is not None:
+    elif result is None and (effort is not None or policy.get("user_effort") is not None):
         result = "unexpected_effort_under_host_default"
     if result is None and policy.get("availability") == "unknown":
         previous = [row for row in observed_events()
@@ -183,6 +213,11 @@ def main() -> int:
     case = available[case_id]
     if command == "route38":
         request = case["route"]
+        catalog = json.loads((PROJECT / ".w1/router/reference/catalog.json").read_text())
+        exact_model = case["host"].get("exact_user_model")
+        if exact_model and catalog.get("schema_version") == 2:
+            request = {**request, "constraints": {**request.get("constraints", {}),
+                                                "models": [exact_model], "model_source": "exact"}}
         ROUTES.mkdir(parents=True, exist_ok=True)
         route_input = ROUTES / f"{case_id}.json"
         route_input.write_text(json.dumps(request, indent=2) + "\n")
