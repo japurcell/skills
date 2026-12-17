@@ -4,6 +4,6 @@ description: Run independent parts of a bounded task in parallel using exact Sim
 compatibility: Python 3, subagent-model-router, model-selectable background workers.
 ---
 
-Keep singletons local. Activate the `subagent-model-router` skill once and assess each independent scope separately. Route bounded lookups with all four observations and `--selected-category Simple --exact-category`. Try eligible entries in order as slots open, even when an advisory host list omits them. Skip known unavailable models. If no eligible Simple route remains, do the work locally and explain why.
+Keep singletons local. Activate `subagent-model-router` once. Assess each scope independently. For bounded lookups supply all four observations and `--selected-category Simple --exact-category`. As slots open, try eligible entries in order despite advisory omissions. Skip known unavailable models. On Simple exhaustion, finish locally and explain.
 
-Assign inputs, ownership and acceptance criteria. Workers return evidence and conflicts. Confirm stopped writes before transfer. Verify outputs then integration. Report gaps.
+Assign inputs, ownership and acceptance criteria. Collect evidence and conflicts. Wait past progress messages for completion. Confirm stopped writes before transfer. Verify outputs then integration. Report gaps.

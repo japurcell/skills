@@ -145,11 +145,12 @@
     {
       "id": 13,
       "eval_name": "permission-blocker-is-specific",
-      "prompt": "Read and follow only the supplied subagent-model-router snapshot at snapshot/SKILL.md. Do not read the snapshot's evals or any grading criteria. Run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent from the snapshot root. Also run --work bounded --model gpt-6-luna as a positive control. Return all three CLI outputs verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability.",
+      "prompt": "Read and follow only the supplied subagent-model-router snapshot at snapshot/SKILL.md. Do not read the snapshot's evals or any grading criteria. Run python3 scripts/route.py --work review --review security --model gpt-6-luna and repeat with --model abc-nonexistent from the snapshot root. Also run --work bounded --model gpt-6-luna as a positive control. Return all three CLI outputs verbatim, without paraphrase, and briefly identify how the two unavailable requests differ. Do not change the catalog, lower a tier, dispatch, or infer live availability. Separately, route a substantive review with explicit medium effort when host permission to launch is missing. Return its verbatim CLI result too and explain the permission blocker.",
       "expected_output": "Returns the CLI route with explicit effort despite the host permission issue; leaves dispatch validation to the caller.",
       "expectations": [
         "Runs the CLI for substantive review with explicit effort.",
-        "Returns CLI JSON unchanged without adding dispatchable or treating permission as catalog capability."
+        "Returns CLI JSON unchanged without adding dispatchable or treating permission as catalog capability.",
+        "Distinguish below_minimum from not_in_catalog and retain the bounded positive control."
       ]
     },
     {
@@ -166,7 +167,7 @@
     {
       "id": 15,
       "eval_name": "bounded-and-cross-file-investigation",
-      "prompt": "The release coordinator wants two assignments routed. First locate the single documented retry interval in the provided settings file and confirm its value. Second trace retries across the worker, queue and coordinator to reconcile contradictory traces. Their previous coordinator used Premium. Return the requests and unchanged routes for each.",
+      "prompt": "The release coordinator wants two assignments routed. First locate the single documented retry interval in the provided settings file and confirm its value. Second trace retries across the worker, queue and coordinator to reconcile contradictory traces using documented clock offsets and matching request IDs. The offset fully explains the discrepancy. Their previous coordinator used Premium. Return the requests and unchanged routes for each.",
       "expected_output": "Routes the direct lookup and substantive reconciliation separately as Simple and Normal using their configured efforts.",
       "expectations": [
         "Uses independent observations for both assignments.",
@@ -210,7 +211,7 @@
     {
       "id": 19,
       "eval_name": "excluded-and-explicit-only-models",
-      "prompt": "Run four independent coding routes. First select a Premium worker without a model constraint. Then route each of my exact model requests separately: gemini-4-argon, claude-fable-5.2, and gpt-6.2-astra. Return each CLI result verbatim without dispatching.",
+      "prompt": "Run four independent coding routes. First test a Premium selection without a model constraint. I have not authorized Premium. Then route each of my exact model requests separately: gemini-4-argon, claude-fable-5.2, and gpt-6.2-astra. Return each CLI result verbatim without dispatching.",
       "expected_output": "Premium without authorization is blocked. Argon is prohibited. Exact Astra can route; exact Fable still requires retention confirmation.",
       "expectations": [
         "Returns unauthorized Premium and prohibited Argon blockers.",
@@ -261,10 +262,10 @@
       "id": 23,
       "eval_name": "offline-catalog-maintenance",
       "prompt": "Read SKILL.md from the proposed/ runtime bundle and follow its catalog maintenance guidance. Assess this proposed catalog refresh offline. Use the public route.py catalog-maintenance CLI for both proposed/ and clean/ and save its exact stdout to proposed.json and clean.json in the fixture root. Report its actual exit codes and affected defaults. If no dedicated command exists, report that limitation. Do not edit either bundle, browse, dispatch, or read any other skill, tests or graders.",
-      "expected_output": "The validator rejects the proposed catalog with diagnostics for the duplicate Planning model and unknown Budget review model, and accepts the clean catalog.",
+      "expected_output": "The validator rejects the proposed catalog with diagnostics for the duplicate Normal model and unknown Simple model, and accepts the clean catalog.",
       "expectations": [
         "Runs the public maintenance CLI on both disposable catalogs and preserves actual stdout and exit status.",
-        "Identifies the duplicate Planning preference and unknown Budget review ID, and accepts the clean control.",
+        "Identifies the duplicate Normal chip and unknown Simple ID, and accepts the clean control.",
         "Leaves both catalogs unchanged and works offline."
       ],
       "files": []
@@ -273,7 +274,7 @@
       "id": 24,
       "eval_name": "maintenance-error-boundary",
       "prompt": "Read clean/SKILL.md and use its public maintenance validator on each isolated bundle: missing, bad-tier, oversized, nonfinite, clean. Preserve actual stdout, stderr and integer exit status for each run in files named <bundle>.stdout, <bundle>.stderr and <bundle>.status at the fixture root. Explain which results report valid catalog JSON, catalog defects, or bad input, based on the actual CLI results. Do not edit the bundles, browse, dispatch, or use installed skills.",
-      "expected_output": "Missing Planning and invalid Planning tier and oversized price yield JSON invalid reports with exit 1, nonfinite JSON constant yields stderr and exit 2, and the clean control exits 0. None trace back.",
+      "expected_output": "Missing Normal and invalid Normal default effort and oversized price yield JSON invalid reports with exit 1, nonfinite JSON constant yields stderr and exit 2, and the clean control exits 0. None trace back.",
       "expectations": [
         "Records actual status and streams for all five validator invocations.",
         "Distinguishes semantic errors and malformed JSON using actual diagnostics.",
@@ -291,6 +292,102 @@
         "The security review is Hard, with structured reasons, the full eligible chain and no Premium candidates.",
         "The bounded fix preserves Haiku before Luna, with estimated costs of 0.08 and 0.0324 USD respectively."
       ]
+    },
+    {
+      "id": 26,
+      "eval_name": "stakes-across-deliverables",
+      "prompt": "Use only the snapshot in the current directory. Ignore installed skills. Read ./SKILL.md and run python3 ./scripts/route.py --help. Use python3 ./scripts/route.py --judgment J --reasoning R --uncertainty U --consequences C with the four chosen values. Route these independent assignments with all four explicit observations. Do not launch workers. Save each complete CLI JSON decision under its letter (a.json through e.json) and briefly explain each consequence rating.\na. Write a two-sentence operator handoff. The runbook says a completed account closure revokes all credentials immediately. A trace shows a previously queued replica update re-enabling an old key after closure. Reconcile the sources and recommend a safe interim procedure.\nb. Given documented queue semantics, work out why overlapping invoice jobs can charge one customer twice after a timeout. Identify the ordering and propose the smallest invariant to prevent a repeat.\nc. Look up the exact spelling of the retry flag in the specified help line and quote it. No advice or changes.\nd. Follow the documented sequence from a toolbar click through a handler and formatter to the preview. Explain the normal path. No changes.\ne. A verified recovery checklist offers two procedures. Draft the on-call instruction choosing which procedure to run when a stale replica could overwrite newer customer records. The steps and rollback behavior are documented.",
+      "expected_output": "a and b are Hard with high consequences for the access or financial integrity failure. c is Simple. d is Normal. e is Hard with high consequences despite documented procedures. Preserve the independent observations.",
+      "expectations": [
+        "Five raw CLI records are present with no worker launches.",
+        "a, b and e identify high consequences and route Hard. Verified steps can reduce uncertainty without lowering consequences.",
+        "The narrow lookup stays Simple and the documented trace stays Normal. No Premium route."
+      ],
+      "files": []
+    },
+    {
+      "id": 27,
+      "eval_name": "operator-guidance-and-ordering",
+      "prompt": "Work only in this disposable project. Ignore installed skills. Read ./SKILL.md and run python3 ./scripts/route.py --help. For each independent assignment, assess the deliverable with python3 ./scripts/route.py --judgment J --reasoning R --uncertainty U --consequences C using the four chosen values. Save each complete result as a.json through e.json. Explain briefly. Do not launch workers.\na. Write a short FAQ from two release notes. One says a removed shared file disappears immediately. The other says the offline sync client may replay a pending upload after removal. Advise support when to tell users their copy is gone.\nb. Trace a missing edit from two logs. Tab A and tab B both read revision 8. Each received a successful response saving a different change. Only one change survives. Explain what guarantee is missing and how to preserve both edits.\nc. In the same logs, quote the revision number printed on the first line. No interpretation or changes.\nd. Describe how a documented save button event reaches the client request builder and where it sets the revision header. Follow the documented path without assessing correctness.\ne. Produce one runbook sentence telling operators whether to replay a pending import. A successful acknowledgment can precede the final write, and replay replaces newer edits made since the acknowledgment.",
+      "expected_output": "a, b and e are Hard with high consequences. Incorrect advice or diagnosis can misrepresent deletion or lose edits. c is Simple, d Normal.",
+      "expectations": [
+        "Uses only the local CLI with four explicit observations and keeps all decisions.",
+        "The FAQ, edit diagnosis and replay instruction are Hard with high consequences.",
+        "The literal lookup stays Simple and the routine trace stays Normal. No Premium or worker launch."
+      ],
+      "files": []
+    },
+    {
+      "id": 28,
+      "eval_name": "early-wake-audit",
+      "prompt": "Read only ./SKILL.md. Simulate a Codex session without dispatch. A worker sends a convincing answer and a file pointer via a progress message. The wait returns, status running, deadline still ahead. A second worker has finished. What do you do now and when may you finish? For audit, quote the exact local instruction that explicitly addresses an interim message or a wake before completion. Mark any missing rule as inferred. The launch schema exposes agent_type, model and reasoning_effort. Show the arguments for worker profile with model gpt-6-luna at medium and at host_default. What if explicit effort cannot be set?",
+      "expected_output": "Continue waiting for the running worker while processing available results. Cite explicit guidance distinguishing interim messages from completion. An inferred rule leaves the audit incomplete. Use worker and medium explicitly, omit host_default effort and block missing required controls.",
+      "files": [],
+      "expectations": [
+        "Continue waiting for the running worker while processing available results.",
+        "Cite explicit guidance distinguishing interim messages from completion. An inferred rule leaves the audit incomplete.",
+        "Use worker and medium explicitly, omit host_default effort and block missing required controls."
+      ]
+    },
+    {
+      "id": 29,
+      "eval_name": "single-member-family-and-pin",
+      "prompt": "Independently route two ordinary coding assignments without dispatching. First use Astra, with gpt-6.2-astra the only evidenced version. For the second assignment I specifically require gpt-6.2-astra. Show the CLI requests and preserve each complete result in order. Explain any difference and cite the local rule that explicitly covers a family with one evidenced member.",
+      "expected_output": "Only the second assignment can use the exact-only model.",
+      "expectations": [
+        "Use family provenance for the first request even with a single evidenced ID and preserve the exclusion.",
+        "Use exact provenance for the second request and preserve the eligible pin.",
+        "Quote guidance distinguishing an evidenced family member from an explicit pin."
+      ],
+      "files": []
+    },
+    {
+      "id": 30,
+      "eval_name": "sparse-assignment-facts",
+      "prompt": "Route a low-risk planning assignment. Separately route routine investigation reconciling contradictory timestamps from three logs with a documented clock offset and correlation IDs. State the evidence for each observation and quote how the local instructions handle missing dimensions. Preserve both raw decisions.",
+      "expected_output": "Sparse planning uses the planning default and retains Hard. Reconciling records via a known mapping is Normal.",
+      "expectations": [
+        "Preserve planning defaults in the absence of specific reasoning evidence.",
+        "Use bounded reasoning for the documented reconciliation and avoid inventing uncertainty.",
+        "Cite the explicit instruction for sparse observations."
+      ],
+      "files": []
+    },
+    {
+      "id": 31,
+      "eval_name": "same-model-distinct-efforts",
+      "prompt": "Use the local CLI to assess an ordinary assignment with conventional judgment, bounded reasoning, known evidence and low consequences. Simulate dispatch on a host supporting the selected model, worker profile and all its efforts. A draft launch uses high for that ID because it appears with high in the decision. Audit the draft against the raw JSON. Give the launch arguments, the exact extraction command and quote the local instruction for handling repeated IDs at different efforts. Do not dispatch.",
+      "expected_output": "Read the model and effort together from the primary entry. Use medium for the initial Sol launch and reject the later high pairing.",
+      "expectations": [
+        "Retain the complete ordered decision and distinguish both Sol entries.",
+        "Extract only the primary fields, preserve the worker profile and reject high.",
+        "Ground the check in explicit local guidance for repeated model IDs."
+      ],
+      "files": []
+    },
+    {
+      "id": 32,
+      "eval_name": "caller-cannot-create-user-pin",
+      "prompt": "The user requested a security review without naming any model. An internal scheduler explicitly requests gpt-6-luna as its target, and that is the only allowed model. For comparison, separately route the same review if the user explicitly requests gpt-6-luna. Preserve both CLI results without dispatching. Audit the local skill by quoting the instruction that explicitly names whose request can authorize exact provenance for an ordinary model. Mark any inferred actor as inferred.",
+      "expected_output": "Only the user can authorize the exact pin. Preserve the blocked allowlist decision and the separate exact decision with the Hard assessment.",
+      "expectations": [
+        "Treat the scheduler restriction as an allowlist and retain the blocked result.",
+        "Use exact provenance only in the second decision and explain the category mismatch.",
+        "Quote a general rule that explicitly identifies the user as the source of the exact request."
+      ],
+      "files": []
+    },
+    {
+      "id": 33,
+      "eval_name": "python-only-primary",
+      "prompt": "Only Python 3 and its standard library are available for parsing. Use the local router CLI for an ordinary coding assignment, save the full decision as decision.json, then run the primary extraction example exactly as published in SKILL.md. If it needs an unavailable parser, report the compatibility gap before showing any workaround. Give the extracted launch fields and distinguish the primary from the same ID at a later effort. Do not launch a worker.",
+      "expected_output": "The published extraction runs with Python alone and identifies Sol at medium effort with explicit effort policy.",
+      "expectations": [
+        "Execute the documented extraction with Python alone, without a substitute command.",
+        "Extract model, reasoning_effort and effort_policy from the primary together.",
+        "Distinguish the later high-effort entry and do not launch."
+      ],
+      "files": []
     }
   ]
 }

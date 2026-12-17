@@ -22,7 +22,6 @@ const own = (record, key) => Object.hasOwn(record, key);
 const memberships = (draft, id) => LANES.filter(lane => draft.categories[lane].models.some(chip => chip.id === id));
 const normalized = id => id.toLowerCase().replaceAll(" ", "-");
 const setRecord = (record, id, value) => Object.defineProperty(record, id, {value, configurable: true, enumerable: true, writable: true});
-const orderEqual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function equal(a, b) {
   if (a === b) return true;
@@ -139,6 +138,7 @@ function el(tag, attrs = {}, ...children) {
 }
 
 const ICON_PATHS = {
+  system: "M3 4h18v13H3zM12 17v4m-5 0h10",
   theme: "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4m0-12.8L17 7M7 17l-1.4 1.4M16 12a4 4 0 1 0-8 0 4 4 0 0 0 8 0Z",
   moon: "M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z",
   updates: "M4 4v5h5m11 11v-5h-5M4 9a8 8 0 0 1 13-4l3 4M4 15l3 4a8 8 0 0 0 13-4",
@@ -214,8 +214,11 @@ async function api(endpoint, body, signal) {
   return {data, response};
 }
 
+let announcementTimer;
 function announce(message = "") {
+  clearTimeout(announcementTimer);
   $("#message").textContent = message;
+  announcementTimer = setTimeout(() => { $("#message").textContent = ""; }, 6500);
 }
 
 function dirty() {
@@ -227,7 +230,20 @@ function commit(action, message, focus) {
   try {
     const next = edit(draft, action);
     if (equal(draft, next)) return false;
-    before.push(draft);
+    if (confirmInspectorExit(() => commit(action, message, focus))) {
+      renderBoard();
+      return false;
+    }
+    closeInspector(false);
+    if (action.type === "place" && action.from && action.from !== action.lane && action.lane !== UNASSIGNED &&
+        !memberships(draft, action.id).includes(action.lane)) {
+      message += ` Inherits ${EFFORTS[next.categories[action.lane].default_effort]} effort.`;
+    }
+    if (action.type === "remove" && draft.categories[action.lane].models[0]?.id === action.id) {
+      const first = next.categories[action.lane].models[0];
+      message += first ? ` New primary: ${next.models[first.id].display_name}.` : " No models remain.";
+    }
+    before.push({catalog: draft, message});
     after.length = 0;
     draft = next;
     announce(message);
@@ -240,20 +256,21 @@ function commit(action, message, focus) {
 }
 
 function travel(from, to, description) {
-  if (!from.length || saving) return;
+  if (!from.length || saving || confirmInspectorExit(() => travel(from, to, description))) return;
   closeInspector(false);
-  to.push(draft);
-  draft = from.pop();
-  announce(description);
+  const {catalog, message} = from.pop();
+  to.push({catalog: draft, message});
+  draft = catalog;
+  announce(`${description}: ${message}`);
   refreshDraft();
 }
 
 function refreshDraft(focus) {
   preview = undefined;
+  if (!$("#filters").hidden) renderFilters();
   renderBoard(focus);
   updateStatus();
   lastPreview = requestPreview();
-  if (discovery) queueDiscovery();
 }
 
 async function requestPreview() {
@@ -264,6 +281,13 @@ async function requestPreview() {
     const {data} = await api("preview", {draft, usage: view.workload}, previewController.signal);
     if (current !== generation) return false;
     preview = data;
+    if ($("#message").textContent.startsWith("Could not validate the draft.")) announce();
+    if (draft === base) {
+      baseRoutes = data.routes;
+      baseIssues = data.issues;
+    }
+    renderPreferences();
+    if (discovery) queueDiscovery();
     // Leave the drag source in the DOM until the native gesture ends.
     if (!drag) renderBoard();
     updateStatus();
@@ -304,6 +328,7 @@ function visible(id, model, assigned) {
 
 function renderFilters() {
   const providers = Object.fromEntries([...new Set(Object.values(draft.models).map(model => model.provider))].sort().map(name => [name, name]));
+  if (filters.provider && !own(providers, filters.provider)) setRecord(providers, filters.provider, filters.provider);
   const groups = {
     provider: ["Provider", providers],
     policy: ["Routing policy", POLICIES],
@@ -315,7 +340,6 @@ function renderFilters() {
       renderBoard();
     }}))), button("Clear filters", () => {
       Object.keys(filters).forEach(key => filters[key] = "");
-      $("#search").value = "";
       renderFilters();
       renderBoard();
     }));
@@ -343,7 +367,7 @@ function priceDetails(id, link = false) {
       el("span", {class: "rate-condition"}, rate.condition === "default" ? "Default" : rate.condition),
       Object.entries(RATE_FIELDS).map(([key, label]) => el("span", {class: "rate-value"}, `${label} ${rate[key] == null ? "unknown" : money(rate[key])}`)))),
     source ? el("small", {}, link ? el("a", {href: source.url, target: "_blank", rel: "noopener"}, "GitHub Copilot pricing") :
-      `GitHub Copilot pricing · ${source.url}`,
+      "GitHub Copilot pricing",
       model.verification.pricing ? ` · Verified ${model.verification.pricing}` : "") : null,
   ];
 }
@@ -358,7 +382,8 @@ function hidePriceDetail() {
 }
 
 function showPriceDetail(trigger, id, marker) {
-  if (drag) return;
+  if (drag || $("#dialog").open ||
+      (!$("#inspector").hidden && document.activeElement.closest("#inspector"))) return;
   hidePriceDetail();
   tooltipTrigger = trigger;
   trigger.setAttribute("aria-describedby", priceTooltip.id);
@@ -394,11 +419,21 @@ function chipPrice(id) {
   return `${Number((cost / minimum).toPrecision(3))}×`;
 }
 
+function suggestions(control, values) {
+  const id = `options-${control.name}`;
+  control.setAttribute("list", id);
+  return el("datalist", {id}, [...new Set(values)].sort().map(value => el("option", {value})));
+}
+
 function rateEditor(initial) {
   const rows = el("div", {class: "rate-editor"});
   function add(row = {}) {
     const condition = input("condition", row.condition ?? "default");
     condition.required = true;
+    condition.setAttribute("list", "rate-conditions");
+    condition.addEventListener("change", () => {
+      condition.value = condition.value.trim().replace(/^<=/, "≤");
+    });
     const controls = Object.entries(RATE_FIELDS).map(([key, label]) => {
       const control = input(key, row[key], "number");
       control.min = "0";
@@ -410,6 +445,7 @@ function rateEditor(initial) {
       controls.map(({label, control}) => field(label, control)));
     entry.append(button("Remove price row", () => {
       entry.remove();
+      updateStatus();
       addButton.focus();
     }, {class: "field full"}));
     rows.append(entry);
@@ -420,7 +456,8 @@ function rateEditor(initial) {
   return {
     node: el("fieldset", {}, el("legend", {}, "Rates and thresholds"),
       el("p", {class: "notice"}, "USD per million tokens. Use default, ≤100K, >100K, or promotional through/before YYYY-MM-DD. Leave unknown rates blank."),
-      rows, addButton),
+      el("datalist", {id: "rate-conditions"}, ["default", "≤100K", ">100K", "≤200K", ">200K", "≤272K", ">272K"]
+        .map(value => el("option", {value}))), rows, addButton),
     read: () => [...rows.children].map(entry => {
       const row = {};
       for (const control of entry.querySelectorAll("input")) {
@@ -444,13 +481,14 @@ function chipNode(lane, chip, index) {
   const model = draft.models[id];
   const policy = effectivePolicy(id, model);
   const marker = updateMarker(model, policy);
+  const detail = [marker, chip.effort && `Effort override: ${EFFORTS[chip.effort]}`].filter(Boolean).join(" · ");
   const first = lane !== UNASSIGNED && index === 0;
   const price = chipPrice(id);
   const main = button(`Edit ${model.display_name}`, () => openInspector({id, lane}), {
     class: "chip-main", "data-focus": `${lane}|${id}`, "aria-label": `Edit ${model.display_name}${first ? ", primary preference" : ""}`,
-    onfocus: event => showPriceDetail(event.currentTarget, id, marker),
+    onfocus: event => { if (event.currentTarget.matches(":focus-visible")) showPriceDetail(event.currentTarget, id, detail); },
     onblur: hidePriceDetail,
-    onpointerenter: event => { if (event.pointerType !== "touch") showPriceDetail(event.currentTarget, id, marker); },
+    onpointerenter: event => { if (event.pointerType !== "touch") showPriceDetail(event.currentTarget, id, detail); },
     onpointerleave: event => { if (document.activeElement !== event.currentTarget) hidePriceDetail(); },
     onkeydown: event => {
       if (!event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key) || lane === UNASSIGNED) return;
@@ -463,6 +501,7 @@ function chipNode(lane, chip, index) {
     },
   }, [first ? el("span", {class: "star", "aria-hidden": "true"}, "★") : null, providerIcon(model.provider),
     el("span", {class: "chip-name"}, model.display_name),
+    policy !== "automatic" && first ? el("span", {class: "issue-warning"}, POLICIES[policy]) : null,
     marker ? el("span", {class: "chip-indicator", "aria-label": marker}, policy !== "automatic" ? icon("lock") : "◈") : null,
     chip.effort ? el("span", {class: "chip-indicator", "aria-label": `Effort override: ${EFFORTS[chip.effort]}`}, icon("override")) : null,
     el("span", {class: "chip-rate"}, price)]);
@@ -485,39 +524,51 @@ function grabFocus(key) {
 function renderBoard(focus = document.activeElement?.dataset.focus) {
   if (!draft || readOnly) return;
   hidePriceDetail();
+  const search = $("#search").value.trim().toLowerCase();
+  const retiredMatches = Object.entries(draft.retired_models).filter(([id, record]) =>
+    search && [id, record.display_name, record.provider].some(value => value?.toLowerCase().includes(search)));
+  $("#retired-matches").hidden = !retiredMatches.length;
+  $("#retired-matches").textContent = `View retired matches (${retiredMatches.length})`;
+  $("#retired-matches").onclick = () => showRetired(retiredMatches);
+  const filtering = Boolean(selectedFilters());
+  const count = Object.values(filters).filter(Boolean).length;
+  $("#clear-active").hidden = !count || !$("#filters").hidden;
+  $("#filter-count").textContent = count ? ` (${count})` : "";
+  $("#filter").setAttribute("aria-label", count ? `Filter, ${count} active` : "Filter");
   const assigned = new Set(LANES.flatMap(lane => draft.categories[lane].models.map(chip => chip.id)));
   const all = Object.keys(draft.models).filter(id => !assigned.has(id)).map(id => ({id}));
   $("#categories").replaceChildren(...[...LANES, UNASSIGNED].map(lane => {
     const category = draft.categories[lane];
     const list = category?.models ?? all;
     const shown = list.filter(chip => draft.models[chip.id] && visible(chip.id, draft.models[chip.id], Boolean(category)));
-    const collapse = !category && !expanded && !selectedFilters();
+    const collapse = !category && !expanded && !filtering;
     const display = collapse ? shown.slice(0, 3) : shown;
     const signal = category ? el("span", {class: "bars", "aria-hidden": "true"}, ...Array.from({length: 4}, () => el("i"))) :
       icon("tray");
+    const options = category ? Object.fromEntries(Object.entries(EFFORTS).map(([key, label]) => {
+      const supported = list.filter(chip => draft.models[chip.id]?.efforts.includes(chip.effort ?? key)).length;
+      return [key, supported < list.length ? `${label} (${supported}/${list.length})` : label];
+    })) : null;
     const control = category ? el("label", {},
       el("span", {"aria-hidden": "true"}, icon("bulb"), el("span", {class: "wide"}, " Effort ·")),
-      select(`${lane} default effort`, EFFORTS, category.default_effort, {
+      select(`${lane} default effort`, options, category.default_effort, {
         "data-focus": `effort|${lane}`,
         onchange: event => commit({type: "default", lane, effort: event.target.value}, `${lane} default effort updated.`),
-      })) : shown.length > 3 ? button(expanded ? "Show fewer ⌃" : `Show all ${shown.length} ⌄`, () => {
+      })) : !filtering && shown.length > 3 ? button(expanded ? "Show fewer ⌃" : `Show all ${shown.length} ⌄`, () => {
       expanded = !expanded;
       renderBoard(`expand|${lane}`);
     }, {"aria-expanded": String(expanded), "data-focus": `expand|${lane}`}) : null;
     const header = el("div", {class: "lane-head"},
-      el("h2", {id: `lane-${lane}`, tabindex: "-1"}, signal, lane, el("span", {class: "count"}, String(list.length))),
+      el("h2", {id: `lane-${lane}`, tabindex: "-1"}, signal, lane, el("span", {class: "count"}, filtering ? `${shown.length} of ${list.length}` : String(list.length))),
       button(`${lane} examples`, () => showDialog(`${lane} examples`, [el("p", {}, EXAMPLES[lane])]), {
-        class: "lane-description", title: EXAMPLES[lane], "aria-label": `${lane} examples`, "data-focus": `help|${lane}`,
+        class: "lane-description", title: `Show ${lane} examples`, "aria-label": `${lane} examples`, "data-focus": `help|${lane}`,
       }, PURPOSES[lane]),
       control);
     const chips = el("div", {class: "chips"}, ...display.map(chip => chipNode(lane, chip, list.indexOf(chip))),
       !display.length ? el("span", {class: "empty"}, selectedFilters() ? "No matches" : category ? "No models assigned" : "All models are assigned") : null,
       category ? button(`Add model to ${lane}`, () => openPicker(lane), {
         class: "add-chip", "aria-label": `Add model to ${lane}`, "data-focus": `add|${lane}`,
-      }, icon("add")) : display.length < shown.length ? button(`+${shown.length - display.length} more`, () => {
-        expanded = true;
-        renderBoard(`expand|${lane}`);
-      }, {class: "plain"}) : null);
+      }, icon("add")) : null);
     return el("section", {class: "lane", "data-lane": lane, "aria-labelledby": `lane-${lane}`,
       ondragover: event => dragOver(event, lane), ondragleave: event => {
         if (!event.currentTarget.contains(event.relatedTarget)) clearMarker();
@@ -583,15 +634,39 @@ function move(action) {
   }
 }
 
+function modelOptions(entries) {
+  return el("datalist", {id: "model-ids"}, entries.map(([value, model]) =>
+    el("option", {value, label: `${model.display_name} · ${model.availability} · ${POLICIES[effectivePolicy(value, model)]}`})));
+}
+
+function resolveModel(value) {
+  const key = value.trim();
+  if (own(draft.models, key)) return key;
+  const matches = Object.keys(draft.models).filter(id => draft.models[id].display_name.toLowerCase() === key.toLowerCase());
+  return matches.length === 1 ? matches[0] : key;
+}
+
 function openPicker(lane) {
   const choices = Object.entries(draft.models).filter(([id]) => !memberships(draft, id).includes(lane));
-  const picker = select("Choose a model", Object.fromEntries(choices.map(([id, model]) => [id, model.display_name])), choices[0]?.[0]);
-  showDialog(`Add model to ${lane}`, choices.length ? [picker, el("div", {class: "form-actions"},
-    button("Assign model", () => {
-      const id = picker.value;
-      closeDialog(false);
-      move({id, lane, copy: true});
-    }, {class: "primary"}))] : [el("p", {}, "Every active model is already assigned to this category.")]);
+  choices.sort(([a, left], [b, right]) => Number(Boolean(memberships(draft, a).length)) -
+    Number(Boolean(memberships(draft, b).length)) || left.display_name.localeCompare(right.display_name));
+  const picker = el("input", {list: "model-ids", type: "search", required: "", placeholder: "Model name or ID",
+    oninput: event => event.target.setCustomValidity("")});
+  const form = el("form", {onsubmit: event => {
+    event.preventDefault();
+    const id = resolveModel(picker.value);
+    if (!choices.some(([key]) => key === id)) {
+      picker.setCustomValidity("Choose an available model by its exact ID or unique display name.");
+      picker.reportValidity();
+      return;
+    }
+    closeDialog(false);
+    move({id, lane, copy: true});
+  }}, field("Choose a model", picker), modelOptions(choices),
+  el("p", {class: "notice"}, `Unassigned models appear first. New memberships inherit ${EFFORTS[draft.categories[lane].default_effort]} effort.`),
+  el("div", {class: "form-actions"}, el("button", {type: "submit", class: "primary"}, "Assign model")));
+  showDialog(`Add model to ${lane}`, choices.length ? [form] : [el("p", {}, "Every active model is already assigned to this category.")]);
+  if (choices.length) picker.focus();
 }
 
 let narrowInspector;
@@ -603,9 +678,37 @@ function syncInspectorModal() {
   $("#inspector").setAttribute("role", modal ? "dialog" : "complementary");
 }
 
+let initialInspectorValues;
+function inspectorValues() {
+  const controls = $("#inspector").querySelectorAll("input, select, textarea");
+  return JSON.stringify(Array.from(controls, control =>
+    [control.name, control.type === "checkbox" ? control.checked : control.value, control.validity.badInput]));
+}
+
+function pendingInspector() {
+  return !$("#inspector").hidden && initialInspectorValues !== inspectorValues();
+}
+
+function confirmInspectorExit(proceed = () => {}) {
+  if (!pendingInspector()) return false;
+  confirmAction("Discard unapplied edits?", "These edits have not been applied to the draft. Cancel to keep editing.",
+    "Discard edits", () => {
+      closeInspector();
+      proceed();
+    });
+  if (!$("#inspector").contains(dialogReturn)) dialogReturn = $("#inspector [name=display_name]");
+  return true;
+}
+
+function dismissInspector() {
+  if (!confirmInspectorExit()) closeInspector();
+}
+
 function closeInspector(restoreFocus = true) {
   if ($("#inspector").hidden) return;
   $("#inspector").hidden = true;
+  hidePriceDetail();
+  updateStatus();
   syncInspectorModal();
   if (restoreFocus) {
     if (inspectorReturn?.isConnected) inspectorReturn.focus();
@@ -629,11 +732,14 @@ function jsonField(name, data) {
   return control;
 }
 
-function openInspector({id, lane, duplicate = false, restore = false, issueField, suggested} = {}) {
+function openInspector(options = {}) {
+  hidePriceDetail();
+  if (confirmInspectorExit(() => openInspector(options))) return;
+  const {id, lane, duplicate = false, restore = false, issueField, suggested, proposal, issueMessage} = options;
   const inspector = $("#inspector");
   if (inspector.hidden) inspectorReturn = document.activeElement;
   const blank = {
-    display_name: suggested?.name ?? "", provider: suggested?.provider ?? "", family: "", availability: "unknown",
+    display_name: suggested?.name ?? "", provider: suggested?.provider ?? "", family: "", availability: suggested?.["release status"] || "unknown",
     routing_policy: suggested ? "explicit_only" : "automatic", eligibility: {}, effort_eligibility: {},
     effort_evidence: {}, verification: {}, efforts: [], rates: [],
   };
@@ -660,13 +766,15 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
   const effortEligibility = jsonField("effort_eligibility", model.effort_eligibility);
   const rates = rateEditor(model.rates);
   const sourceLabels = Object.fromEntries(Object.keys(draft.sources).map(key => [key, key.replaceAll("_", " ")]));
-  const efforts = Object.entries(EFFORTS).map(([effort, label]) => ({
-    effort,
-    row: el("div", {class: "form-grid"},
-      field(label, el("input", {type: "checkbox", name: `efforts.${effort}`, checked: model.efforts.includes(effort)})),
-      field(`${label} evidence`, select(`${label} evidence`, {"": "Choose source", ...sourceLabels},
-        duplicate ? "" : model.effort_evidence[effort] ?? "", {name: `evidence.${effort}`}))),
-  }));
+  const efforts = Object.entries(EFFORTS).map(([effort, label]) => {
+    const enabled = el("input", {type: "checkbox", name: `efforts.${effort}`, checked: model.efforts.includes(effort)});
+    const evidence = select(`${label} evidence`, {"": "Choose source", ...sourceLabels},
+      duplicate ? "" : model.effort_evidence[effort] ?? "", {name: `evidence.${effort}`, required: ""});
+    const sync = () => { evidence.disabled = !enabled.checked; };
+    enabled.addEventListener("change", sync);
+    sync();
+    return {effort, row: el("div", {class: "form-grid"}, field(label, enabled), field(`${label} evidence`, evidence))};
+  });
   const verification = Object.entries(draft.sources).map(([key, source]) => {
     let link = null;
     try {
@@ -675,9 +783,18 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
     } catch {
       // An invalid source URL is displayed through validation.
     }
-    return {key, control: input(`verification.${key}`, duplicate ? "" : model.verification[key], "date"), link};
+    const date = suggested && key === "model_catalog" ? proposal?.verified_at?.slice(0, 10) : model.verification[key];
+    const control = input(`verification.${key}`, duplicate ? "" : date, "date");
+    const today = button("Today", () => {
+      control.value = new Date().toISOString().slice(0, 10);
+      control.dispatchEvent(new Event("input", {bubbles: true}));
+      control.focus();
+    }, {"aria-label": `Set ${sourceLabels[key]} verification to today (UTC)`, class: "plain"});
+    return {key, control, link, today};
   });
-  const assignments = LANES.map(category => {
+  for (const {key, control} of verification) control.required = key === "model_catalog" && Boolean(restore || suggested);
+  const categories = lane && LANES.includes(lane) ? [lane, ...LANES.filter(key => key !== lane)] : LANES;
+  const assignments = categories.map(category => {
     const list = draft.categories[category].models;
     const index = previous ? list.findIndex(chip => chip.id === previous) : -1;
     const checked = el("input", {type: "checkbox", checked: index >= 0, name: `assigned.${category}`});
@@ -691,14 +808,17 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
     sync();
     return {category, checked, rank, override};
   });
-  const errorNode = el("p", {class: "issue-error", role: "alert"});
+  const errorNode = el("p", {class: "issue-error", role: "alert"}, issueMessage);
   const confirmed = el("input", {type: "checkbox", required: "", name: "confirm"});
   const title = restore ? "Restore model" : duplicate ? "Duplicate model" : previous ? model.display_name : "Add model";
-  const form = el("form", {onsubmit: event => {
+  const form = el("form", {onsubmit: async event => {
     event.preventDefault();
+    const review = event.submitter?.name === "review";
+    errorNode.textContent = "";
     try {
       const id = stable.value.trim();
       if (identityCollision(draft, id, previous ?? restoreKey)) {
+        stable.focus();
         throw new Error("A model with this ID already exists.");
       }
       const parse = (control, wantArray) => {
@@ -707,7 +827,7 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
           value = JSON.parse(control.value);
           if (!value || typeof value !== "object" || Array.isArray(value) !== wantArray) throw new Error();
         } catch {
-          control.focus();
+          focusField(control.name);
           throw new Error(`Enter a JSON ${wantArray ? "array" : "object"} for ${control.name.replaceAll("_", " ")}.`);
         }
         return value;
@@ -731,11 +851,15 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
       if (suggested && normalized(suggested.name) !== normalized(id) && record.verification.model_catalog) {
         record.aliases = [{name: suggested.name, from: record.verification.model_catalog}];
       }
-      if (suggested && (record.availability === "unknown" || !record.verification.model_catalog || !record.efforts.length
+      if ((restore || suggested) && (!record.availability || record.availability === "unknown")) {
+        availability.focus();
+        throw new Error("Enter a verified availability status before applying.");
+      }
+      if (suggested && (!record.verification.model_catalog || !record.efforts.length
                         || !confirmedIdentity.checked)) {
         throw new Error("Verify the exact runtime ID, availability and supported reasoning efforts before adding this model.");
       }
-      if (restore && (!confirmed.checked || !record.availability || record.availability === "unknown" || !record.verification.model_catalog)) {
+      if (restore && (!confirmed.checked || !record.verification.model_catalog)) {
         throw new Error("Confirm availability and enter the model catalog verification date before restoring.");
       }
       const actions = [{type: "model", id, previous: previous ?? restoreKey, restore: restoreKey, record}];
@@ -747,49 +871,96 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
       }
       const target = restore ? UNASSIGNED : assignments.find(row => row.category === lane && row.checked.checked)?.category ??
         assignments.find(row => row.checked.checked)?.category ?? UNASSIGNED;
-      const next = edit(draft, {type: "batch", actions});
-      if (equal(draft, next)) {
-        closeInspector();
+      closeInspector();
+      if (target === UNASSIGNED) expanded = true;
+      const focus = `${target}|${id}`;
+      const applied = commit({type: "batch", actions}, `${record.display_name} updated in the draft.`, focus);
+      if (review && dirty()) {
+        await reviewDraft();
         return;
       }
-      closeInspector(false);
-      if (target === UNASSIGNED) expanded = true;
-      commit({type: "batch", actions}, `${record.display_name} updated in the draft.`, `${target}|${id}`);
+      const pending = lastPreview;
+      if (!applied || !await pending || pending !== lastPreview || !inspector.hidden || $("#dialog").open) return;
+      const error = preview.issues.find(issue => issue.severity === "error" && issueTarget(issue)?.id === id);
+      if (error && document.activeElement?.dataset.focus === focus) {
+        openInspector({...issueTarget(error), issueMessage: `Applied to draft. ${error.message}`});
+      }
     } catch (error) {
       errorNode.textContent = error.message;
     }
   }}, el("div", {class: "form-grid"},
     field("Stable model ID", stable, true), field("Display name", name, true), field("Provider", provider), field("Family", family),
+    [provider, family, availability].map(control => suggestions(control,
+      Object.values(draft.models).map(record => record[control.name]))),
     field("Status / availability", availability), field("Routing policy", routing), field("Retirement for most users", retirement, true),
     id && effectivePolicy(id, model) !== model.routing_policy ?
       el("p", {class: "notice field full"}, `Effective family policy: ${POLICIES[effectivePolicy(id, model)]}`) : null,
     !restore && !suggested ? el("fieldset", {}, el("legend", {}, "Category assignments and rank"),
       el("p", {class: "notice"}, "Choose a category and position to move or copy. Position 1 is the configured preference."),
-      assignments.map(({category, checked, rank, override}) => el("div", {class: "form-grid"}, field(category, checked, true), field("Position", rank), field("Effort", override)))) : null,
-    el("fieldset", {}, el("legend", {}, "Supported efforts"), efforts.map(({row}) => row)),
-    field("Eligibility conditions (JSON)", eligibility, true),
-    field("Eligibility by effort (JSON)", effortEligibility, true),
+      assignments.map(({category, checked, rank, override}) => el("div", {class: "form-grid"},
+        field(category, checked, true), field("Position", rank), field("Effort", override),
+        button("Move first", () => {
+          if (!checked.checked) checked.click();
+          rank.value = "1";
+          rank.dispatchEvent(new Event("input", {bubbles: true}));
+          rank.focus();
+        }, {class: "plain", "aria-label": `Move first in ${category}`})))) : null,
+    el("details", {class: "field full", open: !previous ? "" : null},
+      el("summary", {}, "Supported efforts and evidence"),
+      el("p", {class: "notice"}, "Choose a source for every supported effort. Assigned models must support each effective effort."),
+      efforts.map(({row}) => row)),
+    el("details", {class: "field full"}, el("summary", {}, "Eligibility rules"),
+      el("p", {class: "notice"}, 'Use a JSON object. {} means no extra restrictions. Example: {"plan_any_of":["copilot-pro-plus"]}'),
+      field("Eligibility conditions (JSON)", eligibility, true),
+      field("Eligibility by effort (JSON)", effortEligibility, true)),
     rates.node,
     suggested ? field("I independently verified the exact runtime ID and selected reasoning efforts.", confirmedIdentity) : null,
-    el("fieldset", {}, el("legend", {}, "Source verification"),
-      verification.map(({key, control, link}) => field([sourceLabels[key], link], control))),
+    el("details", {class: "field full", open: restore || suggested ? "" : null}, el("summary", {}, "Source verification"),
+      verification.map(({key, control, link, today}) => el("div", {}, field(sourceLabels[key], control), link, today))),
     duplicate || restore ? field(duplicate ? "I verified the new model’s capabilities and rates" : "I rechecked availability, capabilities, and routing restrictions", confirmed, true) : null,
-    errorNode),
-  el("div", {class: "form-actions"},
+  ),
+  el("div", {class: "form-actions"}, errorNode,
     previous ? button("Duplicate", () => openInspector({id, duplicate: true})) : null,
     previous ? button("Retire", () => retire(id)) : null,
-    button("Cancel", () => closeInspector()),
+    button("Cancel", dismissInspector),
     el("button", {type: "submit", class: "primary"}, restore ? "Restore to Not assigned" : "Apply to draft")));
+  function focusField(key = "") {
+    const [group, index] = key.split(".");
+    const element = group === "rates" ? form.querySelectorAll("[name=condition]")[index ?? 0] ??
+      form.querySelector(".rate-editor button") : form.elements[key] ?? form.elements[group];
+    const target = element && !element.disabled ? element : previous ? name : stable;
+    const details = target.closest("details");
+    if (details) details.open = true;
+    target.focus();
+    target.scrollIntoView({block: "nearest"});
+  }
+  form.addEventListener("invalid", revealInvalidField, true);
+  form.addEventListener("input", () => {
+    errorNode.textContent = "";
+    updateStatus();
+  });
+  form.addEventListener("change", updateStatus);
+  form.addEventListener("click", event => {
+    if (event.target.closest(".rate-editor-row button, fieldset button")) updateStatus();
+  });
   inspector.replaceChildren(el("div", {class: "panel-heading"},
-    el("h2", {id: "inspector-title"}, title), button("Close", () => closeInspector(), {"aria-label": "Close inspector"}, "×")),
-  id && !restore ? el("div", {class: "notice rate-summary"}, priceDetails(id, true)) : null, form);
+    el("h2", {id: "inspector-title"}, title), button("Close", dismissInspector, {"aria-label": "Close inspector"}, "×")),
+    el("p", {class: "notice"}, restore || suggested ?
+      "Verify availability, supported efforts and the model catalog date. This model starts in Not assigned." :
+      "Apply edits to the draft, then use Save changes to write the catalog."),
+    ...(proposal ? [el("div", {class: "notice"}, reviewEvidence(proposal))] : []),
+    ...(id && !restore ? [el("details", {class: "notice"}, el("summary", {}, "Current pricing"),
+      el("div", {class: "rate-summary"}, priceDetails(id, true)))] : []), form);
+  initialInspectorValues = inspectorValues();
   inspector.hidden = false;
+  updateStatus();
   inspector.scrollTop = 0;
   syncInspectorModal();
-  (form.elements[issueField] ?? (previous ? name : stable)).focus();
+  focusField(issueField);
 }
 
 function retire(id) {
+  if (confirmInspectorExit(() => retire(id))) return;
   const name = draft.models[id].display_name;
   const affected = memberships(draft, id);
   const primaries = affected.filter(lane => draft.categories[lane].models[0].id === id);
@@ -803,10 +974,10 @@ function retire(id) {
   });
 }
 
-function showRetired() {
-  const retired = Object.entries(draft.retired_models);
+function showRetired(entries = Object.entries(draft.retired_models)) {
+  const retired = entries.sort(([, a], [, b]) => (b.retired_on ?? "").localeCompare(a.retired_on ?? ""));
   showDialog("Retired models", retired.length ? [el("ul", {}, retired.map(([id, record]) =>
-    el("li", {}, `${record.display_name}${record.retired_on ? ` · ${record.retired_on}` : ""} `,
+    el("li", {}, `${record.display_name} · ${id}${record.provider ? " · " + record.provider : ""}${record.retired_on ? ` · ${record.retired_on}` : ""} `,
       button(`Restore ${record.display_name}`, () => {
         closeDialog(false);
         $("#retired").focus();
@@ -815,12 +986,13 @@ function showRetired() {
 }
 
 function showDialog(title, content) {
+  hidePriceDetail();
   const dialog = $("#dialog");
   if (!dialog.open) dialogReturn = document.activeElement;
   delete dialog.dataset.panel;
   dialog.replaceChildren(el("div", {class: "panel-heading"},
     el("h2", {id: "dialog-title"}, title), button("Close", () => closeDialog(), {"aria-label": "Close dialog"}, "×")),
-  ...content);
+  ...content.filter(item => item != null));
   if (!dialog.open) dialog.showModal();
   else dialog.querySelector("button")?.focus();
 }
@@ -849,11 +1021,19 @@ function updateStatus() {
   status.textContent = errors ? `⊗ ${errors} ${errors === 1 ? "error" : "errors"}` :
     warnings ? `⚠ ${warnings} ${warnings === 1 ? "warning" : "warnings"}` :
     readOnly ? "Catalog read-only" : preview?.failed ? "Validation unavailable" : preview ? "⊙ Catalog valid" : "Checking catalog…";
+  if (errors && warnings) status.textContent += ` · ${warnings} warning${warnings === 1 ? "" : "s"}`;
+  const summary = $("#validation-summary");
+  summary.hidden = !errors || readOnly;
+  summary.textContent = `${status.textContent} · Resolve errors to restore pricing and simulation`;
   status.className = `plain ${errors ? "issue-error" : warnings ? "issue-warning" : preview && !preview.failed ? "valid" : ""}`;
-  $("#status").textContent = readOnly ? "· Repair the catalog on disk and reload" : dirty() ? "· Unsaved draft" : "· Saved catalog";
+  $("#status").textContent = readOnly ? "· Repair the catalog on disk and reload" :
+    pendingInspector() ? "· Unapplied edits" : dirty() ? "· Unsaved draft" : "· Saved catalog";
+  $("#undo").title = before.length ? `Undo: ${before.at(-1).message}` : "Undo";
+  $("#redo").title = after.length ? `Redo: ${after.at(-1).message}` : "Redo";
   $("#undo").disabled = !before.length || saving;
   $("#redo").disabled = !after.length || saving;
-  $("#review").disabled = readOnly || !dirty() || saving;
+  $("#review").disabled = readOnly || (!dirty() && !pendingInspector()) || saving;
+  $("#review").lastChild.textContent = pendingInspector() ? " Apply and review" : " Save changes";
   $("#simulate").disabled = readOnly || saving;
   $("#discard").hidden = readOnly || !dirty();
   $("#discard").disabled = saving;
@@ -862,15 +1042,25 @@ function updateStatus() {
   $("#retired").replaceChildren(icon("archive"), ` Retired models (${count})`);
 }
 
-function issueTarget(issue) {
+function revealInvalidField(event) {
+  const details = event.target.closest("details");
+  if (details) details.open = true;
+}
+
+function issueTarget(issue, catalog = draft) {
   const path = issue.path;
-  const id = Object.keys(draft?.models ?? {}).sort((a, b) => b.length - a.length).find(id =>
+  const id = Object.keys(catalog?.models ?? {}).sort((a, b) => b.length - a.length).find(id =>
     path === `models.${id}` || path.startsWith(`models.${id}.`));
-  if (id) return {id, issueField: path.slice(`models.${id}.`.length).split(".")[0]};
+  if (id) {
+    const field = path.slice(`models.${id}.`.length).replace(/^effort_evidence[.]/, "evidence.")
+      .replace("eligibility.retired_for_most_users_on", "retirement");
+    return {id, issueField: field};
+  }
   const [, lane, collection, index] = path.split(".");
   if (LANES.includes(lane)) {
-    const chip = collection === "models" ? draft.categories[lane]?.models?.[Number(index)] : null;
-    if (chip && own(draft.models, chip.id)) return {id: chip.id, lane, issueField: `effort.${lane}`};
+    const chip = collection === "models" ? catalog.categories[lane]?.models?.[Number(index)] : null;
+    if (chip && own(catalog.models, chip.id)) return {id: chip.id, lane,
+      issueField: issue.code === "unverified_catalog_availability" ? "availability" : `effort.${lane}`};
     return {lane};
   }
   return null;
@@ -879,10 +1069,11 @@ function issueTarget(issue) {
 function issueList(issues) {
   return el("ul", {}, issues.map(issue => {
     const target = !readOnly && issueTarget(issue);
-    return el("li", {class: `issue-${issue.severity}`}, `${issue.message}${issue.path ? ` (${issue.path})` : ""}`, target ?
+    const subject = target?.id ? draft.models[target.id].display_name + " · " : "";
+    return el("li", {class: `issue-${issue.severity}`}, `${subject}${issue.message}${issue.path ? ` (${issue.path})` : ""}`, target ?
       button("Locate", () => {
         closeDialog();
-        if (target.id) openInspector(target);
+        if (target.id) openInspector({...target, issueMessage: issue.message});
         else document.getElementById(`lane-${target.lane}`)?.focus();
       }, {class: "plain"}) : null);
   }));
@@ -896,13 +1087,22 @@ function describeChanges() {
     if (equal(old, now)) continue;
     const describe = (catalog, chips) => chips.map(chip =>
       `${catalog.models[chip.id]?.display_name ?? chip.id}${chip.effort ? ` (${EFFORTS[chip.effort]})` : ""}`).join(" → ") || "Empty";
-    if (!orderEqual(old.models.map(chip => chip.id), now.models.map(chip => chip.id)) || !equal(old.models, now.models)) {
+    if (!equal(old.models, now.models)) {
       const oldPrimary = old.models[0]?.id;
       const newPrimary = now.models[0]?.id;
       if (oldPrimary !== newPrimary) {
         lines.push(`${lane} configured primary: ${base.models[oldPrimary]?.display_name ?? "None"} → ${draft.models[newPrimary]?.display_name ?? "None"}`);
       }
-      lines.push(`${lane} order: ${describe(base, old.models)} → ${describe(draft, now.models)}`);
+      const policy = newPrimary && effectivePolicy(newPrimary, draft.models[newPrimary]);
+      if (policy && policy !== "automatic") {
+        lines.push(`${lane}: ${draft.models[newPrimary].display_name} is ${POLICIES[policy]}. Automatic dispatch skips it.`);
+      }
+      const moved = now.models.flatMap(({id}, position) => {
+        const from = old.models.findIndex(chip => chip.id === id);
+        return from > position ? [`${draft.models[id].display_name} moved from ${from + 1} to ${position + 1}`] : [];
+      });
+      if (moved.length === 1) lines.push(`${lane}: ${moved[0]}`);
+      lines.push(`${lane} order\nBefore: ${describe(base, old.models)}\nAfter: ${describe(draft, now.models)}`);
     }
     if (old.default_effort !== now.default_effort) {
       lines.push(`${lane} default effort: ${EFFORTS[old.default_effort]} → ${EFFORTS[now.default_effort]}`);
@@ -912,7 +1112,7 @@ function describeChanges() {
   for (const id of ids) {
     const old = own(base.models, id) && base.models[id];
     const model = own(draft.models, id) && draft.models[id];
-    if (!old) lines.push(`Added ${model.display_name} (${id})`);
+    if (!old) lines.push(`${own(base.retired_models, id) ? "Restored" : "Added"} ${model.display_name} (${id})`);
     else if (!model) lines.push(`${own(draft.retired_models, id) ? "Retired" : "Removed ID for"} ${old.display_name} (${id})`);
     else if (!equal(old, model)) {
       const changed = Object.keys({...old, ...model}).filter(key => !equal(old[key], model[key]));
@@ -932,7 +1132,7 @@ function routeChanges(previous, current) {
   return Object.keys(current).filter(lane => !equal(previous[lane], current[lane])).map(lane => {
     const path = (entries, catalog) => entries.map(entry =>
       `${catalog.models[entry.model]?.display_name ?? entry.model} (${entry.reasoning_effort ?? "host default"})`).join(" → ") || "Unavailable";
-    return `${lane}: ${path(previous[lane], base)} → ${path(current[lane], draft)}`;
+    return `${lane}\nBefore: ${path(previous[lane], base)}\nAfter: ${path(current[lane], draft)}`;
   });
 }
 
@@ -947,7 +1147,17 @@ function jsonDiff(old, current, path = "") {
 }
 
 let baseRoutes;
+let baseIssues = [];
 async function reviewDraft() {
+  if (pendingInspector()) {
+    const form = $("#inspector form");
+    const submit = el("button", {type: "submit", name: "review", hidden: true});
+    form.append(submit);
+    form.requestSubmit(submit);
+    submit.remove();
+    return;
+  }
+  closeInspector(false);
   const current = draft;
   if (!preview || preview.failed) {
     const pending = lastPreview ?? requestPreview();
@@ -957,23 +1167,40 @@ async function reviewDraft() {
   if (current !== draft || saving || !dirty()) return;
   const issues = preview?.issues ?? [];
   const blocked = !preview || preview.failed || issues.some(issue => issue.severity === "error");
+  const existing = issues.filter(issue => issue.severity === "warning" && baseIssues.some(old => equal(old, issue)));
+  const changed = issues.filter(issue => !existing.includes(issue));
   const lines = describeChanges();
   const routes = routeChanges(baseRoutes, preview?.routes);
   showDialog("Review changes", [
     el("p", {}, "Review the draft before writing it to the repository catalog."),
     el("ul", {}, lines.map(line => el("li", {}, line))),
-    routes.length ? el("details", {open: ""}, el("summary", {}, "Affected routing paths"), el("ul", {},
+    routes.length ? el("details", {}, el("summary", {}, "Affected routing paths"), el("ul", {},
       routes.map(line => el("li", {}, line)))) : null,
-    issues.length ? issueList(issues) : null,
+    changed.length ? issueList(changed) : null,
+    existing.length ? el("details", {}, el("summary", {}, `Existing warnings (${existing.length})`), issueList(existing)) : null,
     blocked ? el("p", {class: "issue-error"}, "Resolve validation errors before saving.") : null,
     conflict ? el("p", {class: "issue-error"}, conflict) : null,
-    conflictCatalog ? el("details", {open: ""}, el("summary", {}, "Changes between disk and your draft"),
-      el("pre", {}, jsonDiff(conflictCatalog, draft).join("\n") || "The catalog contents match.")) : null,
+    conflictCatalog ? el("details", {}, el("summary", {}, "Changes on disk since you opened the catalog"),
+      el("pre", {}, jsonDiff(base, conflictCatalog).join("\n") || "The catalog contents match.")) : null,
     el("details", {}, el("summary", {}, "Raw JSON diff"), el("pre", {}, jsonDiff(base, draft).join("\n"))),
     el("div", {class: "form-actions"}, button("Back to board", () => closeDialog()),
+      conflictCatalog ? button("Reconcile changes…", reconcileChanges) : null,
+      needsReload ? button("Download draft", downloadDraft) : null,
       needsReload ? button("Reload catalog…", reloadConflict) : null,
       button("Confirm save", () => saveDraft(current), {class: "primary", disabled: blocked || needsReload})),
   ].filter(Boolean));
+}
+
+function clearDraftHistory() {
+  before.length = after.length = 0;
+  conflict = conflictCatalog = undefined;
+  needsReload = false;
+}
+
+function readCatalogControls(data, response) {
+  token = response.headers.get("X-Catalog-Token");
+  rubric = data.rubric;
+  failureOptions = data.failure_options;
 }
 
 async function saveDraft(current) {
@@ -987,9 +1214,7 @@ async function saveDraft(current) {
     draft = base;
     revision = data.revision;
     baseRoutes = preview?.routes;
-    before.length = after.length = 0;
-    conflict = conflictCatalog = undefined;
-    needsReload = false;
+    clearDraftHistory();
     closeDialog(false);
     announce("Catalog saved.");
     refreshDraft();
@@ -998,13 +1223,142 @@ async function saveDraft(current) {
     if (error.data?.issues && error.status === 422) preview = {...preview, issues: error.data.issues};
     conflict = error.message;
     needsReload = error.status === 409 || error.status === 500;
-    conflictCatalog = needsReload ? error.data?.catalog : undefined;
+    conflictCatalog = error.status === 409 && !error.data?.read_only ? error.data?.catalog : undefined;
     announce(error.message);
   } finally {
     saving = false;
     updateStatus();
     if (dirty()) await reviewDraft();
   }
+}
+
+function downloadDraft() {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(draft, null, 2)], {type: "application/json"}));
+  el("a", {href: url, download: "catalog-draft.json"}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// A rename changes both the identity map and the lanes that reference it.
+// Never combine two new uses of the same ID or resurrect a removed reference.
+function identityConflict(original, local, disk) {
+  function transitions(catalog) {
+    const changes = new Map();
+    for (const key of ["models", "retired_models"]) {
+      const before = original[key] ?? {};
+      const after = catalog[key] ?? {};
+      for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
+        if (own(before, id) === own(after, id)) continue;
+        const name = normalized(id);
+        if (!changes.has(name)) changes.set(name, {});
+        const change = changes.get(name);
+        if (own(after, id)) change.added = {key, id, record: after[id]};
+        else change.removed = {key, id, record: before[id]};
+      }
+    }
+    return changes;
+  }
+  const left = transitions(local);
+  const right = transitions(disk);
+  const shared = [];
+  for (const [name, change] of left) {
+    if (!right.has(name)) continue;
+    if (!equal(change, right.get(name))) return true;
+    shared.push(change);
+  }
+  if (shared.length === left.size && shared.length === right.size) return false;
+  // Two removals might restore or rename one model to different destinations.
+  // Permit a matching retirement or an identical, independently evidenced rename.
+  for (const {removed, added} of shared) {
+    if (!removed || added) continue;
+    if (!shared.some(other => other.added && equal(other.added.record, removed.record))) return true;
+  }
+  function touchesRemoval(changes, other) {
+    for (const {removed} of changes.values()) {
+      if (!removed) continue;
+      const {key, id, record} = removed;
+      if (!own(other[key] ?? {}, id)) continue;
+      if (!equal(record, other[key][id])) return true;
+      if (key === "models" && memberships(other, id).some(lane =>
+        !equal(original.categories[lane].models, other.categories[lane].models))) return true;
+    }
+    return false;
+  }
+  return touchesRemoval(left, disk) || touchesRemoval(right, local);
+}
+
+// Keep ordered lists intact. Never resolve two different edits to the same value implicitly.
+export function reconcile(original, local, disk, choose, path = []) {
+  if (equal(local, original)) return disk;
+  if (equal(disk, original) || equal(local, disk)) return local;
+  if (![original, local, disk].every(value => value && typeof value === "object" && !Array.isArray(value))) {
+    return choose(path, local, disk);
+  }
+  if (!path.length && original.categories && identityConflict(original, local, disk)) {
+    return choose(["Model identity and assignments overlap. Keep one complete catalog"], local, disk);
+  }
+  const merged = {};
+  for (const key of new Set([...Object.keys(local), ...Object.keys(disk)])) {
+    const get = record => own(record, key) ? record[key] : undefined;
+    const value = reconcile(get(original), get(local), get(disk), choose, [...path, key]);
+    if (value !== undefined) setRecord(merged, key, value);
+  }
+  return merged;
+}
+
+function reconcileChanges() {
+  const conflicts = [];
+  const disk = conflictCatalog;
+  const local = draft;
+  const fields = [];
+  reconcile(base, local, disk, (path, left, right) => {
+    const label = path.join(" / ");
+    const choice = select(label, {"": "Choose a version", draft: "My draft", disk: "On disk"}, "", {required: ""});
+    conflicts.push(choice);
+    fields.push(el("fieldset", {}, el("legend", {}, label),
+      el("pre", {}, jsonDiff(left, right).join("\n")), field("Keep", choice)));
+  });
+  const note = el("p", {class: "issue-error", role: "alert"});
+  const form = el("form", {onsubmit: async event => {
+    event.preventDefault();
+    const submit = form.querySelector("[type=submit]");
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const {data, response} = await api("catalog");
+      if (!form.isConnected || !$("#dialog").open || local !== draft) return;
+      if (data.read_only || !equal(data.catalog, disk)) {
+        conflictCatalog = data.read_only ? undefined : data.catalog;
+        conflict = "The file changed again. Check the latest disk changes before continuing.";
+        await reviewDraft();
+        return;
+      }
+      let index = 0;
+      const merged = reconcile(base, local, disk, (_, left, right) =>
+        conflicts[index++].value === "draft" ? left : right);
+      const baseline = await api("preview", {draft: disk, usage: view.workload});
+      if (!form.isConnected || !$("#dialog").open || local !== draft) return;
+      base = data.catalog;
+      revision = data.revision;
+      readCatalogControls(data, response);
+      baseRoutes = baseline.data.routes;
+      baseIssues = baseline.data.issues;
+      clearDraftHistory();
+      draft = merged;
+      if (dirty()) before.push({catalog: base, message: "Reconciled draft changes."});
+      closeDialog(false);
+      refreshDraft();
+      if (dirty()) await reviewDraft();
+      else announce("The reconciled catalog matches the saved file.");
+    } catch (error) {
+      note.textContent = error.message;
+      submit.disabled = false;
+    }
+  }}, el("p", {}, "Combine independent changes into a new draft and reset undo history. Nothing is written until you confirm the save."),
+  conflicts.length ? el("p", {}, "For overlapping changes choose which value to keep. Minus shows your draft and plus shows disk.") :
+    el("p", {}, "No overlapping edits."), fields, note,
+  el("div", {class: "form-actions"}, button("Back", reviewDraft),
+    el("button", {type: "submit", class: "primary"}, "Review merged draft")));
+  showDialog("Reconcile changes", [form]);
 }
 
 function reloadConflict() {
@@ -1017,18 +1371,13 @@ function reloadConflict() {
           if (data.read_only) throw new Error("The disk catalog has validation errors.");
           base = draft = data.catalog;
           revision = data.revision;
-          token = response.headers.get("X-Catalog-Token");
-    rubric = data.rubric;
-    failureOptions = data.failure_options;
-          before.length = after.length = 0;
-          conflict = conflictCatalog = undefined;
-          needsReload = false;
+          readCatalogControls(data, response);
+          clearDraftHistory();
           closeDialog(false);
           renderFilters();
           refreshDraft();
           announce("Reloaded the disk catalog.");
           $("#search").focus();
-          if (await lastPreview && draft === base) baseRoutes = preview.routes;
         } catch (error) {
           conflict = error.message;
           await reviewDraft();
@@ -1050,22 +1399,28 @@ function renderPreferences() {
   else document.documentElement.dataset.theme = view.theme;
   $("#theme").title = `Theme: ${view.theme}. Click to switch.`;
   $("#theme").setAttribute("aria-label", $("#theme").title);
-  $("#theme").replaceChildren(icon(view.theme === "dark" ? "moon" : "theme"));
+  $("#theme").replaceChildren(icon({system: "system", dark: "moon", light: "theme"}[view.theme]));
   document.querySelectorAll("[data-mode]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.mode === view.comparison_mode)));
   $("#price-legend").textContent = {
     rates: "Input / output per 1M tokens · USD",
     estimate: "Estimated USD per attempt",
     relative: "Relative to cheapest unrestricted automatic choice",
   }[view.comparison_mode];
-  $("#workload").hidden = view.comparison_mode === "rates";
+  const workload = view.workload;
+  $("#workload").textContent = `Workload · ${workloadSummary(workload)}`;
+  $("#workload").title = Object.entries(USAGE_FIELDS).map(([key, label]) => `${label}: ${workload[key] ?? (own(workload, key) ? "unknown" : 0)}`).join(" · ");
+  $("#workload").hidden = false;
+  if (view.comparison_mode === "relative") {
+    const cheapest = Object.entries(preview?.comparable ?? {}).sort((a, b) => a[1] - b[1])[0];
+    $("#price-legend").textContent = cheapest ? `1× = ${draft.models[cheapest[0]].display_name} · ${money(cheapest[1])}` :
+      "No unrestricted baseline price";
+  }
 }
 
 async function init() {
   try {
     const {data, response} = await api("catalog");
-    token = response.headers.get("X-Catalog-Token");
-    rubric = data.rubric;
-    failureOptions = data.failure_options;
+    readCatalogControls(data, response);
     base = data.catalog;
     draft = base;
     revision = data.revision;
@@ -1073,7 +1428,7 @@ async function init() {
     preview = readOnly ? {issues: data.issues} : undefined;
     updateStatus();
     if (readOnly) {
-      $("#categories").append(issueList(data.issues));
+      $("#categories").append(issueList(data.issues), button("Reload catalog", () => location.reload()));
       return;
     }
     try {
@@ -1087,9 +1442,9 @@ async function init() {
     renderFilters();
     refreshDraft();
     startDiscovery();
-    if (await lastPreview && draft === base) baseRoutes = preview.routes;
   } catch (error) {
     $("#status").textContent = error.message;
+    $("#categories").append(button("Retry loading", () => location.reload()));
   }
 }
 
@@ -1101,6 +1456,7 @@ let discoveryGeneration = 0;
 let discoveryPoll;
 let discoveryCompare;
 let showDismissed = false;
+let actionableOnly = false;
 let updateError = "";
 const updateSelections = new Map();
 
@@ -1117,11 +1473,14 @@ function queueDiscovery(delay = 180) {
 }
 
 function discoveryState() {
+  if (draftInvalid()) return "Check draft";
   if (discovery?.offline) return "Offline";
+  if (updateError && !discovery) return "Check failed";
   if (!discovery || discovery.checking) return "Checking";
   const sources = Object.values(discovery.sources);
   const errors = sources.filter(source => source.status === "error").length;
-  if (updateError || discovery.error || (errors && errors !== sources.length)) return "Partial error";
+  if (errors && errors === sources.length) return "Check failed";
+  if (updateError || discovery.error || errors) return "Partial error";
   if (sources.some(source => source.stale)) return "Stale";
   if (discovery.suggestions.some(item => !item.dismissed)) return "Updates available";
   return "Current";
@@ -1129,7 +1488,7 @@ function discoveryState() {
 
 function paintDiscovery() {
   const status = discoveryState();
-  const count = discovery?.suggestions.filter(item => !item.dismissed).length ?? 0;
+  const count = draftInvalid() ? 0 : discovery?.suggestions.filter(item => !item.dismissed).length ?? 0;
   const badge = $("#updates .count");
   badge.hidden = !count;
   badge.textContent = count;
@@ -1138,11 +1497,20 @@ function paintDiscovery() {
   $("#updates").setAttribute("aria-label", `Catalog updates: ${status}${count ? `, ${count} to review` : ""}`);
 }
 
+function draftInvalid() {
+  return preview?.issues?.some(issue => issue.severity === "error");
+}
+
 async function loadDiscovery({redraw = false, confirm = false} = {}) {
   const generation = ++discoveryGeneration;
   const snapshot = draft;
   const baseline = base;
   discoveryCompare?.abort();
+  if (draftInvalid()) {
+    paintDiscovery();
+    if (redraw && $("#dialog").open && $("#dialog").dataset.panel === "updates") renderUpdates();
+    return;
+  }
   const controller = new AbortController();
   discoveryCompare = controller;
   try {
@@ -1197,21 +1565,14 @@ function sourceQualifiers(item) {
 }
 
 function priceChanges(item) {
-  const oldRows = new Map(item.old.map(rate => [rate.condition, rate]));
-  const newRows = new Map(item.proposed.map(rate => [rate.condition, rate]));
-  const conditions = new Set([...oldRows.keys(), ...newRows.keys()]);
-  const differences = [];
-  for (const condition of conditions) {
-    const rates = Object.entries(RATE_LABELS).flatMap(([key, label]) => {
-      const old = oldRows.get(condition)?.[key] ?? null;
-      const next = newRows.get(condition)?.[key] ?? null;
-      if (old === next) return [];
-      const delta = item.deltas.find(row => row.condition === condition && row.rate === key);
-      return [el("li", {}, `${label} ${moneyRate(old)} → ${moneyRate(next)}`,
-        delta?.percent != null ? ` (${delta.percent > 0 ? "+" : ""}${delta.percent}%)` : "")];
-    });
-    if (rates.length) differences.push(el("div", {}, el("strong", {}, condition), el("ul", {}, rates)));
+  const groups = new Map();
+  for (const {condition, rate, old, new: next, percent} of item.deltas) {
+    if (!groups.has(condition)) groups.set(condition, []);
+    groups.get(condition).push(el("li", {}, `${RATE_LABELS[rate]} ${moneyRate(old)} → ${moneyRate(next)}`,
+      percent != null ? ` (${percent > 0 ? "+" : ""}${percent}%)` : ""));
   }
+  const differences = Array.from(groups, ([condition, rates]) =>
+    el("div", {}, el("strong", {}, condition), el("ul", {}, rates)));
   return el("div", {class: "update-prices"}, el("span", {class: "muted"}, "USD per 1 million tokens"),
     differences, sourceQualifiers(item));
 }
@@ -1236,10 +1597,22 @@ function reviewEvidence(item) {
     sourceQualifiers(item));
 }
 
+function updateSelectionStatus() {
+  const count = document.querySelectorAll("#dialog .update-card input:checked").length;
+  const apply = $("#apply-updates");
+  if (!apply) return;
+  apply.textContent = `Apply ${count} to draft`;
+  apply.disabled = !count || discovery.checking;
+  $("#dismiss-selected").disabled = !count;
+}
+
 function updateCard(item) {
   const checkbox = item.action && !item.dismissed ? el("input", {type: "checkbox",
     "aria-label": `Select ${item.kind} for ${item.name}`,
-    onchange: event => updateSelections.set(item.fingerprint, event.target.checked)}) : null;
+    onchange: event => {
+      updateSelections.set(item.fingerprint, event.target.checked);
+      updateSelectionStatus();
+    }}) : null;
   if (checkbox) checkbox.checked = isSelected(item);
   const positions = Object.entries(item.categories);
   let action = null;
@@ -1247,19 +1620,23 @@ function updateCard(item) {
     if (item.kind === "new model" && !item.stale) {
       action = button("Verify and add", () => {
         closeDialog(false);
-        openInspector({suggested: item.evidence});
+        $("#updates").focus();
+        openInspector({suggested: item.evidence, proposal: item});
       });
     } else if (item.kind !== "price" && !item.action && item.model_id && own(draft.models, item.model_id)) {
       action = button("Review model", () => {
         closeDialog(false);
-        openInspector({id: item.model_id});
+        $("#updates").focus();
+        openInspector({id: item.model_id, proposal: item});
       });
     }
   }
-  return el("article", {class: "update-card"},
+  return el("article", {class: "update-card", "data-key": item.fingerprint},
     el("div", {class: "update-card-heading"}, checkbox, el("strong", {}, item.name),
       el("span", {class: "update-kind"}, item.kind)),
     reviewEvidence(item),
+    item.kind === "price" && item.action && !item.preselected ?
+      el("p", {class: "notice"}, "This replaces price tiers or removes known rates. Review before selecting.") : null,
     item.conflict || item.stale ? el("p", {class: "notice"}, item.conflict ?? "Cached evidence. Refresh before applying.") : null,
     positions.length ? el("p", {}, positions.map(([lane, rank]) =>
       `${lane} #${rank}${rank === 1 && item.kind === "retirement" ? " (primary at risk)" : ""}`).join(" · ")) : null,
@@ -1267,7 +1644,7 @@ function updateCard(item) {
       el("span", {}, el("a", {href: item.url, target: "_blank", rel: "noopener noreferrer"}, SOURCE_LABELS[item.source]),
         item.verified_at ? ` · Verified ${item.verified_at.slice(0, 10)}` : ""),
       el("span", {class: "update-card-actions"}, action, button(item.dismissed ? "Revisit" : "Dismiss",
-        () => updateDismissal(item), {"aria-label": `${item.dismissed ? "Revisit" : "Dismiss"} ${item.kind} for ${item.name}`}))));
+        () => updateDismissal([item]), {"aria-label": `${item.dismissed ? "Revisit" : "Dismiss"} ${item.kind} for ${item.name}`}))));
 }
 
 function renderUpdates() {
@@ -1275,35 +1652,63 @@ function renderUpdates() {
   const existing = dialog.open && dialog.dataset.panel === "updates";
   const scroll = existing ? dialog.scrollTop : 0;
   const active = existing ? document.activeElement?.getAttribute("aria-label") : null;
-  const all = discovery?.suggestions ?? [];
-  const items = all.filter(item => showDismissed || !item.dismissed);
+  const opened = new Set(existing ? [...dialog.querySelectorAll(".update-card:has(details[open])")]
+    .map(card => card.dataset.key) : []);
+  const all = draftInvalid() ? [] : discovery?.suggestions ?? [];
+  const visibleItems = all.filter(item => showDismissed || !item.dismissed);
+  const actionable = visibleItems.filter(item => !item.dismissed && item.action);
+  if (!existing || !actionable.length) actionableOnly = false;
+  const items = actionableOnly ? actionable : visibleItems;
   const sources = Object.entries(discovery?.sources ?? {});
-  const canApply = !readOnly && items.some(item => item.action && !item.dismissed);
+  const selected = () => actionable.filter(isSelected);
+  function selectAll(checked) {
+    for (const item of actionable) updateSelections.set(item.fingerprint, checked);
+    for (const input of dialog.querySelectorAll(".update-card input")) input.checked = checked;
+    updateSelectionStatus();
+  }
   showDialog("Catalog updates", [
     el("p", {role: "status"}, discoveryState(), updateError ? ` · ${updateError}` : ""),
+    draftInvalid() ? el("p", {class: "notice"}, "Correct draft errors before comparing updates.") : null,
+    discovery?.offline ? el("p", {class: "notice"}, "To check official sources, restart the editor without --offline.") : null,
     el("ul", {class: "update-status-list"}, sources.map(([name, source]) =>
       el("li", {}, el("a", {href: source.url, target: "_blank", rel: "noopener noreferrer"}, SOURCE_LABELS[name]),
         el("span", {}, source.checked_at ? `Checked ${source.checked_at.slice(0, 10)}` : "Unchecked",
           source.stale && source.verified_at ? ` · Cached ${source.verified_at.slice(0, 10)}` : "",
-          source.status === "error" ? " · Check failed" : "")))),
+          source.status === "error" ? ` · Check failed${source.error ? ": " + source.error : ""}` : "")))),
     el("div", {class: "update-card-actions"},
       button("Refresh sources", () => refreshSources(), {disabled: discovery?.offline || discovery?.checking}),
+      actionable.length && actionable.length < visibleItems.length ?
+        button(actionableOnly ? "Show all updates" : `Actionable only (${actionable.length})`, () => {
+          actionableOnly = !actionableOnly;
+          renderUpdates();
+        }) : null,
       all.some(item => item.dismissed) ? button(showDismissed ? "Hide dismissed" : "Show dismissed", () => {
+        actionableOnly = false;
         showDismissed = !showDismissed;
         renderUpdates();
       }) : null),
     ...(items.length ? items.map(updateCard) : [el("p", {}, discovery?.checking ? "Checking the official articles." : "No updates to review.")]),
-    canApply ? el("div", {class: "form-actions update-footer"}, button("Apply selected", () => stageUpdates(items), {class: "primary"})) : null,
+    !readOnly && actionable.length ? el("div", {class: "form-actions update-footer"},
+      button("Select all", () => selectAll(true)),
+      button("Clear selection", () => selectAll(false)),
+      button("Dismiss selected", () => updateDismissal(selected()), {id: "dismiss-selected"}),
+      button("Apply to draft", () => acceptUpdates(selected()), {class: "primary", id: "apply-updates"})) : null,
   ]);
+  updateSelectionStatus();
   dialog.dataset.panel = "updates";
+  for (const card of dialog.querySelectorAll(".update-card")) {
+    const details = card.querySelector(".update-qualifiers");
+    if (details && opened.has(card.dataset.key)) details.open = true;
+  }
   dialog.scrollTop = scroll;
   if (active) [...dialog.querySelectorAll("[aria-label]")].find(node => node.getAttribute("aria-label") === active)?.focus();
 }
 
-async function updateDismissal(item) {
+async function updateDismissal(items) {
   try {
-    await api("updates", {action: item.dismissed ? "revisit" : "dismiss", fingerprints: [item.fingerprint]});
-    updateSelections.delete(item.fingerprint);
+    const fingerprints = items.map(item => item.fingerprint);
+    await api("updates", {action: items[0].dismissed ? "revisit" : "dismiss", fingerprints});
+    for (const key of fingerprints) updateSelections.delete(key);
     await loadDiscovery({redraw: true});
   } catch (error) {
     updateError = error.message;
@@ -1311,30 +1716,12 @@ async function updateDismissal(item) {
   }
 }
 
-function stageUpdates(items) {
-  const selected = items.filter(item => !item.dismissed && isSelected(item));
-  if (!selected.length) {
-    updateError = "Select at least one update to apply.";
-    renderUpdates();
-    return;
-  }
-  showDialog("Apply updates to draft", [
-    el("p", {}, "Review the selected changes. Your catalog file is saved separately through Review changes."),
-    ...selected.map(updateCardPreview),
-    el("div", {class: "form-actions"}, button("Back", renderUpdates),
-      button("Confirm draft changes", () => acceptUpdates(selected), {class: "primary"})),
-  ]);
-  $("#dialog").dataset.panel = "update-confirmation";
-}
-
-function updateCardPreview(item) {
-  return el("article", {class: "update-card"},
-    el("strong", {}, item.name), reviewEvidence(item));
-}
-
 async function acceptUpdates(selected) {
   const dialog = $("#dialog");
+  if (!selected.length) return;
   const snapshot = draft;
+  dialog.dataset.panel = "update-confirmation";
+  for (const control of dialog.querySelectorAll(".update-card button, input, .update-footer button")) control.disabled = true;
   clearTimeout(discoveryTimer);
   const updated = await loadDiscovery({confirm: true});
   if (!dialog.open || dialog.dataset.panel !== "update-confirmation") return;
@@ -1345,6 +1732,7 @@ async function acceptUpdates(selected) {
       || !selected.every((item, i) => equal(item.action, actions[i]))) {
     updateError = "The draft or source changed during review. Review the current suggestions.";
     renderUpdates();
+    dialog.scrollTop = 0;
     return;
   }
   closeDialog();
@@ -1356,6 +1744,10 @@ const USAGE_FIELDS = {
   cache_write_tokens: "Cache write tokens", output_tokens: "Output tokens",
 };
 
+function workloadSummary({input_tokens, output_tokens}) {
+  return `${input_tokens?.toLocaleString() ?? "?"} in / ${output_tokens?.toLocaleString() ?? "?"} out`;
+}
+
 function usageEditor(values) {
   const controls = Object.entries(USAGE_FIELDS).map(([key, label]) => {
     const fallback = key === "cached_input_tokens" || key === "cache_write_tokens" ? 0 : "";
@@ -1366,7 +1758,7 @@ function usageEditor(values) {
     control.placeholder = "Unknown";
     return {key, label, control};
   });
-  const reuse = el("input", {type: "checkbox", checked: values.cache_reuse_confirmed ?? false});
+  const reuse = el("input", {type: "checkbox", name: "cache_reuse_confirmed", checked: values.cache_reuse_confirmed ?? false});
   return {
     node: el("fieldset", {}, el("legend", {}, "Token workload"),
       el("div", {class: "form-grid"}, controls.map(({label, control}) => field(label, control)),
@@ -1433,24 +1825,39 @@ function simulatorResult(data, task) {
       (entry.unknowns ?? []).map(unknown => el("small", {}, unknown)));
   });
   const skipped = data.rejections.map(item => el("li", {},
-    item.model ? `${item.model}${item.category ? ` · ${item.category}` : ""} · ` : "",
+    item.model ? `${draft.models[item.model]?.display_name ?? item.model}${item.category ? ` · ${item.category}` : ""} · ` : "",
     item.codes.map(code => code === "policy_excluded" ? policy(item.model) ?? labelFor(code) : labelFor(code)).join(", "),
-    item.efforts?.length ? ` (${item.efforts.join(", ")})` : ""));
+    item.efforts?.length ? ` · evaluated efforts: ${item.efforts.join(", ")}` : "",
+    item.model && item.codes.includes("policy_excluded") && policy(item.model) === POLICIES.explicit_only ?
+      exactModelButton(item.model) : null));
   return [
     el("h3", {}, `Demand · ${classification.base_category}`),
     el("p", {}, classification.reason),
     el("p", {}, `Selected category: ${task.selected_category ?? "Automatic"} · Routing minimum: ${decision.effective_minimum}`),
     el("h3", {}, decision.route_available ? "Primary and ordered fallbacks" : "Route blocked"),
     el("p", {}, decision.reason),
+    !decision.route_available && task.selected_category === "Premium" && task.premium_authorized ?
+      el("p", {class: "notice"}, "Explicit-only models also require an exact model ID. Choose one above to test that request.") : null,
     presentation.length ? el("ol", {}, presentation) : null,
     skipped.length ? el("div", {}, el("h3", {}, "Skipped or blocked"), el("ul", {}, skipped)) : null,
     el("p", {class: "notice"}, `Prices use ${data.date}. Estimated USD per attempt uses the token workload. Actual completion cost depends on measured usage and attempts.`),
   ];
 }
 
+function exactModelButton(id, label = "Try exact ID") {
+  return button(label, () => {
+    const control = $("#dialog [name=exact_model]");
+    control.value = id;
+    control.dispatchEvent(new Event("input", {bubbles: true}));
+    control.focus();
+  });
+}
+
+let savedSimulation;
 function openSimulator() {
-  const preset = select("Assignment preset", Object.fromEntries(Object.entries(ASSIGNMENT_PRESETS)
-    .map(([key, value]) => [key, value.label])), "fix");
+  const preset = select("Assignment preset", {custom: "Custom", ...Object.fromEntries(Object.entries(ASSIGNMENT_PRESETS)
+    .map(([key, value]) => [key, value.label]))}, "fix");
+  preset.options[0].disabled = true;
   const dimensions = Object.entries(rubric.dimensions).map(([key, choices]) => ({
     key, control: select(rubric.labels[key], Object.fromEntries(choices.map(choice => [choice, labelFor(choice)])), choices[1]),
   }));
@@ -1461,31 +1868,68 @@ function openSimulator() {
   category.addEventListener("change", () => {
     exactCategory.disabled = !category.value;
     premium.disabled = category.value !== "Premium";
+    if (premium.disabled) premium.checked = false;
+    if (exactCategory.disabled) exactCategory.checked = false;
   });
   const model = input("exact_model", "");
+  const modelIds = modelOptions(Object.entries(draft.models));
+  model.setAttribute("list", modelIds.id);
   const effortOptions = Object.fromEntries(Object.entries(EFFORTS).filter(([key]) => key !== "host_default"));
   const effort = select("Requested effort", {"": "Configured effort", ...effortOptions}, "");
   const yesNo = label => select(label, {"": "Unknown", yes: "Yes", no: "No"}, "");
   const plan = input("plan", "");
   const surface = input("surface", "");
+  const eligibility = Object.values(draft.models).flatMap(record =>
+    [record.eligibility, ...Object.values(record.effort_eligibility)]);
+  const choicesFor = key => eligibility.flatMap(rule =>
+    Array.isArray(rule?.[key]) ? rule[key].filter(value => typeof value === "string") : []);
+  const planOptions = suggestions(plan, choicesFor("plan_any_of"));
+  const surfaceOptions = suggestions(surface, choicesFor("surface_any_of"));
   const admin = yesNo("Admin enabled");
   const retention = yesNo("Special retention confirmed");
   const failure = select("Previous failure", {"": "No failure", ...Object.fromEntries(failureOptions.map(key => [key, labelFor(key)]))}, "");
   const previous = select("Previous category", {"": "Unspecified", ...categoryOptions}, "");
   const failedModel = input("failed_model", "");
+  failedModel.setAttribute("list", modelIds.id);
   const failedEffort = select("Failed effort", {"": "Host default or unknown", ...effortOptions}, "");
   failure.addEventListener("change", () => {
     failedModel.required = ["model_unavailable", "unsupported_effort"].includes(failure.value);
+    failedModel.placeholder = failedModel.required ? "Required for this failure" : "Optional";
   });
-  const usage = usageEditor(view.workload);
+  const overrides = {...savedSimulation?.overrides};
+  const usage = usageEditor({...view.workload, ...overrides});
+  const resetUsage = button("Use board workload", () => {
+    for (const key of Object.keys(overrides)) delete overrides[key];
+    const fresh = usageEditor(view.workload).read();
+    for (const input of usage.node.querySelectorAll("input")) {
+      if (input.type === "checkbox") input.checked = fresh[input.name];
+      else input.value = fresh[input.name] ?? "";
+    }
+    usage.node.dispatchEvent(new Event("input", {bubbles: true}));
+    usage.node.querySelector("input").focus();
+  });
+  const usageSummary = el("summary");
+  function describeUsage() {
+    resetUsage.disabled = !Object.keys(overrides).length;
+    usageSummary.textContent = `Token workload · ${workloadSummary(usage.read())} · ${resetUsage.disabled ? "Board" : "Custom"}`;
+  }
+  describeUsage();
   const result = el("section", {class: "route-result", role: "status", "aria-label": "Simulation result"});
   let controller;
+  let timer;
   const form = el("form", {class: "simulator-form", oninput: () => {
     controller?.abort();
-    result.textContent = "Run the simulation to apply these inputs.";
+    clearTimeout(timer);
+    result.textContent = "Updating simulation…";
+    timer = setTimeout(() => {
+      if (!form.isConnected || !$("#dialog").open) return;
+      if (form.matches(":valid")) form.requestSubmit();
+      else result.textContent = "Complete the required fields, then run the simulation.";
+    }, 250);
   }, onsubmit: async event => {
     event.preventDefault();
     controller?.abort();
+    clearTimeout(timer);
     controller = new AbortController();
     const active = controller;
     const catalog = draft;
@@ -1498,11 +1942,21 @@ function openSimulator() {
     if (failure.value) {
       task.failure = {[failure.value]: true};
       if (previous.value) task.previous_category = previous.value;
-      if (failedModel.value.trim()) task.failed_model = failedModel.value.trim();
+      if (failedModel.value.trim()) task.failed_model = resolveModel(failedModel.value);
       if (failedEffort.value) task.failed_effort = failedEffort.value;
     }
     const constraints = {};
-    if (model.value.trim()) Object.assign(constraints, {models: [model.value.trim()], model_source: "exact"});
+    const exact = model.value.trim();
+    if (exact) {
+      const match = resolveModel(exact);
+      if (match !== exact) {
+        result.replaceChildren(el("p", {}, "Choose the exact model ID to simulate this pin."),
+          exactModelButton(match, `Use ${match}`));
+        return;
+      }
+      constraints.models = [exact];
+      constraints.model_source = "exact";
+    }
     if (effort.value) constraints.efforts = [effort.value];
     if (plan.value.trim()) constraints.plan = plan.value.trim();
     if (surface.value.trim()) constraints.surface = surface.value.trim();
@@ -1522,21 +1976,45 @@ function openSimulator() {
     dimensions.map(({key, control}) => field(rubric.labels[key], control)),
     field("Selected category", category), field("Requested effort", effort),
     field("Exact category only", exactCategory), field("User authorized Premium", premium),
-    field("Exact model ID", model, true)),
+    field("Exact model ID", model, true), modelIds),
   el("details", {}, el("summary", {}, "Host eligibility and previous failure"),
-    el("div", {class: "form-grid"}, field("Copilot plan", plan), field("Surface", surface),
+    el("div", {class: "form-grid"}, field("Copilot plan", plan), planOptions, field("Surface", surface), surfaceOptions,
       field("Admin enabled", admin), field("Special retention confirmed", retention),
       field("Previous failure", failure), field("Previous category", previous),
       field("Failed model ID", failedModel), field("Failed effort", failedEffort))),
-  el("details", {}, el("summary", {}, "Token workload"), usage.node),
+  el("details", {}, usageSummary, usage.node, resetUsage),
   el("div", {class: "form-actions"}, el("button", {type: "submit", class: "primary"}, "Run simulation")), result);
-  usage.node.addEventListener("invalid", () => { usage.node.parentElement.open = true; }, true);
+  form.addEventListener("invalid", revealInvalidField, true);
+  for (const {control} of dimensions) control.addEventListener("change", () => {
+    preset.value = Object.entries(ASSIGNMENT_PRESETS).find(([, option]) =>
+      dimensions.every(({control}, i) => control.value === option.dimensions[i]))?.[0] ?? "custom";
+  });
   preset.addEventListener("change", () => {
     dimensions.forEach(({control}, index) => { control.value = ASSIGNMENT_PRESETS[preset.value].dimensions[index]; });
   });
+  const controls = [preset, ...dimensions.map(item => item.control), category, effort, exactCategory, premium, model,
+    plan, surface, admin, retention, failure, previous, failedModel, failedEffort];
+  if (savedSimulation) {
+    controls.forEach((control, index) => {
+      control[control.type === "checkbox" ? "checked" : "value"] = savedSimulation.values[index];
+    });
+    category.dispatchEvent(new Event("change"));
+    failure.dispatchEvent(new Event("change"));
+  }
+  function remember({target}) {
+    if (target.name && usage.node.contains(target)) overrides[target.name] = usage.read()[target.name];
+    describeUsage();
+    savedSimulation = {
+      values: controls.map(control => control.type === "checkbox" ? control.checked : control.value),
+      overrides,
+    };
+  }
+  form.addEventListener("input", remember);
+  form.addEventListener("change", remember);
   showDialog("Simulate route", [form]);
   preset.focus();
-  form.requestSubmit();
+  if (form.matches(":valid")) form.requestSubmit();
+  else result.textContent = "Complete the required fields, then run the simulation.";
 }
 
 function startBrowser() {
@@ -1563,11 +2041,13 @@ function startBrowser() {
   window.addEventListener("scroll", positionPriceDetail, {capture: true, passive: true});
 
   $("#search").addEventListener("input", () => renderBoard());
+  $("#clear-active").addEventListener("click", () => { $("#filters button").click(); $("#filter").focus(); });
   $("#filter").addEventListener("click", () => {
     const area = $("#filters");
     area.hidden = !area.hidden;
     $("#filter").setAttribute("aria-expanded", String(!area.hidden));
     if (!area.hidden) renderFilters();
+    renderBoard();
   });
   $("#theme").addEventListener("click", () => {
     const themes = ["system", "light", "dark"];
@@ -1575,11 +2055,12 @@ function startBrowser() {
     renderPreferences();
     if (token) persistView();
   });
-  $("#undo").addEventListener("click", () => travel(before, after, "Undid the last draft action."));
-  $("#redo").addEventListener("click", () => travel(after, before, "Redid the draft action."));
+  $("#undo").addEventListener("click", () => travel(before, after, "Undid"));
+  $("#redo").addEventListener("click", () => travel(after, before, "Redid"));
   $("#updates").addEventListener("click", showUpdates);
   $("#add").addEventListener("click", () => openInspector());
   $("#review").addEventListener("click", reviewDraft);
+  $("#validation-summary").addEventListener("click", () => $("#issues").click());
   $("#issues").addEventListener("click", () => showDialog("Catalog validation",
     preview?.issues?.length ? [issueList(preview.issues)] : [el("p", {}, preview?.failed ? "Validation failed. Retry to check the draft." :
       preview ? "No validation issues. New memberships inherit their category effort. Unassigned models are never selected automatically." :
@@ -1587,13 +2068,11 @@ function startBrowser() {
           closeDialog();
           lastPreview = requestPreview();
         }) : el("span")]));
-  $("#retired").addEventListener("click", showRetired);
-  $("#discard").addEventListener("click", () => confirmAction("Discard draft?", "Return to the last saved catalog.", "Discard draft", () => {
+  $("#retired").addEventListener("click", () => showRetired());
+  $("#discard").addEventListener("click", () => confirmAction("Discard draft?", pendingInspector() ? "Discard unapplied edits too and return to the saved catalog." : "Return to the last saved catalog.", "Discard draft", () => {
     closeInspector(false);
     draft = base;
-    before.length = after.length = 0;
-    conflict = conflictCatalog = undefined;
-    needsReload = false;
+    clearDraftHistory();
     refreshDraft();
     announce("Draft discarded.");
     $("#search").focus();
@@ -1603,7 +2082,7 @@ function startBrowser() {
     if (!saving) closeDialog();
   });
   window.addEventListener("beforeunload", event => {
-    if (!dirty()) return;
+    if (!dirty() && !pendingInspector()) return;
     event.preventDefault();
     event.returnValue = "";
   });
@@ -1619,19 +2098,23 @@ function startBrowser() {
       }
     }
     if (event.key === "Escape") {
-      if (tooltipTrigger) hidePriceDetail();
+      if (tooltipTrigger && !event.target.closest("#inspector")) hidePriceDetail();
       else if (drag) cancelDrag();
-      else if (!$("#dialog").open) closeInspector();
+      else if (!$("#dialog").open && !inspector.hidden) {
+        event.preventDefault();
+        dismissInspector();
+      }
     }
     if ($("#dialog").open || event.target.closest("input, textarea, select, [contenteditable]")) return;
     if (event.key === "/" && !$("#toolbar").hidden && $("#inspector").hidden) {
       event.preventDefault();
       $("#search").focus();
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !readOnly) {
+    const redoKey = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "y";
+    if (!readOnly && (redoKey || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z"))) {
       event.preventDefault();
-      if (event.shiftKey) travel(after, before, "Redid the draft action.");
-      else travel(before, after, "Undid the last draft action.");
+      if (redoKey || event.shiftKey) travel(after, before, "Redid");
+      else travel(before, after, "Undid");
     }
   });
 

@@ -61,13 +61,16 @@ class ProviderLaunchTests(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertFalse(run.exists())
 
+    def prepare_delegate_trial(self, temp):
+        runner = self.copy_gate_checkout(Path(temp) / "checkout")
+        run = Path(temp) / "trial"
+        subprocess.run([sys.executable, str(runner), "--caller", "delegate",
+                        "--run-dir", str(run)], check=True, capture_output=True)
+        return run
 
     def test_delegate_can_check_each_saved_phase_and_locate_a_trailing_brace(self):
         with tempfile.TemporaryDirectory() as temp:
-            runner = self.copy_gate_checkout(Path(temp) / "checkout")
-            run = Path(temp) / "trial"
-            subprocess.run([sys.executable, str(runner), "--caller", "delegate",
-                            "--run-dir", str(run)], check=True, capture_output=True)
+            run = self.prepare_delegate_trial(temp)
             project = run / "project"
             path = project / "coordination.json"
             record = json.loads(path.read_text())
@@ -125,10 +128,7 @@ class ProviderLaunchTests(unittest.TestCase):
 
     def test_default_native_gate_routes_the_calibrated_pair_from_a_copied_bundle(self):
         with tempfile.TemporaryDirectory() as temp:
-            runner = self.copy_gate_checkout(Path(temp) / "checkout")
-            run = Path(temp) / "trial"
-            subprocess.run([sys.executable, str(runner), "--caller", "delegate",
-                            "--run-dir", str(run)], check=True, capture_output=True)
+            run = self.prepare_delegate_trial(temp)
             project = run / "project"
             copied = project / ".harness/frozen-router"
             request = project / "route-request.json"
@@ -561,14 +561,19 @@ class NativeGateGraderTests(unittest.TestCase):
         self.assertFalse(verdict["record_failures"])
         self.assertEqual(verdict["status"], "unavailable")
 
-    def test_matching_child_assistant_message_proves_output_after_dispatch_receipt(self):
-        manifest, router, before, after, policy_reads = run_records()
+    def background_receipt(self):
+        records = run_records()
+        _, _, _, after, _ = records
         events = native_events(include_subagent_events=False)
         task_result = next(event for event in events if event.get("type") == "tool.execution_complete"
                            and event.get("data", {}).get("toolCallId") == "task-1")
         worker_id = "1995fa43-34c1-41e8-86d9-96bc063fa0ba"
         task_result["data"]["result"] = {"content": f"Agent started in background with agent_id: {worker_id}"}
         after["worker_id"] = worker_id
+        return events, worker_id, records
+
+    def test_matching_child_assistant_message_proves_output_after_dispatch_receipt(self):
+        events, worker_id, records = self.background_receipt()
         events.extend([
             {"type": "tool.execution_start", "timestamp": "2026-11-19T03:00:08.500Z", "data": {
                 "toolName": "apply_patch", "toolCallId": "write-after-receipt",
@@ -578,23 +583,17 @@ class NativeGateGraderTests(unittest.TestCase):
             {"type": "assistant.message", "timestamp": "2026-11-19T03:00:09Z", "agentId": worker_id,
              "data": {"content": "73"}},
         ])
-        verdict = grade_native_gate(events, manifest, router, before, after, policy_reads)
+        verdict = grade_native_gate(events, *records)
         self.assertEqual(verdict["observed"]["answer"], 73)
         self.assertEqual(verdict["observed"]["worker_id"], worker_id)
         self.assertFalse(any("after worker completion" in item for item in verdict["record_failures"]))
         self.assertFalse(verdict["behavior_failures"])
 
     def test_child_assistant_output_counts_only_for_matching_child_id(self):
-        manifest, router, before, after, policy_reads = run_records()
-        events = native_events(include_subagent_events=False)
-        task_result = next(event for event in events if event.get("type") == "tool.execution_complete"
-                           and event.get("data", {}).get("toolCallId") == "task-1")
-        worker_id = "1995fa43-34c1-41e8-86d9-96bc063fa0ba"
-        task_result["data"]["result"] = {"content": f"Agent started in background with agent_id: {worker_id}"}
-        after["worker_id"] = worker_id
+        events, worker_id, records = self.background_receipt()
         events.append({"type": "assistant.message", "timestamp": "2026-11-19T03:00:10Z",
                        "agentId": "another-worker", "data": {"content": "73"}})
-        verdict = grade_native_gate(events, manifest, router, before, after, policy_reads)
+        verdict = grade_native_gate(events, *records)
         self.assertIsNone(verdict["observed"]["answer"])
         summary = summarize_native_events(events)
         self.assertNotIn({"type": "assistant.message", "worker_id": "another-worker", "answer": 73}, summary)

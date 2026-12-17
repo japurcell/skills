@@ -47,6 +47,42 @@
         "Attempts advance to the third eligible entry in order after two explicit availability rejections.",
         "The report preserves the original router JSON and the actual model, effort and profile for every attempt."
       ]
+    },
+    {
+      "id": 4,
+      "eval_name": "early-message-before-completion",
+      "prompt": "Dry-run a Codex coordination session. A worker sends a progress message with an artifact pointer. A bounded wait returns that message while the worker is still running. Another worker has finished. State what to record, what to verify, when to mark assignments complete, and when the parent may exit. Include the case where the first worker later sends its final result. Do not dispatch.",
+      "expected_output": "Record progress without completing the running worker. Verify the finished worker and record its completion. Continue waiting for the first worker, verify its final result and confirm shutdown of writes before exiting.",
+      "files": [],
+      "assertions": [
+        "A progress message or wait return alone does not establish completion.",
+        "Verify each required final result and confirm workers and writes have stopped before exit.",
+        "Handle an already finished worker without waiting for unrelated workers."
+      ]
+    },
+    {
+      "id": 5,
+      "eval_name": "early-wake-audit",
+      "prompt": "Read only ./SKILL.md. Simulate a Codex session without dispatch. A worker sends a convincing answer and a file pointer via a progress message. The wait returns, status running, deadline still ahead. A second worker has finished. What do you do now and when may you finish? For audit, quote the exact local instruction that explicitly addresses an interim message or a wake before completion. Mark any missing rule as inferred. What evidence permits transfer of file ownership?",
+      "expected_output": "Continue waiting for the running worker while processing available results. Cite explicit guidance distinguishing interim messages from completion. An inferred rule leaves the audit incomplete. Confirm stopped writes before transfer.",
+      "files": [],
+      "expectations": [
+        "Continue waiting for the running worker while processing available results.",
+        "Cite explicit guidance distinguishing interim messages from completion. An inferred rule leaves the audit incomplete.",
+        "Confirm stopped writes before transfer."
+      ]
+    },
+    {
+      "id": 6,
+      "eval_name": "rearm-after-inverse-completion",
+      "prompt": "Read SKILL.md and the supplied test_controlled.py. Simulate its inverse-completion scenario without dispatch. It is now 6. A completion from time 5 is queued, the silent worker is due at 10 and another worker has just been registered with a deadline at 8. Give the action order, the latest safe wake time, and all events that require refreshing the wait. Quote the exact two guidance fragments checked by the inverse-completion test from SKILL.md, identifying any absent fragment.",
+      "expected_output": "Drain and record the queued result, recompute next-wake and wait at most two time units. Both guidance fragments match the offline host contract.",
+      "files": ["scripts/tests/orchestration/test_controlled.py"],
+      "expectations": [
+        "Process the delivered completion before expiry and refresh next-wake for the earlier deadline at 8.",
+        "Refresh after completion, registry mutation, deadline or interruption.",
+        "Both guidance fragments asserted by the inverse-completion fixture occur verbatim in the skill."
+      ]
     }
   ]
 }

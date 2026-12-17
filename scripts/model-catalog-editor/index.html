@@ -24,7 +24,7 @@
     <div id="board-panel">
       <div class="toolbar" id="toolbar" hidden>
         <label class="search"><span aria-hidden="true"></span><input id="search" type="search" aria-label="Search models" placeholder="Search models"><kbd>/</kbd></label>
-        <button id="filter" aria-label="Filter" aria-expanded="false" aria-controls="filters"><span aria-hidden="true">☷</span> <span class="wide">Filter</span><span class="sr-only narrow">Filter</span></button>
+        <button id="filter" aria-label="Filter" aria-expanded="false" aria-controls="filters"><span aria-hidden="true">☷</span> <span class="wide">Filter</span><span class="sr-only narrow">Filter</span><span id="filter-count"></span></button>
         <button id="add"><span aria-hidden="true">＋</span> Add model</button>
         <div class="modes" role="group" aria-label="Price comparison">
           <button data-mode="rates" aria-pressed="true">Rates</button>
@@ -34,7 +34,10 @@
         <button id="simulate" disabled><span aria-hidden="true">▷</span> Simulate<span class="wide"> route</span></button>
       </div>
       <div id="filters" class="filters" hidden></div>
-      <div class="legend" id="legend" hidden><span class="wide">⠿ Drag to move or reorder. <kbd id="copy-key">⌥</kbd> drag to copy. Click a model to edit.</span><span>★ Primary <span class="dot">·</span> <span id="price-legend">Input / output per 1M tokens · USD</span></span><button id="workload" hidden>Workload</button></div>
+      <div class="legend" id="legend" hidden><span class="wide">Drag to move. Alt + ← / → reorders. <kbd id="copy-key">⌥</kbd> drag to copy. Click to edit.</span><span>★ Primary <span class="dot">·</span> <span id="price-legend">Input / output per 1M tokens · USD</span></span><button id="workload" hidden>Workload</button></div>
+      <button id="clear-active" hidden>Clear filters</button>
+      <button id="retired-matches" hidden></button>
+      <button id="validation-summary" class="issue-error" hidden></button>
       <div id="categories"></div>
       <footer>
         <div><button id="issues" class="plain" hidden></button><span id="status">Loading the repository catalog…</span></div>

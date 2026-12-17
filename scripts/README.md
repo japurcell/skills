@@ -36,7 +36,9 @@ Drag models into preference order or use the board's move controls. Use **Simula
 
 Use **Refresh sources** in the updates panel to check the public GitHub Copilot documentation. Review each proposal and its source evidence before applying or dismissing it. Applied suggestions become draft changes. The board and simulator remain available offline or when a source is unavailable.
 
-Choose **Save changes**, review the diff and validation, then choose **Confirm save**. The editor checks the base revision and writes the validated catalog atomically. If the disk catalog changed, compare it with the draft and record the edits you want to reapply before using **Reload catalog…**. Confirming reload discards the draft. If the catalog opens read-only, repair the reported file problem on disk and reload.
+Choose **Save changes**, review the diff and validation, then choose **Confirm save**. The editor checks the base revision and writes the validated catalog atomically.
+
+If the file changed on disk, **Download draft** preserves a recovery copy. Choose **Reconcile changes…** to combine independent edits and choose which overlapping values to keep. When a model identity change conflicts with assignments, choose one complete catalog. Reconciliation resets undo history. Review the resulting draft before saving. Confirming **Reload catalog…** discards the draft. If the catalog opens read-only, repair the reported file problem on disk and reload.
 
 Installed routers use their own offline catalog snapshots. Reinstall the router skill from the updated checkout to pick up the saved catalog. The editor and browser assets are checkout tooling.
 

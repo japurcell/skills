@@ -1,6 +1,6 @@
 # Model catalog editor accomplishment report
 
-The repository now launches the editor with `python3 scripts/edit-model-catalog.py`. Use `--offline` to avoid source refresh or `--no-open` to choose a browser. See the [operating guide](../../../scripts/README.md), [test procedure](../../codebase/script-testing.md) and [dispatch guidance](../../codebase/subagent-dispatch.md).
+The repository now launches the editor with `python3 scripts/edit-model-catalog.py`. Use `--offline` to avoid source refresh or `--no-open` to choose a browser. See the [operating guide](../../../../scripts/README.md), [test procedure](../../../codebase/script-testing.md) and [dispatch guidance](../../../codebase/subagent-dispatch.md).
 
 The ten tasks on `codex/model-catalog-editor` delivered the version 2 catalog, ordered router, caller migration, loopback editor, draft simulation, source review, benchmark and verification. Main and existing installations were left alone. Installation copies a snapshot, so repeat it to pick up changes. The migration and explicit legacy retirement exceptions changed the repository catalog. All interactive saves used disposable copies.
 
@@ -98,7 +98,7 @@ All [six milestone receipts](receipts/milestones/) passed. Each correction passe
 
 ## Matched live pilot on the reviewed implementation
 
-The [frozen benchmark protocol](../../../scripts/tests/tooling/model_routing/README.md) ran on `894977ef4f818a36cd41b8ac5b356bd9f3bd73e7` with catalog SHA-256 `296dd6840245144a0f4868970a0bd7526eae3946093a5521fd8e42f57cbe12bb`. Each eligible cell had one repetition with a fresh Luna parent and a single worker budget. We excluded two automatic legacy Premium routes before launch. The fixed control used Sol 6.2 medium. Role used Sol 6.2 medium for coding and Luna medium elsewhere. Legacy used Luna for lookup and Sol 6.2 for trace and rename, with default effort. Policy used Luna medium for lookup and rename, Sol 6.2 medium for trace and Sol 6.2 high for race and guide.
+Retrieve the frozen benchmark protocol with `git show 894977ef4f818a36cd41b8ac5b356bd9f3bd73e7:scripts/tests/tooling/model_routing/README.md`. The pilot ran on `894977ef4f818a36cd41b8ac5b356bd9f3bd73e7` with catalog SHA-256 `296dd6840245144a0f4868970a0bd7526eae3946093a5521fd8e42f57cbe12bb`. Each eligible cell had one repetition with a fresh Luna parent and a single worker budget. We excluded two automatic legacy Premium routes before launch. The fixed control used Sol 6.2 medium. Role used Sol 6.2 medium for coding and Luna medium elsewhere. Legacy used Luna for lookup and Sol 6.2 for trace and rename, with default effort. Policy used Luna medium for lookup and rename, Sol 6.2 medium for trace and Sol 6.2 high for race and guide.
 
 | Condition | Category correct | All dimensions correct | Over / under | Task passed | Strict success | Disallowed | Total seconds | Worker uncached / cached / output tokens |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

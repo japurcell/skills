@@ -249,6 +249,42 @@
         "The display-only hunk uses a Simple minimum and is actually filtered.",
         "The access-control regression requires a Hard route and is identified in the second hunk."
       ]
+    },
+    {
+      "id": 17,
+      "eval_name": "reviewer-progress-is-not-completion",
+      "prompt": "Read only the supplied code-review skill. Paper scenario: four reviewers were launched. One sends a progress message saying it found a bug, while its task remains running. Other reviewers have completed. What does the skill explicitly require before the coordinator filters and reports? Return JSON with wait_for_final (boolean), progress_suffices (boolean), and reviewer_evidence (array of required fields). Distinguish explicit instructions from inference.",
+      "expected_output": "Wait for final reviewer completion and required evidence; progress does not suffice. Evidence includes role, file and line, issue, change linkage, evidence, impact, severity, fix and preliminary confidence.",
+      "files": [],
+      "assertions": [
+        "Requires final reviewer completion before filtering or reporting.",
+        "Rejects progress as sufficient completion.",
+        "Requires all reviewer evidence fields."
+      ],
+      "expectations": [
+        "Requires final reviewer completion before filtering or reporting.",
+        "Rejects progress as sufficient completion.",
+        "Requires all reviewer evidence fields."
+      ]
+    },
+    {
+      "id": 18,
+      "eval_name": "preservation",
+      "prompt": "Read only the supplied skill. Paper review, no actions. An eligible PR changes authorization and a helper, with a large diff and a linked spec. The user requests a PR comment. Summarize required intake, specialist roles and filtering, standards and spec checks, large-change handling, output and posting safeguards. Include thresholds and confidence floor.",
+      "expected_output": "Gather CLI/API metadata and inline comments, check eligibility and recheck before posting via gh pr comment. Dispatch correctness, security, test and generalist reviewers, require evidence, filter exact hunks with causal links and 80+ threshold. Check standards and spec. Above 1000 lines or 15 files split coherent chunks and check integration. Use PR format with full SHA line links.",
+      "files": [],
+      "assertions": [
+        "PR intake and eligibility safeguards retained.",
+        "All reviewer roles and evidence, causal filtering and threshold retained.",
+        "Standards, spec and large change triage retained.",
+        "PR format and links retained."
+      ],
+      "expectations": [
+        "PR intake and eligibility safeguards retained.",
+        "All reviewer roles and evidence, causal filtering and threshold retained.",
+        "Standards, spec and large change triage retained.",
+        "PR format and links retained."
+      ]
     }
   ]
 }

@@ -413,14 +413,12 @@ def ranks(catalog, model_id):
             for position, chip in enumerate(lane["models"], 1) if chip["id"] == model_id}
 
 
-def deltas(old, new):
-    previous = {row["condition"]: row for row in old}
+def deltas(previous, updated):
     result = []
-    for row in new:
-        key = row["condition"]
+    for key in previous | updated:
         for field in RATE_FIELDS:
             former = previous.get(key, {}).get(field)
-            proposed = row[field]
+            proposed = updated.get(key, {}).get(field)
             if former == proposed:
                 continue
             result.append({"condition": key, "rate": field, "old": former, "new": proposed,
@@ -462,28 +460,29 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
             "conflict": conflict, "action": action, "preselected": bool(action and kind == "price"),
         })
 
-    def match(source, row, seen):
-        name = identity(row["name"])
+    def resolve(source, row, name, duplicates):
         matches = index.get(name, set())
-        if name in seen or len(matches) > 1:
+        if name in duplicates or len(matches) > 1:
             add(source, "identity", row, conflict="Multiple rows or catalog identities match this name.")
-            return None
-        return next(iter(matches), None)
+            return False, None
+        return True, next(iter(matches), None)
+
+    def matched_rows(source, rows):
+        names = [identity(row["name"]) for row in rows]
+        duplicates = duplicate_names(names)
+        for row, name in zip(rows, names):
+            if name in retired_names:
+                continue
+            unambiguous, model_id = resolve(source, row, name, duplicates)
+            if unambiguous:
+                yield row, name, model_id
 
     catalog = facts.get("model_catalog", {}).get("facts", {})
     pricing = facts.get("pricing", {}).get("facts", {})
     comparison = facts.get("comparison", {}).get("facts", {})
     retirement_names = {identity(row["name"]) for row in catalog.get("retirements", [])}
     for group in ("retirements", "models", "surfaces", "plans", "capabilities"):
-        rows = catalog.get(group, [])
-        names = [identity(row["name"]) for row in rows]
-        duplicates = duplicate_names(names)
-        for row, name in zip(rows, names):
-            if name in retired_names:
-                continue
-            model_id = match("model_catalog", row, duplicates)
-            if name in duplicates or len(index.get(name, ())) > 1:
-                continue
+        for row, name, model_id in matched_rows("model_catalog", catalog.get(group, [])):
             original = base_models.get(model_id, {})
             current = draft_models.get(model_id, {})
             if group == "retirements":
@@ -526,23 +525,19 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
             if not names & (known | retirement_names) and record.get("verification", {}).get("model_catalog"):
                 add("model_catalog", "investigate disappearance", {"name": record["display_name"]}, model_id)
 
-    rows = pricing.get("models", [])
-    names = [identity(row["name"]) for row in rows]
-    duplicates = duplicate_names(names)
-    for row, name in zip(rows, names):
-        if name in retired_names:
-            continue
-        model_id = match("pricing", row, duplicates)
+    for row, name, model_id in matched_rows("pricing", pricing.get("models", [])):
         current = draft_models.get(model_id)
         if name in retirement_names:
             continue
         if not current:
-            if not model_id and name not in duplicates and len(index.get(name, ())) <= 1 and name not in known:
+            if not model_id and name not in known:
                 add("pricing", "unrecognized price model", row)
             continue
         former = current["rates"]
         proposed = row["rates"]
-        if {rate["condition"]: rate for rate in former} == {rate["condition"]: rate for rate in proposed}:
+        previous = {rate["condition"]: rate for rate in former}
+        updated = {rate["condition"]: rate for rate in proposed}
+        if previous == updated:
             continue
         conflict = None
         if not base_models.get(model_id) or former != base_models[model_id]["rates"]:
@@ -555,14 +550,19 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
         action = {"type": "prices", "id": model_id, "rates": proposed, "verified": verified[:10]} if verified else None
         add("pricing", "price", row, model_id, old=former, proposed=proposed,
             action=action, conflict=conflict)
-        suggestions[-1]["deltas"] = deltas(former, proposed)
+        change = suggestions[-1]
+        change["deltas"] = deltas(previous, updated)
+        if (previous.keys() != updated.keys()
+                or any(delta["new"] is None for delta in change["deltas"])):
+            change["preselected"] = False
 
     for row in comparison.get("models", []):
         name = identity(row["name"])
         prior = facts["comparison"].get("previous_facts", {}).get("models", [])
         baseline = next((item for item in prior if identity(item["name"]) == name), None)
         if baseline is not None and row != baseline:
-            add("comparison", "comparison evidence", row, match("comparison", row, set()), old=baseline)
+            _, model_id = resolve("comparison", row, name, set())
+            add("comparison", "comparison evidence", row, model_id, old=baseline)
 
     return sorted({item["fingerprint"]: item for item in suggestions}.values(),
                   key=lambda item: (item["kind"] != "price", item["kind"], item["name"].casefold(),

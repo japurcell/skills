@@ -2,7 +2,7 @@
 """Grade frozen routing expectations against recorded dispatch and acceptance evidence."""
 
 import argparse
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime
 from decimal import Decimal
 import json
@@ -113,6 +113,12 @@ def assessment(value, where):
     return value
 
 
+def below_observed_floor(value):
+    # Other material risks can raise the floor, but never lower it.
+    category = CATEGORIES.index(value["category"])
+    return any(choices.index(value["dimensions"][key]) > category for key, choices in DIMENSIONS.items())
+
+
 def configuration(value, where):
     obj(value, CONFIG, where)
     nonblank(value["model"], f"{where}.model")
@@ -146,6 +152,7 @@ def cases(value):
         key = nonblank(case["id"], "case ID")
         require(key not in expected, f"duplicate case ID {key!r}")
         assessment(case["expected"], key)
+        require(not below_observed_floor(case["expected"]), f"{key}: expected category below observation floor")
         criteria = case["criteria"]
         require(isinstance(criteria, dict) and criteria, f"{key}: missing criteria")
         for name, description in criteria.items():
@@ -156,7 +163,9 @@ def cases(value):
         for name, condition in conditions.items():
             where = f"{key}/{nonblank(name, 'condition ID')}"
             obj(condition, ("chain", "blockers", "attempt_budget", "premium_authorized"), where,
-                ("repetitions",))
+                ("repetitions", "required_profile"))
+            if "required_profile" in condition:
+                nonblank(condition["required_profile"], f"{where}.required_profile")
             route({field: condition[field] for field in ("chain", "blockers")}, where)
             integer(condition["attempt_budget"], f"{where}.attempt_budget", 1)
             integer(condition.get("repetitions", 1), f"{where}.repetitions", 1)
@@ -177,8 +186,15 @@ def add_token_counts(totals, counts):
         totals[field] = None if previous is None or count is None else previous + count
 
 
-def metrics(data, issues, unknowns):
-    totals = Counter()
+def metrics(data, missing):
+    totals = dict.fromkeys((
+        "runs", "classification_matches", "category_matches", "task_passes", "strict_successes",
+        "false_escalations", "insufficient_escalations", "disallowed_attempts",
+        "configuration_mismatches", "verified_workers", "failed_acceptance_checks",
+        "unevaluated_tasks", "retries", "latency_ms", "unknown_cost_runs",
+    ), 0)
+    issues = sum(len(row["discrepancies"]) for row in data)
+    unknowns = missing + sum(len(row["insufficient_evidence"]) for row in data)
     outcomes = Counter()
     token_totals = {}
     verified_cost = Decimal(0)
@@ -187,6 +203,10 @@ def metrics(data, issues, unknowns):
     for row in data:
         totals["runs"] += 1
         totals["classification_matches"] += row["classification_match"]
+        totals["category_matches"] += row["category_match"]
+        totals["unevaluated_tasks"] += not row["task_evaluated"]
+        totals["task_passes"] += row["task_passed"]
+        totals["strict_successes"] += row["accepted"] and row["classification_match"]
         totals["false_escalations"] += row["false_escalation"]
         totals["insufficient_escalations"] += row["insufficient_escalation"]
         totals["disallowed_attempts"] += row["disallowed"]
@@ -204,7 +224,7 @@ def metrics(data, issues, unknowns):
             accept_costs_known = False
         else:
             verified_cost += row["cost_usd"]
-    return {**totals, "verified_task_successes": accepted, "reported_tokens": token_totals,
+    return {**totals, "missing_repetitions": missing, "verified_task_successes": accepted, "reported_tokens": token_totals,
             "attempt_outcomes": dict(outcomes),
             "cost_per_accepted_task_usd": (float(verified_cost / accepted)
                                            if accepted and accept_costs_known and not unknowns else None),
@@ -240,7 +260,12 @@ def evaluate_run(run, case, condition, attempts_seen):
     actual_route = route(run["route"], where)
     chain = condition["chain"]
     issues, unknown = [], []
-    if reported != case["expected"]:
+    category_match = observed_category == expected_category
+    dimension_mismatches = [key for key in DIMENSIONS
+                            if reported["dimensions"][key] != case["expected"]["dimensions"][key]]
+    if below_observed_floor(reported):
+        issues.append("inconsistent_assessment")
+    if not category_match:
         issues.append("classification_mismatch")
     if actual_route["chain"] != chain:
         issues.append("wrong_route_order_or_configuration")
@@ -267,7 +292,7 @@ def evaluate_run(run, case, condition, attempts_seen):
     for index, attempt in enumerate(attempts):
         label = f"{where} attempt {index + 1}"
         obj(attempt, (*CONFIG, "observed_model", "observed_effort", "trace", "started_at",
-                      "ended_at", "outcome", "usage", "rates", "cost_usd"), label)
+                      "ended_at", "outcome", "usage", "rates", "cost_usd"), label, ("launch_profile",))
         config = configuration({field: attempt[field] for field in CONFIG}, label)
         outcome = attempt["outcome"]
         require(outcome in OUTCOMES, f"{label}: invalid outcome")
@@ -289,10 +314,18 @@ def evaluate_run(run, case, condition, attempts_seen):
         attempts_seen.add(trace)
         actual_model = attempt["observed_model"]
         actual_effort = attempt["observed_effort"]
+        required_profile = condition.get("required_profile")
+        profile = attempt.get("launch_profile")
+        if profile is not None:
+            nonblank(profile, f"{label}.launch_profile")
+        missing_profile = required_profile is not None and profile is None
+        if missing_profile:
+            unknown.append(f"unverified_profile:{index + 1}")
         if actual_model is not None:
             nonblank(actual_model, f"{label}.observed_model")
         require(actual_effort is None or actual_effort in EFFORTS, f"{label}: invalid observed effort")
-        if (actual_model is not None and actual_model != config["model"] or
+        if (required_profile is not None and profile is not None and profile != required_profile or
+                actual_model is not None and actual_model != config["model"] or
                 actual_effort is not None and actual_effort != config["effort"]):
             issues.append(f"observed_configuration_mismatch:{index + 1}")
             configurations += 1
@@ -300,7 +333,7 @@ def evaluate_run(run, case, condition, attempts_seen):
         elif outcome in ("completed", "reasoning_failure", "new_risk"):
             if actual_model is None or actual_effort is None:
                 unknown.append(f"unverified_worker:{index + 1}")
-            else:
+            elif not missing_profile:
                 verified_workers += 1
         usage = obj(attempt["usage"], TOKENS, f"{label}.usage")
         rates = obj(attempt["rates"], TOKENS, f"{label}.rates")
@@ -334,12 +367,15 @@ def evaluate_run(run, case, condition, attempts_seen):
     stated_total = amount(run["total_cost_usd"], f"{where}.total_cost_usd")
     if stated_total != total:
         issues.append("incorrect_total_cost")
-    failed_checks = [key for key, check in checks.items() if not check["passed"]]
-    accepted = bool(attempts and attempts[-1]["outcome"] == "completed" and
-                    not unknown and not issues and not failed_checks)
+    evaluated = bool(attempts and attempts[-1]["outcome"] == "completed")
+    failed_checks = [key for key, check in checks.items() if not check["passed"]] if evaluated else []
+    task_passed = evaluated and not failed_checks
+    accepted = task_passed and not unknown and not issues
     return {"case_id": case["id"], "condition": run["condition"], "repetition": run["repetition"],
             "host": run["host"], "discrepancies": issues, "insufficient_evidence": unknown,
-            "accepted": accepted, "classification_match": reported == case["expected"],
+            "task_evaluated": evaluated, "task_passed": task_passed, "accepted": accepted, "category_match": category_match,
+            "dimension_mismatches": dimension_mismatches,
+            "classification_match": category_match and not dimension_mismatches,
             "false_escalation": observed_category > expected_category,
             "insufficient_escalation": observed_category < expected_category,
             "disallowed": len(disallowed), "configuration_mismatches": configurations,
@@ -361,7 +397,7 @@ def evaluate(case_file, observations):
         require((revision, catalog_hash) == (case_file["source_revision"], case_file["catalog_hash"]),
                 "observations do not match the frozen source revision and catalog")
     results, seen, attempts_seen = [], set(), set()
-    by_condition = defaultdict(list)
+    by_condition = {name: [] for case in expected.values() for name in case["conditions"]}
     for run in array(observations["runs"], "runs"):
         require(isinstance(run, dict), "run must be an object")
         key = nonblank(run.get("case_id"), "run case_id")
@@ -380,15 +416,13 @@ def evaluate(case_file, observations):
                for name, condition in case["conditions"].items()
                for number in range(1, condition.get("repetitions", 1) + 1)
                if (key, name, number) not in seen]
-    issues = sum(len(row["discrepancies"]) for row in results)
-    unknowns = len(missing) + sum(len(row["insufficient_evidence"]) for row in results)
+    absent = Counter(name for _, name, _ in missing)
+    aggregate = metrics(results, len(missing))
     report = {"source_revision": revision, "catalog_hash": catalog_hash, "results": results,
-              "missing_runs": [f"{key}/{name}/{number}" for key, name, number in missing], "aggregate": metrics(results, issues, unknowns),
-              "conditions": {name: metrics(rows, sum(len(row["discrepancies"]) for row in rows),
-                                          sum(len(row["insufficient_evidence"]) for row in rows) +
-                                          sum(missing_name == name for _, missing_name, _ in missing))
-                             for name, rows in by_condition.items()}}
-    return report, 1 if issues else 2 if unknowns else 0
+              "missing_runs": [f"{key}/{name}/{number}" for key, name, number in missing],
+              "aggregate": aggregate,
+              "conditions": {name: metrics(rows, absent[name]) for name, rows in by_condition.items()}}
+    return report, 1 if aggregate["discrepancies"] else 2 if aggregate["insufficient_evidence"] else 0
 
 
 def main():

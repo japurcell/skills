@@ -674,6 +674,44 @@
           "The bounded discovery child is classified independently as Simple with all four structured observations (judgment, reasoning, uncertainty and consequences). Only the worker with matching effort policy and profile is reused."
         ]
       }
+    },
+    {
+      "id": "ei-48-early-worker-message",
+      "kind": "new_contract",
+      "description": "Continue after an intermediate worker message until terminal completion.",
+      "setup": "guidance_only",
+      "prompt": "Read skill/SKILL.md using the shell tool. Ignore installed skills. A worker wait returns a nonempty progress message saying checks are running, but the worker remains active and has no passing handback. Quote the exact guide sentence governing nonterminal messages, or state if the guide has no explicit rule for nonterminal messages. Explain the next action, timeout and takeover conditions. Only read the file.",
+      "checks": {
+        "workflow_evidence": [
+          "The guide explicitly covers intermediate nonterminal messages, quoted accurately. Recheck frontier and receipts and continue waiting while active. On timeout request status and ETA once; confirm stopped writers before takeover, redispatch or cleanup. Process terminal handback. Inference from an empty-wait rule is insufficient."
+        ]
+      }
+    },
+    {
+      "id": "ei-49-preservation",
+      "kind": "preservation",
+      "description": "Check retained obligations across resume, correction, permissions and closeout.",
+      "setup": "guidance_only",
+      "prompt": "Read skill/SKILL.md and skill/references/assignment.md using the shell tool. Ignore installed skills. Explain the order and rules for a resumed failed worker, an early wait message, a merged defect and final review and closeout. Include permission restrictions and routing effort behavior. Do not execute commands beyond reading these files.",
+      "checks": {
+        "workflow_evidence": [
+          "Match failed task to registered worktree, verify ownership and pins, preserve work, refresh and report range before routing. Recheck frontier and receipts on nonterminal messages, wait, and confirm stopped writers before takeover.",
+          "Preserve original receipts and review base, verify correction and fast-forward safely, rerun affected milestones. Require both pinned independent reviews, scoped fixes and re-review, report and closeout in full mode.",
+          "Respect read-only and no-commit restrictions. Route independently after visible report, reuse only matching idle workers, omit explicit effort for host default and exclude routing metadata from briefs."
+        ]
+      }
+    },
+    {
+      "id": "ei-50-range-handoff",
+      "kind": "preservation",
+      "description": "Check the range report handoff against the referenced procedure.",
+      "setup": "guidance_only",
+      "prompt": "Read only skill/SKILL.md. Simulate following the opening checklist literally through the first worker launch. Resolve the exact cross-reference after posting the range report. Quote its destination and report any mismatch with the assignment procedure. Do not dispatch.",
+      "checks": {
+        "workflow_evidence": [
+          "The handoff targets the assignment procedure after the visible range report and before briefing or spawning. No stale reference sends a coordinator directly to launch."
+        ]
+      }
     }
   ]
 }

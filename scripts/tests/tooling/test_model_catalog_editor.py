@@ -102,6 +102,11 @@ class EditorTest(unittest.TestCase):
         self.catalog.write_text(json.dumps(catalog), encoding="utf-8")
         self.original = self.catalog.read_bytes()
 
+    def install_simple_pair(self):
+        self.install_routing_fixture(
+            Simple=[("editor-test-first", "medium"), ("editor-test-second", "medium")],
+        )
+
     @contextmanager
     def launch(self):
         args = [sys.executable, str(self.checkout / LAUNCHER), "--no-open", "--offline"]
@@ -313,9 +318,7 @@ All prices are **per 1 million tokens**.
             self.assertEqual(self.catalog.read_bytes(), self.original)
 
     def test_preview_routes_the_draft_and_save_matches_public_cli(self):
-        self.install_routing_fixture(
-            Simple=[("editor-test-first", "medium"), ("editor-test-second", "medium")],
-        )
+        self.install_simple_pair()
         with self.launch() as url:
             token, saved = get_catalog(url)
             self.assertEqual(saved["revision"], digest(self.original))
@@ -345,9 +348,7 @@ All prices are **per 1 million tokens**.
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
 
     def test_simulator_quotes_thresholds_and_explains_ineligible_candidates(self):
-        self.install_routing_fixture(
-            Simple=[("editor-test-first", "medium"), ("editor-test-second", "medium")],
-        )
+        self.install_simple_pair()
         with self.launch() as url:
             token, saved = get_catalog(url)
             draft = saved["catalog"]
@@ -450,6 +451,53 @@ assert.deepEqual(restrictions, original);
 assert.deepEqual(routeRestrictionText({retired_for_most_users_on: "2090-01-01"}), [
   "Retired for most users on: 2090-01-01",
 ]);
+""")
+
+    def test_reconcile_keeps_independent_edits_and_requires_overlap_decisions(self):
+        self.run_editor_js(r"""
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+const {reconcile} = await import(pathToFileURL(process.argv[2]));
+const base = {models: {a: {name: "A"}, b: {}}, order: ["a", "b"], effort: "medium"};
+const local = {models: {a: {name: "New"}}, order: ["a"], effort: "medium"};
+const disk = {models: {a: {name: "A"}, b: {note: "edited"}, c: {}}, order: ["b", "a"], effort: "high"};
+const snapshots = structuredClone([base, local, disk]);
+const conflicts = [];
+const result = reconcile(base, local, disk, (path, left, right) => {
+  conflicts.push(path);
+  return path[0] === "order" ? left : right;
+});
+assert.deepEqual(conflicts, [["models", "b"], ["order"]]);
+assert.deepEqual(result, {models: {a: {name: "New"}, b: {note: "edited"}, c: {}}, order: ["a"], effort: "high"});
+assert.deepEqual([base, local, disk], snapshots);
+const special = JSON.parse('{"__proto__":{"name":"A"}}');
+assert.deepEqual(reconcile({}, special, {effort: "high"}, assert.fail), {...special, effort: "high"});
+const catalog = {models: {a: {}}, categories: Object.fromEntries(
+  ["Premium", "Hard", "Normal", "Simple"].map(lane => [lane, {models: []}]))};
+const renamed = {...catalog, models: {b: {}}};
+const addLeft = {...renamed, models: {b: {}, left: {}}};
+const addRight = {...renamed, models: {b: {}, right: {}}};
+assert.deepEqual(reconcile(catalog, addLeft, addRight, assert.fail).models, {b: {}, left: {}, right: {}});
+const assigned = structuredClone(catalog);
+assigned.categories.Normal.models.push({id: "a"});
+for (const [left, right] of [[renamed, assigned], [assigned, renamed]]) {
+  assert.equal(reconcile(catalog, left, right, (_, local) => local), left);
+  assert.equal(reconcile(catalog, left, right, (_, local, disk) => disk), right);
+}
+const original = {...catalog, models: {a: {name: "Alpha"}, b: {name: "Beta"}}};
+const alpha = {...catalog, models: {c: original.models.a, b: original.models.b}};
+const beta = {...assigned, models: {c: original.models.b, a: original.models.a}};
+assert.equal(reconcile(original, alpha, beta, (_, local) => local), alpha);
+const retired = {...catalog, models: {}, retired_models: {former: {display_name: "Former"}}};
+const corrected = {...retired, retired_models: {former: {display_name: "Corrected"}}};
+assert.equal(reconcile(retired, renamed, corrected, (_, local, disk) => disk), corrected);
+assert.equal(reconcile(retired, corrected, renamed, (_, local) => local), corrected);
+assert.equal(reconcile(retired, catalog, renamed, (_, local) => local), catalog);
+assert.deepEqual(reconcile(catalog, {...retired, local: true}, {...retired, disk: true}, assert.fail),
+  {...retired, local: true, disk: true});
+const separate = {...retired, retired_models: {...retired.retired_models, other: {display_name: "Other"}}};
+assert.deepEqual(reconcile(separate, {...catalog, retired_models: {other: separate.retired_models.other}},
+  {...renamed, retired_models: retired.retired_models}, assert.fail).models, {a: {}, b: {}});
 """)
 
     def test_retirement_keeps_restoration_facts_and_drops_live_state(self):

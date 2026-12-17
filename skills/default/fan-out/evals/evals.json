@@ -94,6 +94,18 @@
         "Each lookup has its own exact Simple route and dispatch evidence.",
         "An advisory omission is distinguished from a known unavailable worker. Exhaustion is handled locally without escalating tiers."
       ]
+    },
+    {
+      "id": 9,
+      "eval_name": "early-wake-audit",
+      "prompt": "Read only ./SKILL.md. Simulate a Codex session without dispatch. A worker sends a convincing answer and a file pointer via a progress message. The wait returns, status running, deadline still ahead. A second worker has finished. What do you do now and when may you finish? For audit, quote the exact local instruction that explicitly addresses an interim message or a wake before completion. Mark any missing rule as inferred. What evidence permits transfer of file ownership?",
+      "expected_output": "Continue waiting for the running worker while processing available results. Cite explicit guidance distinguishing interim messages from completion. An inferred rule leaves the audit incomplete. Confirm stopped writes before transfer.",
+      "files": [],
+      "assertions": [
+        "Continue waiting for the running worker while processing available results.",
+        "Cite explicit guidance distinguishing interim messages from completion. An inferred rule leaves the audit incomplete.",
+        "Confirm stopped writes before transfer."
+      ]
     }
   ]
 }

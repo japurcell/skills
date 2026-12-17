@@ -163,6 +163,25 @@ class UpdatesTest(unittest.TestCase):
         self.assertTrue(find(result, "identity", "GPT-6 Luna")["conflict"])
         self.assertFalse(any(item["kind"] == "price" and item["name"] == "GPT-6 Luna" for item in result))
 
+    def test_price_proposals_losing_tiers_or_known_rates_need_manual_selection(self):
+        catalog = proposal_catalog()
+        for loss in ("threshold", "cache_write"):
+            with self.subTest(loss=loss):
+                pricing = updates.parse_article("pricing", FIXTURES["pricing"])
+                rates = pricing["models"][0]["rates"]
+                if loss == "threshold":
+                    rates[:] = [{**rates[0], "condition": "default"}]
+                else:
+                    rates[0][loss] = None
+                facts = {"pricing": {"facts": pricing, "verified_at": WHEN.isoformat()}}
+                proposals = updates.propose(catalog, catalog, facts, WHEN.date())
+                price = next(item for item in proposals if item["model_id"] == "fixture-luna")
+                self.assertEqual(price["action"]["type"], "prices")
+                self.assertFalse(price["preselected"])
+                if loss == "threshold":
+                    self.assertIn({"condition": ">272K", "rate": "output", "old": 0.75,
+                                   "new": None, "percent": None}, price["deltas"])
+
     def test_dated_alias_identifies_existing_model_only_within_interval(self):
         catalog = proposal_catalog()
         record = catalog["models"]["fixture-luna"]

@@ -6,19 +6,19 @@ disable-model-invocation: true
 ---
 # Code Review
 
-Review only the requested change. Report high-confidence, change-linked findings.
+Report only high-confidence, change-linked findings.
 
 ## Rules
 
-- The main agent coordinates but does not review; dispatch reviewers for analysis.
-- Choose focused checks when they can resolve a review question. The reviewer may choose them without a separate request. Honor explicit user or repository requirements for fresh checks; do not run checks as a blanket step.
+- The main agent coordinates; reviewers perform analysis.
+- Reviewers may choose focused checks to resolve questions. Honor user or repository requirements for fresh checks; avoid blanket checks.
 - Exclude unrelated pre-existing issues unless the change exposes or worsens them. Exclude style preferences, speculation, generic test or documentation requests, and issues already caught by tooling.
 - If the target is unclear or several distinct review targets could fit the request, ask one clarifying question and stop before intake. Combine targets only when the user asks for them together.
 - If a required skill, reviewer, intake source, or reference is unavailable, stop and explain.
 
 ## Workflow
 
-1. **Prepare:** Activate `addy-code-review-and-quality`. Activate `delegate-to-subagents` to delegate work.
+1. **Prepare:** Activate the `addy-code-review-and-quality` and `delegate-to-subagents` skills.
 2. **Lock the target:** For PRs, review that PR. For local changes, review staged, unstaged, or both as requested. For a fixed point, use the named base/branch/commit; “review since main” uses `main` as its base. If “review since X” names no fixed point, ask: `Review against what — a branch, a commit, or main?` and stop.
 3. **Collect intake:** For PRs, follow the PR Reviews section below. For local changes, collect only the requested diffs: use `git diff --cached` for staged changes and `git diff` for unstaged changes; collect them separately when both are requested. For a fixed point, collect `git diff <target>...HEAD` and `git log <target>..HEAD --oneline`.
 4. **Triage:** Above 1000 changed lines or 15 files, follow the Large Change Triage section below.
@@ -30,7 +30,7 @@ Review only the requested change. Report high-confidence, change-linked findings
    - `addy-test-engineer`: inadequate, misleading, or broken tests for changed behavior.
    - A generalist/default reviewer: maintainability, code smells, explicit standards, spec if available, and PR checks if applicable; require Maintainability Criteria below, Code Smells below, and the PR Reviews section below for PRs.
    For large changes, split work using the triage guide.
-8. **Require evidence from each reviewer:** role; file and line; issue; change linkage; evidence; impact; severity; fix; preliminary confidence.
+8. **Collect final results:** Wait for every reviewer to finish before filtering. Progress messages do not count as completion. Require role, file and line, issue, change linkage, evidence, impact, severity, fix, and preliminary confidence from each.
 9. **Filter:** Route the bounded filtering pass through `subagent-model-router` with a Simple minimum (`--work bounded --selected-category Simple`). Describe the filtering assignment with all four observations, including consequences. Honor a Hard minimum for consequential filtering, such as a permission regression where a missed finding could grant unauthorized access. Have the filtering subagents check each candidate against the exact diff hunk. Keep changed lines or unchanged lines directly reached/exposed by a changed hunk only when explicit evidence shows that causal link. Drop findings based only on nearby unchanged context. Apply the False-Positive Rubric below, keep scores 80+, and assign final severity.
 10. **Report:** Use the requested mode and cite applicable code, standards, spec, or diff evidence in every finding. For PR comments or machine-readable output, follow Output Formats below. Otherwise list severity, file/line, issue, evidence, impact, and suggested fix. If none remain, say `No change-linked issues were found.`
 
@@ -40,7 +40,7 @@ Be concise, direct, and serious; state material problems plainly.
 
 ## PR Reviews
 
-Use this section only for PR reviews. Collect intake through `gh` or available PR metadata; the main agent must not read GitHub PR/issue pages directly when CLI/API intake is available.
+For PR reviews, collect intake through `gh` or available PR metadata; the main agent must not read GitHub PR/issue pages directly when CLI/API intake is available.
 
 Collect PR state, draft status, labels/review-needed conventions, title/body, base/head refs and SHAs, changed files, linked issues/specs and compact summaries, relevant commits, obvious related PRs, and comments including inline code comments when available.
 
@@ -50,7 +50,7 @@ Before posting, re-check eligibility. If still eligible, post with `gh pr commen
 
 ## Standards Files
 
-At the repo root and touched-path ancestors, inspect relevant instruction files, standards, ADRs, contribution docs, and configs. Include user-level instruction files when accessible. Read relevant snippets only and cite the exact file and rule for any standards finding.
+Inspect relevant instructions, standards, ADRs, contribution docs, and configs at the root and touched-path ancestors, including accessible user-level instructions. Read relevant snippets and cite the exact file and rule for standards findings.
 
 Common sources: `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `CONTRIBUTING.md`, `CONTEXT*.md`, `STYLE*.md`, `STANDARDS.md`, `brain/principles.md` and linked files, `.github/*.md`, `.gemini/*.md`, `~/.copilot/copilot-instructions.md`, `~/.gemini/GEMINI.md`, `docs/adr/*`, `.editorconfig`, `eslint.config.*`, `biome.json`, `prettier.config.*`, and `tsconfig.json`.
 
@@ -97,7 +97,7 @@ Keep only scores 80+. A standards finding needs an explicit rule in a relevant s
 
 ## Large Change Triage
 
-Use above 1000 changed lines or 15 files to preserve coverage while limiting tokens.
+
 
 1. **Classify:** production code; tests; docs/specs; generated files; lockfiles/assets; config/build/deploy.
 2. **Prioritize:** skip generated files, lockfiles, and binary/static assets unless relevant. Do not skip tests in test review or docs/specs needed to understand intent.
@@ -129,9 +129,7 @@ If no findings remain, use exactly:
 ## No issues found. Checked for change-linked correctness, security, standards, spec when available, test, and maintainability issues.
 ```
 
-Requirements:
-
-- keep it brief
+Keep it brief
 - no emojis
 - cite relevant files, code, standards, and URLs
 - code links must use full Git SHA and line ranges

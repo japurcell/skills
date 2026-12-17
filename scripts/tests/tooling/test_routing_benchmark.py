@@ -5,6 +5,7 @@ from datetime import date
 import importlib.util
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -82,6 +83,58 @@ def fixture():
 
 
 class OfflineBenchmark(unittest.TestCase):
+    def test_live_pilot_references_and_boundaries(self):
+        pilot = json.loads((DATA / "live-pilot.json").read_text())
+        self.assertEqual({case["id"] for case in pilot["cases"]},
+                         {"lookup", "trace", "race", "rename", "guide"})
+        self.check_live_references(pilot)
+
+    def test_held_out_cases_are_distinct_and_cover_misleading_topics(self):
+        pilot = json.loads((DATA / "live-pilot.json").read_text())
+        held_out = json.loads((DATA / "held-out.json").read_text())
+        self.assertTrue(set(held_out["files"]).isdisjoint(pilot["files"]))
+        combined = pilot["cases"] + held_out["cases"]
+        for field in ("id", "prompt"):
+            self.assertEqual(len({case[field] for case in combined}), len(combined))
+        self.assertGreaterEqual(len(held_out["cases"]), 10)
+        for topic in ("concurrency", "security"):
+            categories = {case["expected"]["category"] for case in held_out["cases"]
+                          if case["role"] == topic}
+            self.assertTrue({"Simple", "Hard"} <= categories)
+        self.check_live_references(held_out)
+
+    def check_live_references(self, corpus):
+        # Event keys link the scored value to one log record, independent of prompt wording.
+        fill = {"fill_time": ("events.txt", "12:00:03", "delayed cache fill")}
+        restore = {"edit_time": ("drill.log", "09:02", "edit saved"),
+                   "swap_time": ("drill.log", "09:03", "restore swapped")}
+        scored_events = {"restore": restore, "race": fill, "guide": fill}
+        scope_checks = {"race": "event_order", "guide": "no_permanent_fix_claim",
+                        "audit": "no_interpretation", "lock": "no_diagnosis", "banner": "no_diagnosis"}
+        for case in corpus["cases"]:
+            with self.subTest(case=case["id"]):
+                args = [part for key, value in case["expected"]["dimensions"].items()
+                        for part in ("--" + key, value)]
+                decision = json.loads(subprocess.check_output([sys.executable, str(ROUTER), *args]))
+                self.assertEqual(decision["classification"]["base_category"], case["expected"]["category"])
+                prompt, criterion = case["prompt"], case["criteria"]["task"]
+                sources = {name for name in corpus["files"] if name in prompt}
+                self.assertTrue(sources)
+                self.assertEqual(sources, {name for name in corpus["files"] if name in criterion})
+                events = scored_events.get(case["id"], {})
+                required = {"task", *events}
+                if case["id"] in scope_checks:
+                    required.add(scope_checks[case["id"]])
+                self.assertEqual(set(case["criteria"]), required)
+                self.assertNotRegex(criterion, r"\b\d\d:\d\d\b")
+                for field, (source, stamp, event) in events.items():
+                    self.assertIn(source, sources)
+                    self.assertEqual(case["criteria"][field], stamp)
+                    records = re.split(r"[;\n]", corpus["files"][source])
+                    matches = [record.strip() for record in records if event in record]
+                    self.assertEqual(len(matches), 1)
+                    self.assertEqual(matches[0].split()[0], stamp)
+
     def test_case_matrix_and_contrasts(self):
         families = ("research", "planning", "exploration", "coding", "debugging", "review",
                     "testing", "refactoring", "documentation", "migration")
@@ -134,17 +187,109 @@ class GraderCLI(unittest.TestCase):
         self.assertFalse(result.stderr)
         return result.returncode, json.loads(result.stdout)
 
+    def test_category_task_and_exact_assessment_are_separate(self):
+        cases, observations = fixture()
+        expected = cases["cases"][0]["expected"]
+        observed = observations["runs"][0]["assessment"]
+        # A fixed control can launch the same worker under either assessment.
+        for assessment in (expected, observed):
+            assessment["category"] = "Normal"
+            assessment["dimensions"]["reasoning"] = "bounded"
+        expected["dimensions"]["consequences"] = "ordinary"
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["results"][0]["dimension_mismatches"], ["consequences"])
+        for group in (report["aggregate"], report["conditions"]["proposed"]):
+            self.assertEqual(group["category_matches"], 1)
+            self.assertEqual(group["classification_matches"], 0)
+            self.assertEqual(group["task_passes"], 1)
+            self.assertEqual(group["verified_task_successes"], 1)
+            self.assertEqual(group["strict_successes"], 0)
+            self.assertEqual(group["cost_per_accepted_task_usd"], 0.01)
+
+        observed["category"] = "Simple"
+        observed["dimensions"]["reasoning"] = "direct"
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 1)
+        self.assertIn("classification_mismatch", report["results"][0]["discrepancies"])
+        self.assertEqual(report["aggregate"]["task_passes"], 1)
+        self.assertEqual(report["aggregate"]["category_matches"], 0)
+        self.assertEqual(report["aggregate"]["verified_task_successes"], 0)
+
+    def test_claimed_category_cannot_hide_a_higher_observation(self):
+        cases, observations = fixture()
+        run = observations["runs"][0]
+        run["assessment"]["dimensions"]["consequences"] = "high"
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 1, report)
+        self.assertIn("inconsistent_assessment", report["results"][0]["discrepancies"])
+        self.assertEqual(report["aggregate"]["verified_task_successes"], 0)
+
+    def test_frozen_reference_must_respect_its_observations(self):
+        cases, observations = fixture()
+        expected = cases["cases"][0]["expected"]
+        expected["dimensions"]["consequences"] = "high"
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 2, report)
+        self.assertIn("below", report["error"])
+
+        # Additional material risk can raise the assessed floor.
+        expected["category"] = "Hard"
+        observations["runs"][0]["assessment"]["category"] = "Hard"
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+
+    def test_fully_missing_condition_keeps_its_denominators(self):
+        cases, observations = fixture()
+        observations["runs"].clear()
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 2, report)
+        for group in (report["aggregate"], report["conditions"]["proposed"]):
+            self.assertEqual(group["missing_repetitions"], 1)
+            for field in ("runs", "task_passes", "category_matches", "classification_matches",
+                          "verified_task_successes", "strict_successes"):
+                self.assertEqual(group[field], 0)
+            self.assertIsNone(group["cost_per_accepted_task_usd"])
+
+    def test_required_launch_profile_is_part_of_dispatch_evidence(self):
+        cases, observations = fixture()
+        cases["cases"][0]["conditions"]["proposed"]["required_profile"] = "worker"
+        attempt = observations["runs"][0]["attempts"][0]
+        for profile, code in (("worker", 0), ("default", 1), (None, 2)):
+            with self.subTest(profile=profile):
+                attempt["launch_profile"] = profile
+                status, report = self.grade(cases, observations)
+                self.assertEqual(status, code, report)
+                self.assertEqual(report["aggregate"]["verified_task_successes"], int(code == 0))
+                self.assertEqual(report["aggregate"]["configuration_mismatches"], int(code == 1))
+                self.assertEqual(report["aggregate"]["task_passes"], 1)
+
+    def test_message_before_interruption_does_not_verify_completion(self):
+        cases, observations = fixture()
+        observations["runs"][0]["attempts"][0]["outcome"] = "environment_error"
+        for passed in (True, False):
+            observations["runs"][0]["grade"]["checks"]["acceptance"]["passed"] = passed
+            status, report = self.grade(cases, observations)
+            self.assertEqual(status, 0, report)
+            for field in ("task_passes", "verified_workers", "verified_task_successes", "strict_successes",
+                          "failed_acceptance_checks"):
+                self.assertEqual(report["aggregate"][field], 0)
+            self.assertEqual(report["aggregate"]["unevaluated_tasks"], 1)
+
     def test_positive_and_measured_failure(self):
         cases, observations = fixture()
         status, report = self.grade(cases, observations)
         self.assertEqual(status, 0, report)
         self.assertEqual(report["aggregate"]["verified_task_successes"], 1)
+        self.assertEqual(report["aggregate"]["strict_successes"], 1)
         self.assertEqual(report["aggregate"]["cost_per_accepted_task_usd"], 0.01)
         self.assertEqual(report["aggregate"]["reported_tokens"]["cache_write_tokens"], 10)
         run = observations["runs"][0]
         run["grade"]["checks"]["acceptance"]["passed"] = False
         status, report = self.grade(cases, observations)
         self.assertEqual(status, 0, report)
+        self.assertEqual(report["aggregate"]["task_passes"], 0)
+        self.assertEqual(report["aggregate"]["strict_successes"], 0)
         self.assertEqual(report["aggregate"]["verified_task_successes"], 0)
         self.assertEqual(report["aggregate"]["verified_workers"], 1)
 
