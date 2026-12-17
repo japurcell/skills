@@ -525,10 +525,20 @@ def main(argv: list[str] | None = None) -> int:
             server.editor = editor
             server.authority = f"127.0.0.1:{server.server_port}"
             server.origin = f"http://{server.authority}"
+            if not args.no_open:
+                try:
+                    if not webbrowser.open(server.origin):
+                        raise webbrowser.Error("The default browser did not open.")
+                except (OSError, webbrowser.Error) as error:
+                    offline = " --offline" if args.offline else ""
+                    print(
+                        f"Could not open the browser: {error}\n"
+                        "Relaunch from the repository root and open the new URL it prints:\n"
+                        f"  python3 scripts/edit-model-catalog.py --no-open{offline}",
+                        file=sys.stderr,
+                    )
+                    return 1
             print(server.origin, flush=True)
-            if not args.no_open and not webbrowser.open(server.origin):
-                print("Could not open the browser. Open the printed URL manually.", file=sys.stderr)
-                return 1
             editor.start_updates()
             try:
                 server.serve_forever()
@@ -536,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
                 editor.update_stop.set()
     except KeyboardInterrupt:
         return 130
-    except (OSError, ImportError, webbrowser.Error) as error:
+    except (OSError, ImportError) as error:
         print(f"Cannot start the catalog editor: {error}", file=sys.stderr)
         return 1
     return 0

@@ -153,6 +153,28 @@ class EditorTest(unittest.TestCase):
             self.assertIsNone(conflict["action"])
         self.assertEqual(self.catalog.read_bytes(), self.original)
 
+    def test_browser_failure_instructs_manual_relaunch(self):
+        self.env["PYTHONPATH"] = str(self.home)
+        for behavior, detail in (("return False", None), ('raise Error("browser offline")', "browser offline")):
+            for flags in ([], ["--offline"]):
+                with self.subTest(behavior=behavior, flags=flags):
+                    (self.home / "webbrowser.py").write_text(
+                        f"class Error(Exception): pass\ndef open(url): {behavior}\n",
+                        encoding="utf-8",
+                    )
+                    result = subprocess.run(
+                        [sys.executable, str(self.checkout / LAUNCHER), *flags],
+                        cwd=self.home, env=self.env, capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    command = "python3 scripts/edit-model-catalog.py --no-open"
+                    self.assertIn(" ".join([command, *flags]) + "\n", result.stderr)
+                    if detail:
+                        self.assertIn(detail, result.stderr)
+        with self.launch() as url:
+            self.assertEqual(exchange(url, "/")[0], 200)
+
     def test_help_without_router_and_exit_on_misuse(self):
         (self.checkout / ROUTER / "scripts/route.py").unlink()
         for flag, status in (("--help", 0), ("--unexpected", 2)):
@@ -258,9 +280,15 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
 
     def test_simulator_reports_rejected_effort_for_a_model_eligible_in_another_category(self):
+        model = "gpt-6.2-sol"
+        catalog = json.loads(self.original)
+        # Exercise distinct Normal and Hard efforts regardless of the shipped policy.
+        for category, effort in (("Normal", "medium"), ("Hard", "high")):
+            entry = next(item for item in catalog["categories"][category]["models"] if item["id"] == model)
+            entry["effort"] = effort
+        self.catalog.write_text(json.dumps(catalog), encoding="utf-8")
         with self.launch() as url:
             token, saved = get_catalog(url)
-            model = "gpt-6.2-sol"
             request = {"task": {"previous_category": "Normal", "failed_model": model,
                                 "failed_effort": "medium", "failure": {"unsupported_effort": True}}}
             status, _, preview = post(url, token, "preview", {"draft": saved["catalog"], "request": request})

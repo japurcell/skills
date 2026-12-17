@@ -47,7 +47,7 @@ class TestTestAll(unittest.TestCase):
         bin_dir.mkdir()
         (bin_dir / "bash").symlink_to(shutil.which("bash"))
         (bin_dir / "python3").symlink_to(sys.executable)
-        for tool in ("git", "jq"):
+        for tool in ("git", "jq", "node"):
             path = bin_dir / tool
             path.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
             path.chmod(0o755)
@@ -91,6 +91,7 @@ class TestTestAll(unittest.TestCase):
         result = self.run_without_dependencies("--help")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--list", result.stdout)
+        self.assertIn("Node.js (node)", result.stdout)
         self.assertIn("143 SIGTERM", result.stdout)
         self.assertEqual(result.stderr, "")
 
@@ -340,6 +341,16 @@ class TestTestAll(unittest.TestCase):
         self.assertIn("exit 141", result.stderr)
         self.assertIn("RUN python3 scripts/tests/runner/test_test_all.py", result.stderr)
         self.assertIn("Suites:", result.stderr)
+
+    def test_missing_node_stops_before_running_suites(self):
+        root, env = self.fixture()
+        (Path(env["PATH"]) / "node").unlink()
+        result = self.run_fixture(root, env)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("Node.js (node)", result.stderr)
+        self.assertIn("PATH", result.stderr)
+        self.assertNotIn("RUN ", result.stderr)
 
     def test_missing_suite_is_a_preflight_error(self):
         root, env = self.fixture()
