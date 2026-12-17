@@ -13,47 +13,57 @@
           "runner": "local",
           "cmd": [
             "python3",
-            "skills/default/subagent-model-router/scripts/route.py",
-            "--validate-catalog"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m1",
+            "catalog"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         },
         {
           "id": "route",
           "runner": "local",
           "cmd": [
             "python3",
-            "skills/default/subagent-model-router/scripts/test_route.py"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m1",
+            "route"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         },
         {
           "id": "catalog-evals",
           "runner": "local",
           "cmd": [
             "python3",
-            "skills/default/subagent-model-router/evals/test_route.py"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m1",
+            "catalog-evals"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         },
         {
           "id": "red",
           "runner": "local",
           "cmd": [
             "python3",
-            "scripts/tests/tooling/test_catalog_contract.py",
-            "--baseline"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m1",
+            "red"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         },
         {
           "id": "old-skill-evidence",
           "runner": "manual",
-          "description": "Executor records the five matched Codex Luna runs, raw observations, and intended failures from baseline on this milestone revision. See plan section 1. Missing evidence holds candidate work."
+          "description": "Executor verifies all five Codex Luna baseline trials against the original prompts, runtime hashes, fixtures and raw traces from the comparison revision 6b27f3aea2482476ffdab734087c0de0ccd25cc8. Record the current inspection SHA and original trial provenance separately. Rerun missing or inconclusive trials on the pinned export. See plan section 1."
         }
       ]
     },
@@ -69,34 +79,39 @@
           "runner": "local",
           "cmd": [
             "python3",
-            "scripts/tests/tooling/test_catalog_contract.py",
-            "--compare",
-            "scripts/tests/tooling/model_routing/candidate"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m2",
+            "compare"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         },
         {
           "id": "catalog",
           "runner": "local",
           "cmd": [
             "python3",
-            "skills/default/subagent-model-router/scripts/route.py",
-            "--validate-catalog"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m2",
+            "catalog"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         },
         {
           "id": "candidate-valid",
           "runner": "local",
           "cmd": [
             "python3",
-            "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
-            "--validate-catalog"
+            "brain/plans/model-catalog-editor/replay.py",
+            "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+            "m2",
+            "candidate-valid"
           ],
           "cwd": ".",
-          "timeout_seconds": 300
+          "timeout_seconds": 330
         }
       ]
     },
