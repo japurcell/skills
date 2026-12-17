@@ -43,9 +43,9 @@ function identityCollision(draft, id, previous) {
 
 function restorationFacts(record) {
   const {display_name, provider, family, efforts, effort_evidence, effort_eligibility,
-    eligibility, routing_policy, rates} = record;
+    eligibility, routing_policy, rates, aliases} = record;
   return Object.fromEntries(Object.entries({display_name, provider, family, efforts, effort_evidence,
-    effort_eligibility, eligibility, routing_policy, rates}).filter(([, value]) => value !== undefined));
+    effort_eligibility, eligibility, routing_policy, rates, aliases}).filter(([, value]) => value !== undefined));
 }
 
 function applyAction(draft, action) {
@@ -348,8 +348,7 @@ function priceDetails(id, link = false) {
   ];
 }
 
-const priceTooltip = el("div", {class: "price-tooltip", id: "price-tooltip", role: "tooltip", hidden: ""});
-document.body.append(priceTooltip);
+let priceTooltip;
 let tooltipTrigger;
 
 function hidePriceDetail() {
@@ -595,7 +594,7 @@ function openPicker(lane) {
     }, {class: "primary"}))] : [el("p", {}, "Every active model is already assigned to this category.")]);
 }
 
-const narrowInspector = matchMedia("(max-width: 1000px)");
+let narrowInspector;
 function syncInspectorModal() {
   const modal = narrowInspector.matches && !$("#inspector").hidden;
   $("#board-panel").inert = modal;
@@ -603,8 +602,6 @@ function syncInspectorModal() {
   $("#inspector").setAttribute("aria-modal", String(modal));
   $("#inspector").setAttribute("role", modal ? "dialog" : "complementary");
 }
-
-narrowInspector.addEventListener("change", syncInspectorModal);
 
 function closeInspector(restoreFocus = true) {
   if ($("#inspector").hidden) return;
@@ -1112,12 +1109,6 @@ function startDiscovery() {
   discoveryPoll = setInterval(() => refreshSources(false), 60 * 60 * 1000);
 }
 
-window.addEventListener("pagehide", () => {
-  clearInterval(discoveryPoll);
-  clearTimeout(discoveryTimer);
-  discoveryCompare?.abort();
-});
-
 function queueDiscovery(delay = 180) {
   clearTimeout(discoveryTimer);
   discoveryTimer = setTimeout(() => loadDiscovery({
@@ -1530,93 +1521,108 @@ function openSimulator() {
   form.requestSubmit();
 }
 
-$("#simulate").addEventListener("click", openSimulator);
-$("#workload").addEventListener("click", openWorkload);
-document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
-  view = {...view, comparison_mode: button.dataset.mode};
-  renderPreferences();
-  renderBoard();
-  persistView();
-}));
-window.addEventListener("resize", positionPriceDetail);
-window.addEventListener("scroll", positionPriceDetail, {capture: true, passive: true});
+function startBrowser() {
+  priceTooltip = el("div", {class: "price-tooltip", id: "price-tooltip", role: "tooltip", hidden: ""});
+  document.body.append(priceTooltip);
+  narrowInspector = matchMedia("(max-width: 1000px)");
+  narrowInspector.addEventListener("change", syncInspectorModal);
 
-$("#search").addEventListener("input", () => renderBoard());
-$("#filter").addEventListener("click", () => {
-  const area = $("#filters");
-  area.hidden = !area.hidden;
-  $("#filter").setAttribute("aria-expanded", String(!area.hidden));
-  if (!area.hidden) renderFilters();
-});
-$("#theme").addEventListener("click", () => {
-  const themes = ["system", "light", "dark"];
-  view = {...view, theme: themes[(themes.indexOf(view.theme) + 1) % themes.length]};
-  renderPreferences();
-  if (token) persistView();
-});
-$("#undo").addEventListener("click", () => travel(before, after, "Undid the last draft action."));
-$("#redo").addEventListener("click", () => travel(after, before, "Redid the draft action."));
-$("#updates").addEventListener("click", showUpdates);
-$("#add").addEventListener("click", () => openInspector());
-$("#review").addEventListener("click", reviewDraft);
-$("#issues").addEventListener("click", () => showDialog("Catalog validation",
-  preview?.issues?.length ? [issueList(preview.issues)] : [el("p", {}, preview?.failed ? "Validation failed. Retry to check the draft." :
-    preview ? "No validation issues. New memberships inherit their category effort. Unassigned models are never selected automatically." :
-      "Checking the catalog…"), preview?.failed ? button("Retry validation", () => {
-        closeDialog();
-        lastPreview = requestPreview();
-      }) : el("span")]));
-$("#retired").addEventListener("click", showRetired);
-$("#discard").addEventListener("click", () => confirmAction("Discard draft?", "Return to the last saved catalog.", "Discard draft", () => {
-  closeInspector(false);
-  draft = base;
-  before.length = after.length = 0;
-  conflict = conflictCatalog = undefined;
-  needsReload = false;
-  refreshDraft();
-  announce("Draft discarded.");
-  $("#search").focus();
-}));
-$("#dialog").addEventListener("cancel", event => {
-  event.preventDefault();
-  if (!saving) closeDialog();
-});
-window.addEventListener("beforeunload", event => {
-  if (!dirty()) return;
-  event.preventDefault();
-  event.returnValue = "";
-});
-document.addEventListener("keydown", event => {
-  const inspector = $("#inspector");
-  if (event.key === "Tab" && narrowInspector.matches && !inspector.hidden && !$("#dialog").open) {
-    const controls = [...inspector.querySelectorAll("button, select, textarea, input, a[href]")]
-      .filter(control => !control.disabled && control.getClientRects().length);
-    const boundary = event.shiftKey ? controls[0] : controls.at(-1);
-    if (event.target === boundary) {
-      event.preventDefault();
-      (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
-    }
-  }
-  if (event.key === "Escape") {
-    if (tooltipTrigger) hidePriceDetail();
-    else if (drag) cancelDrag();
-    else if (!$("#dialog").open) closeInspector();
-  }
-  if ($("#dialog").open || event.target.closest("input, textarea, select, [contenteditable]")) return;
-  if (event.key === "/" && !$("#toolbar").hidden && $("#inspector").hidden) {
-    event.preventDefault();
+  window.addEventListener("pagehide", () => {
+    clearInterval(discoveryPoll);
+    clearTimeout(discoveryTimer);
+    discoveryCompare?.abort();
+  });
+
+  $("#simulate").addEventListener("click", openSimulator);
+  $("#workload").addEventListener("click", openWorkload);
+  document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
+    view = {...view, comparison_mode: button.dataset.mode};
+    renderPreferences();
+    renderBoard();
+    persistView();
+  }));
+  window.addEventListener("resize", positionPriceDetail);
+  window.addEventListener("scroll", positionPriceDetail, {capture: true, passive: true});
+
+  $("#search").addEventListener("input", () => renderBoard());
+  $("#filter").addEventListener("click", () => {
+    const area = $("#filters");
+    area.hidden = !area.hidden;
+    $("#filter").setAttribute("aria-expanded", String(!area.hidden));
+    if (!area.hidden) renderFilters();
+  });
+  $("#theme").addEventListener("click", () => {
+    const themes = ["system", "light", "dark"];
+    view = {...view, theme: themes[(themes.indexOf(view.theme) + 1) % themes.length]};
+    renderPreferences();
+    if (token) persistView();
+  });
+  $("#undo").addEventListener("click", () => travel(before, after, "Undid the last draft action."));
+  $("#redo").addEventListener("click", () => travel(after, before, "Redid the draft action."));
+  $("#updates").addEventListener("click", showUpdates);
+  $("#add").addEventListener("click", () => openInspector());
+  $("#review").addEventListener("click", reviewDraft);
+  $("#issues").addEventListener("click", () => showDialog("Catalog validation",
+    preview?.issues?.length ? [issueList(preview.issues)] : [el("p", {}, preview?.failed ? "Validation failed. Retry to check the draft." :
+      preview ? "No validation issues. New memberships inherit their category effort. Unassigned models are never selected automatically." :
+        "Checking the catalog…"), preview?.failed ? button("Retry validation", () => {
+          closeDialog();
+          lastPreview = requestPreview();
+        }) : el("span")]));
+  $("#retired").addEventListener("click", showRetired);
+  $("#discard").addEventListener("click", () => confirmAction("Discard draft?", "Return to the last saved catalog.", "Discard draft", () => {
+    closeInspector(false);
+    draft = base;
+    before.length = after.length = 0;
+    conflict = conflictCatalog = undefined;
+    needsReload = false;
+    refreshDraft();
+    announce("Draft discarded.");
     $("#search").focus();
-  }
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !readOnly) {
+  }));
+  $("#dialog").addEventListener("cancel", event => {
     event.preventDefault();
-    if (event.shiftKey) travel(after, before, "Redid the draft action.");
-    else travel(before, after, "Undid the last draft action.");
-  }
-});
+    if (!saving) closeDialog();
+  });
+  window.addEventListener("beforeunload", event => {
+    if (!dirty()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  document.addEventListener("keydown", event => {
+    const inspector = $("#inspector");
+    if (event.key === "Tab" && narrowInspector.matches && !inspector.hidden && !$("#dialog").open) {
+      const controls = [...inspector.querySelectorAll("button, select, textarea, input, a[href]")]
+        .filter(control => !control.disabled && control.getClientRects().length);
+      const boundary = event.shiftKey ? controls[0] : controls.at(-1);
+      if (event.target === boundary) {
+        event.preventDefault();
+        (event.shiftKey ? controls.at(-1) : controls[0])?.focus();
+      }
+    }
+    if (event.key === "Escape") {
+      if (tooltipTrigger) hidePriceDetail();
+      else if (drag) cancelDrag();
+      else if (!$("#dialog").open) closeInspector();
+    }
+    if ($("#dialog").open || event.target.closest("input, textarea, select, [contenteditable]")) return;
+    if (event.key === "/" && !$("#toolbar").hidden && $("#inspector").hidden) {
+      event.preventDefault();
+      $("#search").focus();
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z" && !readOnly) {
+      event.preventDefault();
+      if (event.shiftKey) travel(after, before, "Redid the draft action.");
+      else travel(before, after, "Undid the last draft action.");
+    }
+  });
 
-for (const [selector, name] of Object.entries({
-  "#theme": "theme", "#updates span": "updates", "#undo": "undo", "#redo": "redo",
-  "#review span": "check", "#filter span": "filter", "#add span": "add", "#simulate span": "play",
-})) $(selector).replaceChildren(icon(name));
+  for (const [selector, name] of Object.entries({
+    "#theme": "theme", "#updates span": "updates", "#undo": "undo", "#redo": "redo",
+    "#review span": "check", "#filter span": "filter", "#add span": "add", "#simulate span": "play",
+  })) $(selector).replaceChildren(icon(name));
 
-init();
+  init();
+}
+
+if (typeof document !== "undefined") startBrowser();

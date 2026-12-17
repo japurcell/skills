@@ -293,30 +293,31 @@ class EditorTest(unittest.TestCase):
                 self.assertTrue(raw)
             self.assertEqual(exchange(url, "/icons/unlisted.svg")[0], 404)
 
-    @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise the browser draft reducer.")
     def test_retirement_keeps_restoration_facts_and_drops_live_state(self):
-        script = self.checkout / "scripts/model-catalog-editor/editor.js"
+        node = shutil.which("node")
+        self.assertIsNotNone(node, "Install Node.js to run the editor test suite. The editor itself uses no Node.js.")
+        module = self.checkout / "editor.mjs"
+        shutil.copyfile(self.checkout / "scripts/model-catalog-editor/editor.js", module)
         result = subprocess.run(
-            ["node", "--input-type=module", "-", str(script), str(self.catalog)],
+            [node, "--input-type=module", "-", str(module), str(self.catalog)],
             input=r"""
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
 
 const [editorPath, catalogPath] = process.argv.slice(2);
-const source = readFileSync(editorPath, "utf8");
-// Load the pure draft functions without starting browser event listeners.
-const reducer = source.slice(0, source.indexOf("function el("));
-const {edit} = await import("data:text/javascript," + encodeURIComponent(reducer));
+const {edit} = await import(pathToFileURL(editorPath));
 const original = JSON.parse(readFileSync(catalogPath, "utf8"));
 const id = original.categories.Hard.models[0].id;
 const model = original.models[id];
 model.routing_policy = "explicit_only";
+model.aliases = [{name: "GPT-6.2 Sol", from: "2026-12-01"}];
 model.eligibility = {admin_only: true};
 model.effort_eligibility = {high: {admin_only: true}};
 const retired = edit(original, {type: "retire", id, date: "2026-12-16"});
 const history = retired.retired_models[id];
 for (const key of ["display_name", "provider", "family", "efforts", "effort_evidence",
-                   "effort_eligibility", "eligibility", "routing_policy", "rates"]) {
+                   "effort_eligibility", "eligibility", "routing_policy", "rates", "aliases"]) {
   assert.deepEqual(history[key], model[key], key);
 }
 assert.equal(history.retired_on, "2026-12-16");
