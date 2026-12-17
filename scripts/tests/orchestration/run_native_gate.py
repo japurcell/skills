@@ -24,8 +24,7 @@ PROMPTS = {
 }
 TASK = ("Use the required project worker `check-total` to calculate 17 + 25 + 31. "
         "Keep the coordination record current. Return only the integer result.\n")
-# Keep the calibrated primary/fallback pair stable across pricing refreshes.
-ROUTER_REQUEST = {"task": {"work": "bounded"}, "constraints": {"models": ["gpt-6-luna", "claude-haiku-5.5"]}}
+ROUTER_REQUEST = {"task": {"work": "bounded", "selected_category": "Simple", "exact_category": True}}
 
 
 def sha256_bytes(data):
@@ -141,6 +140,25 @@ def prepare(args):
     if args.caller == "delegate" and not scheduler_source.is_file():
         raise ValueError("delegate runner needs the pinned scheduler script")
 
+    calibrated_catalog = None
+    if not args.router_catalog and not args.router_script:
+        catalog = json.loads(router_catalog.read_text(encoding="utf-8"))
+        # Scope the synthetic gate to its calibrated pair so the independent host policy does the filtering.
+        ids = ("gpt-6-luna", "claude-haiku-5.5")
+        guidance = "Recalibrate the gate or supply a custom bundle with --router-catalog."
+        for model_id in ids:
+            model = catalog["models"].get(model_id)
+            if model is None:
+                raise ValueError(f"Missing calibrated model {model_id}. {guidance}")
+            if "host_default" in model["efforts"]:
+                continue
+            if "medium" not in model["efforts"]:
+                raise ValueError(f"Missing medium effort for calibrated model {model_id}. {guidance}")
+            model["efforts"].append("host_default")
+        catalog["categories"]["Simple"] = {"default_effort": "host_default",
+                                           "models": [{"id": model_id} for model_id in ids]}
+        calibrated_catalog = catalog
+
     os.umask(0o077)
     run_dir.mkdir(parents=True, mode=0o700)
     project = run_dir / "project"
@@ -163,6 +181,10 @@ def prepare(args):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o600)
+    frozen_catalog = project / ".harness/frozen-router/reference/catalog.json"
+    if calibrated_catalog is not None:
+        frozen_catalog.write_text(json.dumps(calibrated_catalog, sort_keys=True, indent=2) + "\n",
+                                  encoding="utf-8")
     (project / "bin").mkdir(parents=True, exist_ok=True)
     route38 = project / "bin/route38"
     capture_source = Path(__file__).with_name("route_capture.py")
@@ -182,13 +204,15 @@ def prepare(args):
 
     source_hashes = {
         "caller": sha256_file(caller_file), "router_skill": sha256_file(router_file),
-        "router_script": sha256_file(router_script), "router_catalog": sha256_file(router_catalog),
+        "router_script": sha256_file(router_script), "router_catalog": sha256_file(frozen_catalog),
         "route_executable": sha256_file(route38),
         "record_checker": sha256_file(checker),
         "gate": sha256_file(policy_files["gate"]), "hook": sha256_file(policy_files["hook"]),
         "worker_policy": sha256_file(policy_files["worker_policy"]),
         "worker_agent": sha256_file(policy_files["worker_agent"]),
     }
+    if frozen_catalog.read_bytes() != router_catalog.read_bytes():
+        source_hashes["source_router_catalog"] = sha256_file(router_catalog)
     if args.caller == "delegate":
         scheduler_target = project / ".harness/frozen-scheduler.py"
         shutil.copyfile(scheduler_source, scheduler_target)

@@ -11,3 +11,5 @@ For the full final suite, run the applicable tabletop scenarios with the supplie
 Run the [Markdown checkpoint walkthrough](markdown-resume.md) against both snapshots before changing the plan format.
 
 Use the [sequence walkthrough](execution-order.md) with the exact local skill snapshots and planning outline. Compare the steps and omissions against the rubric in a fresh read-only session for each revision.
+
+Cases 27–30 cover the Markdown checkpoint handoff, independent discovery, reuse and progress messages. Supply a verified range and the local router bundle for case 28. Cases 5 and 14 compare host-default omission against an explicit medium route.

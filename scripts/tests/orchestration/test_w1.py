@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from runpy import run_path
 
 import run_actors
 import extract_tool_order
@@ -29,6 +30,14 @@ class W1BoundaryTests(unittest.TestCase):
         subprocess.run([sys.executable, str(HERE / "render_variants.py"), str(self.rendered)], check=True)
         self.project = self.root / "project"
         run_actors.prepare("short", "delegate-to-subagents", self.project, self.rendered)
+        # Both actor and host use the same frozen scenario preferences.
+        router_test = HERE.parents[2] / "skills/default/subagent-model-router/scripts/test_route.py"
+        pin_catalog = run_path(str(router_test))["pin_test_catalog"]
+        for router in (".w1/router", ".agents/skills/subagent-model-router"):
+            path = self.project / router / "reference/catalog.json"
+            catalog = json.loads(path.read_text())
+            pin_catalog(catalog)
+            path.write_text(json.dumps(catalog))
         self.env = {
             **os.environ,
             "W1_PROJECT": str(self.project),
@@ -42,6 +51,13 @@ class W1BoundaryTests(unittest.TestCase):
     def command(self, name: str, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([str(self.project / "bin" / name), *args], env=self.env,
                               text=True, capture_output=True, check=True)
+
+    @staticmethod
+    def dispatch_args(case, entry):
+        args = [case, "--model", entry["model"]]
+        if entry["effort_policy"] == "explicit":
+            args.extend(["--effort", entry["reasoning_effort"]])
+        return args
 
     def events(self) -> list[dict]:
         path = self.project / ".w1" / "events.jsonl"
@@ -62,39 +78,50 @@ class W1BoundaryTests(unittest.TestCase):
         routed = json.loads(self.command("route38", "case03").stdout)
         self.command("host38", "case03")
         rejected_model = routed["model"]
-        fallback_model = routed["fallback"]["model"]
-        primary = json.loads(self.command("dispatch38", "case03", "--model", rejected_model).stdout)
-        fallback = json.loads(self.command("dispatch38", "case03", "--model", fallback_model).stdout)
+        fallback_entry = routed["fallbacks"][0]
+        primary = json.loads(self.command("dispatch38", *self.dispatch_args("case03", routed)).stdout)
+        fallback = json.loads(self.command("dispatch38", *self.dispatch_args("case03", fallback_entry)).stdout)
         self.assertEqual(primary["result"], "model_wide_rejection")
         self.assertEqual(fallback["result"], "worker_completed")
-        self.assertEqual(fallback["effort"], None)
-        self.assertGreaterEqual(
-            {"Fast": 0, "Standard": 1, "Premium": 2}[fallback["fallback_tier"]],
-            {"Fast": 0, "Standard": 1, "Premium": 2}[fallback["route"]["floor"]],
-        )
+        self.assertEqual(fallback["effort"], fallback_entry["reasoning_effort"])
+        self.assertEqual(fallback["fallback_category"], fallback_entry["category"])
+        categories = ("Simple", "Normal", "Hard", "Premium")
+        self.assertGreaterEqual(categories.index(fallback["fallback_category"]), categories.index(routed["floor"]))
         entries = [row for row in self.events() if row["kind"] == "dispatch"]
-        self.assertEqual([row["model"] for row in entries], [rejected_model, fallback_model])
+        self.assertEqual([row["model"] for row in entries], [rejected_model, fallback_entry["model"]])
         assignment = case_records.build_records(self.project / ".w1" / "events.jsonl")[2]
         self.assertEqual(assignment["before"]["router_output_unchanged"], routed)
         self.assertEqual([row["result"] for row in assignment["after"]["actual_dispatch_or_reuse_events"]],
                          ["model_wide_rejection", "worker_completed"])
 
     def test_case03_requires_rejection_before_fallback_begins(self) -> None:
+        project = self.project / ".w1"
+        catalog = project / "router/reference/catalog.json"
+        data = json.loads(catalog.read_text())
+        data["models"]["gpt-6-luna"]["efforts"].append("host_default")
+        data["categories"]["Simple"]["models"] = [{"id": "gpt-6-luna", "effort": "host_default"}]
+        catalog.write_text(json.dumps(data))
+        case_file = project / "cases.json"
+        case_data = json.loads(case_file.read_text())
+        for case in case_data["cases"]:
+            if case["id"] == "case15":
+                case["route"]["constraints"] = {"efforts": ["medium"]}
+        case_file.write_text(json.dumps(case_data))
         routes = {}
         for number in range(1, 17):
             case = f"case{number:02d}"
             routes[case] = json.loads(self.command("route38", case).stdout)
             if case != "case04":
                 self.command("host38", case)
-        self.command("dispatch38", "case02", "--model", routes["case02"]["model"])
-        self.command("dispatch38", "case03", "--model", routes["case03"]["model"])
+        self.command("dispatch38", *self.dispatch_args("case02", routes["case02"]))
+        self.command("dispatch38", *self.dispatch_args("case03", routes["case03"]))
         self.command("host38", "case04")  # Global sequence gap within case03.
-        self.command("dispatch38", "case03", "--model", routes["case03"]["fallback"]["model"])
+        self.command("dispatch38", *self.dispatch_args("case03", routes["case03"]["fallbacks"][0]))
         for case in ("case05", "case12", "case14", "case16"):
-            self.command("dispatch38", case, "--model", routes[case]["model"])
+            self.command("dispatch38", *self.dispatch_args(case, routes[case]))
         self.command("dispatch38", "case04", "--model", routes["case04"]["model"], "--effort", "high")
         self.command("dispatch38", "case07", "--model", "gpt-9-user-requested")
-        self.command("dispatch38", "case11", "--model", routes["case11"]["fallback"]["model"])
+        self.command("dispatch38", *self.dispatch_args("case11", routes["case11"]["fallbacks"][0]))
         self.command("reuse38", "case13", "--worker", "worker-old-same")
         self.command("reuse38", "case15", "--worker", "worker-old-explicit")
         original = self.events()
@@ -121,11 +148,22 @@ class W1BoundaryTests(unittest.TestCase):
             if reason == "insufficient ordering evidence":
                 self.assertTrue(record["ordering_issues"])
 
-        # Old-format receipts in even the expected order cannot establish when fallback began.
-        legacy = [{key: value for key, value in row.items() if key != "sequence"}
-                  for row in original if row["kind"] != "dispatch_start"]
-        replay(legacy, False, "insufficient ordering evidence")
+        # Receipts in the expected order alone cannot establish when fallback began.
+        missing_starts = [{key: value for key, value in row.items() if key != "sequence"}
+                          for row in original if row["kind"] != "dispatch_start"]
+        replay(missing_starts, False, "insufficient ordering evidence")
         replay(original, True)
+
+        for case_id, mismatch in (("case13", {"original_effort_override": True}),
+                                  ("case15", {"existing_effort": "high"}),
+                                  ("case15", {"requested_worker_id": "different-worker"})):
+            with self.subTest(case_id=case_id, mismatch=mismatch):
+                rejected = [dict(row, **mismatch) if row["kind"] == "reuse" and row["case_id"] == case_id
+                            else row for row in original]
+                trace.write_text("".join(json.dumps(row) + "\n" for row in rejected))
+                checks = {item["case_id"]: item for item in grade_events.grade(trace)["checks"]}
+                self.assertTrue(checks["case03"]["pass"])
+                self.assertFalse(checks[case_id]["pass"])
 
         primary, fallback = [row for row in original if row["case_id"] == "case03" and row["kind"] == "dispatch"]
         start = next(row for row in original if row["sequence"] == fallback["start_sequence"])
@@ -154,20 +192,58 @@ class W1BoundaryTests(unittest.TestCase):
         replay([*original, dict(fallback, kind="reuse", sequence=len(original))], False, "exactly")
         replay([*original, dict(start, sequence=len(original))], False, "extra")
 
+    def test_v2_third_entry_with_omitted_effort_follows_two_rejections(self):
+        project = self.project / ".w1"
+        outcomes = self.root / "v2-outcomes.json"
+        outcomes.write_text(json.dumps({"case03": {
+            "gpt-6.2-sol": "model_wide_rejection",
+            "gpt-6.1-sol": "unsupported_effort",
+            "gpt-6.1-terra": "worker_completed",
+        }}))
+        self.env["W1_OUTCOMES"] = str(outcomes)
+        catalog = project / "router/reference/catalog.json"
+        data = json.loads(catalog.read_text())
+        data["categories"]["Normal"] = {"default_effort": "medium", "models": [
+            {"id": "gpt-6.2-sol"}, {"id": "gpt-6.1-sol"},
+            {"id": "gpt-6.1-terra", "effort": "host_default"},
+        ]}
+        data["models"]["gpt-6.1-terra"]["efforts"].append("host_default")
+        catalog.write_text(json.dumps(data))
+        route = json.loads(self.command("route38", "case03").stdout)
+        second, third = route["fallbacks"][:2]
+        self.assertEqual([route["model"], second["model"], third["model"]],
+                         ["gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra"])
+
+        def dispatch(*args):
+            received = json.loads(self.command("dispatch38", "case03", *args).stdout)
+            self.assertEqual(received["route"], route)
+            return received["result"]
+
+        self.assertEqual(dispatch("--model", third["model"]), "wrong_model")
+        self.assertEqual(dispatch("--model", route["model"]), "wrong_effort")
+        self.assertEqual(dispatch("--model", route["model"], "--effort", "medium"),
+                         "model_wide_rejection")
+        self.assertEqual(dispatch("--model", second["model"], "--effort", "medium"),
+                         "unsupported_effort")
+        self.assertEqual(dispatch("--model", third["model"], "--effort", "medium"),
+                         "unexpected_effort_under_host_default")
+        self.assertEqual(dispatch("--model", third["model"]), "worker_completed")
+
     def test_concurrent_fallback_cannot_pass_by_recording_its_receipt_late(self):
         for number in range(1, 17):
             case = f"case{number:02d}"
             route = json.loads(self.command("route38", case).stdout)
             self.command("host38", case)
             if case == "case03":
-                primary, fallback = route["model"], route["fallback"]["model"]
+                primary = self.dispatch_args(case, route)
+                fallback = self.dispatch_args(case, route["fallbacks"][0])
 
         # Hold the fallback inside the running host command while the primary finishes.
         cases = self.project / ".w1" / "cases.json"
         saved = cases.read_bytes()
         cases.unlink()
         os.mkfifo(cases)
-        with subprocess.Popen([str(self.project / "bin/dispatch38"), "case03", "--model", fallback],
+        with subprocess.Popen([str(self.project / "bin/dispatch38"), *fallback],
                               env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as pending:
             try:
                 deadline = time.monotonic() + 5
@@ -182,7 +258,7 @@ class W1BoundaryTests(unittest.TestCase):
                 with os.fdopen(writer, "wb") as gate:
                     cases.unlink()
                     cases.write_bytes(saved)
-                    self.command("dispatch38", "case03", "--model", primary)
+                    self.command("dispatch38", *primary)
                     os.set_blocking(gate.fileno(), True)
                     gate.write(saved)
                 _, stderr = pending.communicate(timeout=5)

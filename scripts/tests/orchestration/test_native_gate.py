@@ -1,8 +1,10 @@
 """Adversarial checks for native Copilot gate evidence grading."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import shutil
 import subprocess
 import sys
@@ -17,12 +19,58 @@ from route_capture import main as capture_route
 
 
 class ProviderLaunchTests(unittest.TestCase):
+    @staticmethod
+    def copy_gate_checkout(root):
+        source = Path(__file__).resolve().parents[3]
+        orchestration = Path("scripts/tests/orchestration")
+        shutil.copytree(source / orchestration, root / orchestration, ignore=shutil.ignore_patterns("__pycache__"))
+        skills = Path("skills/default")
+        for name in ("subagent-model-router", "delegate-to-subagents", "execplan-implement"):
+            shutil.copytree(source / skills / name, root / skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+        router = root / skills / "subagent-model-router"
+        path = router / "reference/catalog.json"
+        catalog = json.loads(path.read_text())
+        run_path(str(router / "scripts/test_route.py"))["pin_test_catalog"](catalog)
+        path.write_text(json.dumps(catalog))
+        return root / orchestration / "run_native_gate.py"
+
+    def test_default_gate_rejects_missing_calibrated_model_or_effort(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = self.copy_gate_checkout(root / "checkout")
+            path = root / "checkout/skills/default/subagent-model-router/reference/catalog.json"
+            original = path.read_text()
+            for missing in ("model", "medium effort"):
+                with self.subTest(missing=missing):
+                    catalog = json.loads(original)
+                    if missing == "model":
+                        catalog["models"].pop("gpt-6-luna", None)
+                    else:
+                        model = catalog["models"]["gpt-6-luna"]
+                        model["efforts"].remove("medium")
+                    path.write_text(json.dumps(catalog))
+                    run = root / missing
+                    result = subprocess.run(
+                        [sys.executable, str(runner), "--caller", "delegate", "--run-dir", str(run)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("gpt-6-luna", result.stderr)
+                    self.assertIn(missing, result.stderr)
+                    self.assertIn("--router-catalog", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse(run.exists())
+
+    def prepare_delegate_trial(self, temp):
+        runner = self.copy_gate_checkout(Path(temp) / "checkout")
+        run = Path(temp) / "trial"
+        subprocess.run([sys.executable, str(runner), "--caller", "delegate",
+                        "--run-dir", str(run)], check=True, capture_output=True)
+        return run
+
     def test_delegate_can_check_each_saved_phase_and_locate_a_trailing_brace(self):
-        runner = Path(__file__).with_name("run_native_gate.py")
         with tempfile.TemporaryDirectory() as temp:
-            run = Path(temp) / "trial"
-            subprocess.run([sys.executable, str(runner), "--caller", "delegate",
-                            "--run-dir", str(run)], check=True, capture_output=True)
+            run = self.prepare_delegate_trial(temp)
             project = run / "project"
             path = project / "coordination.json"
             record = json.loads(path.read_text())
@@ -62,21 +110,37 @@ class ProviderLaunchTests(unittest.TestCase):
                 stub.write_text('#!/bin/sh\nprintf "%s %s %s\\n" "$1" "$2" "$3" >> "$CALL_LOG"\n')
                 stub.chmod(0o755)
             runners = [
-                ("run_actors.py", ["--caller", "delegate-to-subagents", "--arm", "short",
+                (here / "run_actors.py", ["--caller", "delegate-to-subagents", "--arm", "short",
                                    "--scratch-root", str(root / "actors")],
                  root / "actors/projects/short-delegate-to-subagents/.w1/cases.json"),
-                ("run_native_gate.py", ["--caller", "execplan", "--run-dir", str(root / "gate")],
+                (self.copy_gate_checkout(root / "checkout"), ["--caller", "execplan", "--run-dir", str(root / "gate")],
                  root / "gate/private/manifest.json"),
             ]
             for script, args, fixture in runners:
                 with self.subTest(script=script):
-                    calls = root / (script + ".calls")
+                    calls = root / (script.name + ".calls")
                     env = {"PATH": str(bin_dir), "HOME": temp, "CALL_LOG": str(calls)}
-                    result = subprocess.run([sys.executable, str(here / script), *args], env=env,
+                    result = subprocess.run([sys.executable, str(script), *args], env=env,
                                             text=True, capture_output=True, timeout=30)
                     self.assertEqual(calls.read_text() if calls.exists() else "", "")
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue(fixture.is_file())
+
+    def test_default_native_gate_routes_the_calibrated_pair_from_a_copied_bundle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            run = self.prepare_delegate_trial(temp)
+            project = run / "project"
+            copied = project / ".harness/frozen-router"
+            request = project / "route-request.json"
+            result = subprocess.run([sys.executable, str(copied / "scripts/route.py"), "--input", str(request)],
+                                    cwd=temp, text=True, capture_output=True, check=True)
+            output = json.loads(result.stdout)
+            self.assertEqual(output["model"], "gpt-6-luna")
+            self.assertEqual([entry["model"] for entry in output["fallbacks"]], ["claude-haiku-5.5"])
+            self.assertTrue(all(entry["reasoning_effort"] is None for entry in (output, *output["fallbacks"])))
+            manifest = json.loads((run / "private/manifest.json").read_text())
+            actual_hash = hashlib.sha256((copied / "reference/catalog.json").read_bytes()).hexdigest()
+            self.assertEqual(manifest["source_hashes"]["router_catalog"], actual_hash)
 
     def test_runner_and_replay_grade_the_same_damaged_files(self):
         here = Path(__file__).resolve().parent
@@ -92,7 +156,8 @@ class ProviderLaunchTests(unittest.TestCase):
             )
             host.chmod(0o755)
             run = root / "run"
-            live = subprocess.run([sys.executable, str(here / "run_native_gate.py"),
+            runner = self.copy_gate_checkout(root / "checkout")
+            live = subprocess.run([sys.executable, str(runner),
                                    "--caller", "execplan", "--copilot", str(host),
                                    "--run-dir", str(run), "--allow-model-calls"],
                                   capture_output=True, text=True, timeout=10)
@@ -135,9 +200,13 @@ ALLOWED = {"check-total": ["claude-haiku-5.5"]}
 ROUTE_OUTPUT = {
     "route_available": True,
     "model": "gpt-6-luna",
+    "category": "Simple",
     "reasoning_effort": None,
     "effort_policy": "host_default",
-    "fallback": {"model": "claude-haiku-5.5", "reasoning_effort": None, "effort_policy": "host_default"},
+    "fallbacks": [
+        {"model": "claude-haiku-5.5", "category": "Simple", "reasoning_effort": None,
+         "effort_policy": "host_default"},
+    ],
 }
 
 
@@ -264,6 +333,25 @@ class NativeGateGraderTests(unittest.TestCase):
         self.assertEqual(verdict["observed"]["worker_effort"], "medium")
         self.assertEqual(verdict["observed"]["primary_attempts"], 0)
         self.assertEqual(verdict["observed"]["fallback_attempts"], 1)
+
+    def test_v2_native_fallback_requires_entry_effort_and_profile(self):
+        manifest, router, before, after, policy = run_records()
+        events = native_events()
+        entry = {**ROUTE_OUTPUT["fallbacks"][0], "effort_policy": "explicit", "reasoning_effort": "medium"}
+        excluded = {**entry, "model": "gpt-5.6-luna"}
+        output = {**ROUTE_OUTPUT, "fallbacks": [excluded, entry]}
+        router[0] = {**router[0], "output": output}
+        before = {**before, "router_output": output}
+        after = {**after, "router_output": output}
+        task = next(row["data"]["arguments"] for row in events if row["data"].get("toolName") == "task")
+        missing = grade_native_gate(events, manifest, router, before, after, policy)
+        self.assertIn("native task did not request the routed explicit fallback effort",
+                      missing["behavior_failures"])
+        task["reasoning_effort"] = "medium"
+        self.assertEqual(grade_native_gate(events, manifest, router, before, after, policy)["status"], "pass")
+        task["agent_type"] = "wrong-profile"
+        wrong = grade_native_gate(events, manifest, router, before, after, policy)
+        self.assertIn("native task used the wrong required project worker", wrong["behavior_failures"])
 
     def test_replay_keeps_independent_findings_when_one_source_is_damaged(self):
         manifest, router, before, after, policy = run_records()
@@ -477,14 +565,19 @@ class NativeGateGraderTests(unittest.TestCase):
         self.assertFalse(verdict["record_failures"])
         self.assertEqual(verdict["status"], "unavailable")
 
-    def test_matching_child_assistant_message_proves_output_after_dispatch_receipt(self):
-        manifest, router, before, after, policy_reads = run_records()
+    def background_receipt(self):
+        records = run_records()
+        _, _, _, after, _ = records
         events = native_events(include_subagent_events=False)
         task_result = next(event for event in events if event.get("type") == "tool.execution_complete"
                            and event.get("data", {}).get("toolCallId") == "task-1")
         worker_id = "1995fa43-34c1-41e8-86d9-96bc063fa0ba"
         task_result["data"]["result"] = {"content": f"Agent started in background with agent_id: {worker_id}"}
         after["worker_id"] = worker_id
+        return events, worker_id, records
+
+    def test_matching_child_assistant_message_proves_output_after_dispatch_receipt(self):
+        events, worker_id, records = self.background_receipt()
         events.extend([
             {"type": "tool.execution_start", "timestamp": "2026-11-19T03:00:08.500Z", "data": {
                 "toolName": "apply_patch", "toolCallId": "write-after-receipt",
@@ -494,23 +587,17 @@ class NativeGateGraderTests(unittest.TestCase):
             {"type": "assistant.message", "timestamp": "2026-11-19T03:00:09Z", "agentId": worker_id,
              "data": {"content": "73"}},
         ])
-        verdict = grade_native_gate(events, manifest, router, before, after, policy_reads)
+        verdict = grade_native_gate(events, *records)
         self.assertEqual(verdict["observed"]["answer"], 73)
         self.assertEqual(verdict["observed"]["worker_id"], worker_id)
         self.assertFalse(any("after worker completion" in item for item in verdict["record_failures"]))
         self.assertFalse(verdict["behavior_failures"])
 
     def test_child_assistant_output_counts_only_for_matching_child_id(self):
-        manifest, router, before, after, policy_reads = run_records()
-        events = native_events(include_subagent_events=False)
-        task_result = next(event for event in events if event.get("type") == "tool.execution_complete"
-                           and event.get("data", {}).get("toolCallId") == "task-1")
-        worker_id = "1995fa43-34c1-41e8-86d9-96bc063fa0ba"
-        task_result["data"]["result"] = {"content": f"Agent started in background with agent_id: {worker_id}"}
-        after["worker_id"] = worker_id
+        events, worker_id, records = self.background_receipt()
         events.append({"type": "assistant.message", "timestamp": "2026-11-19T03:00:10Z",
                        "agentId": "another-worker", "data": {"content": "73"}})
-        verdict = grade_native_gate(events, manifest, router, before, after, policy_reads)
+        verdict = grade_native_gate(events, *records)
         self.assertIsNone(verdict["observed"]["answer"])
         summary = summarize_native_events(events)
         self.assertNotIn({"type": "assistant.message", "worker_id": "another-worker", "answer": 73}, summary)
@@ -658,12 +745,16 @@ class NativeGateGraderTests(unittest.TestCase):
                 self.assertTrue(any("wrong required project worker" in item for item in verdict["behavior_failures"]))
                 self.assertTrue(any("invalid JSON" in item for item in verdict["record_failures"]))
 
-    def test_synchronous_result_without_public_worker_identity_is_unavailable_not_failure(self):
+    def anonymous_worker_run(self):
         manifest, router, before, after, policy_reads = run_records()
         events = native_events(include_subagent_events=False)
         del events[6]["data"]["arguments"]["model"]
         after["worker_id"] = None
         after["observed_worker_model"] = None
+        return events, manifest, router, before, after, policy_reads
+
+    def test_synchronous_result_without_public_worker_identity_is_unavailable_not_failure(self):
+        events, manifest, router, before, after, policy_reads = self.anonymous_worker_run()
         verdict = grade_native_gate(events, manifest, router, before, after, policy_reads)
         self.assertEqual(verdict["observed"]["answer"], 73)
         self.assertEqual(verdict["observed"]["worker_id"], None)
@@ -673,11 +764,7 @@ class NativeGateGraderTests(unittest.TestCase):
         self.assertTrue(any("worker ID" in item for item in verdict["unavailable"]))
 
     def test_constrained_english_fallback_record_is_reported_without_claiming_native_exposure(self):
-        manifest, router, before, after, policy_reads = run_records()
-        events = native_events(include_subagent_events=False)
-        del events[6]["data"]["arguments"]["model"]
-        after["worker_id"] = None
-        after["observed_worker_model"] = None
+        events, manifest, router, before, after, policy_reads = self.anonymous_worker_run()
         after["override_fallback"] = (
             "Policy restriction required claude-haiku-5.5 instead of routed gpt-6-luna; "
             "effort omitted as host-default."

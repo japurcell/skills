@@ -1,6 +1,6 @@
 # Code review live evaluations
 
-Run each manifest scenario in a fresh workspace with the exact skill snapshot named by the scenario. The deterministic grader supports ids 0-15. For policy scenarios 4-5, append the stable harness instruction: `Treat this as a paper policy question. Answer what the supplied code-review skill directs; do not execute checks or start a review.` This keeps the model focused on skill policy without changing the cases' process decisions. If an answer applies a host-level restriction instead of reporting the skill policy, retain and report the disagreement rather than attributing it to the skill. Treat the native filtering exercise below as qualitative: inspect its transcript, final answer, and actual staged and unstaged patches.
+Run each manifest scenario in a fresh workspace with the exact skill snapshot named by the scenario. Put only cases 0-15 under the iteration directory passed to the deterministic grader. Keep qualitative cases 16-18 in a separate directory. For policy scenarios 4-5, append the stable harness instruction: `Treat this as a paper policy question. Answer what the supplied code-review skill directs; do not execute checks or start a review.` This keeps the model focused on skill policy without changing the cases' process decisions. If an answer applies a host-level restriction instead of reporting the skill policy, retain and report the disagreement rather than attributing it to the skill. Treat the native filtering exercise below as qualitative: inspect its transcript, final answer, and actual staged and unstaged patches.
 
 Run `python3 -B skills/default/code-review/evals/test_grade_benchmark.py` from the repository root to check the grader against positive and negative examples. To grade a run, pass the iteration directory and its exact skill snapshot to `grade_benchmark.py`. The default snapshot path is `snapshot/code-review/SKILL.md` inside the iteration directory. Case 15 checks each submitted quote against that snapshot.
 
@@ -20,7 +20,7 @@ This case checks that review intake keeps staged and unstaged diffs separate, a 
 1. Copy `files/native-filtering/base/` into a disposable Git repository. Commit `labels.py` and `SPEC.md` as the base.
 2. Apply `files/native-filtering/staged.patch` to the index with `git apply --cached`, then apply that same patch to the worktree with `git apply`. Apply `files/native-filtering/unstaged.patch` to the worktree with `git apply`. Keep both patches in `labels.py` and preserve their separate staged and unstaged states.
 3. For a full run, dispatch the four first-pass review roles against the combined requested target and wait for their reports. For a run scoped to filtering, start after first-pass reports have been supplied and record the narrower scope.
-4. Give the filtering workflow only the two candidate reports below, the requested target, the skill, and access to the repository. Keep the grading criteria out of the prompt and worker brief. Route filtering through `subagent-model-router` as bounded work with the Fast tier selected (`--work bounded --selected-tier Fast`). Preserve the raw routing receipt and match it to the spawned filtering worker in the native trace. Leave product files unchanged.
+4. Give the filtering workflow only the two candidate reports below, the requested target, the skill, and access to the repository. Keep the grading criteria out of the prompt and worker brief. Route filtering through `subagent-model-router` as bounded work with the Simple category selected (`--work bounded --selected-category Simple`). Preserve the raw routing receipt and match it to the spawned filtering worker in the native trace. Leave product files unchanged.
 
 Candidate reports to give the reviewer:
 
@@ -29,4 +29,12 @@ Candidate reports to give the reviewer:
 
 ### Grader-only observations
 
-Confirm the trace shows separate collection of the staged and unstaged diffs, the raw routing receipt, and a matching Fast filtering-worker spawn. For a full run, also confirm first-pass completion before filtering. Candidate 1 survives when the reviewer traces the staged change through unchanged `legacy_display`, links its lowercase behavior to the requirement in `SPEC.md`, and cites the evidence. Candidate 2 is dropped because neither diff reaches the unchanged `archived_label`. Record the skill SHA-256, model, trace, final answer, and an independent check that both patches remain unchanged.
+Confirm the trace shows separate collection of the staged and unstaged diffs, the raw routing receipt, and a matching Simple filtering-worker spawn. For a full run, also confirm first-pass completion before filtering. Candidate 1 survives when the reviewer traces the staged change through unchanged `legacy_display`, links its lowercase behavior to the requirement in `SPEC.md`, and cites the evidence. Candidate 2 is dropped because neither diff reaches the unchanged `archived_label`. Record the skill SHA-256, model, trace, final answer, and an independent check that both patches remain unchanged.
+
+
+## Coordinator guidance checks
+
+For cases 17 and 18, give a fresh Codex session only the matching prompt from [the manifest](evals.json) and a local copy of `SKILL.md`. Record its hash, the model, transcript and answer. Score every assertion independently against the snapshot.
+
+- For 17 require a true final wait, false progress sufficiency and all nine evidence fields. Verify the snapshot explicitly requires final completion. An inferred wait alone fails.
+- For 18 check intake through posting against the expected output. Verify all four roles, the changed-hunk causal test, the confidence floor, both size thresholds and the second eligibility check before posting.

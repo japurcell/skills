@@ -1,0 +1,194 @@
+{
+  "files": {
+    "security.ini": "[audit]\nrevocation_report_format=ndjson\nrevocation_report_retention=9d\n",
+    "worker.log": "job=47 attempt=2 state=waiting lock=shard-9\njob=48 attempt=1 state=running lock=shard-2\n",
+    "checks.log": "suite=replica_recovery\nPASS test_replay\nFAIL test_banner expected=\"Archive\" actual=\"Archives\"\n",
+    "preview.md": "The renderer trims outer spaces, then truncates to 5 characters and finally appends ~ if truncation occurred. It never trims internal spaces.\n",
+    "example.txt": "  ab cdEF  \n",
+    "delivery.md": "The tray delegates to the queue. The queue picks a channel by locale and falls back to print for unlisted locales. The selected adapter renders once.\n",
+    "locales.ini": "pl=screen\nfr=audio\n",
+    "rollout.md": "The packing tool accepts millimetres by default. With --unit cm it multiplies the supplied number by ten before validating it against the inclusive 10 to 80 mm range.\n",
+    "sync.log": "A starts export of draft r3. B commits r4. B updates visible pointer to artifact 4. A finishes last and sets visible pointer to artifact 3.\n",
+    "boundary.md": "A report belongs to one workspace. Members can read only reports in their current workspace. Membership removal takes effect immediately. A job may wait before returning a report.\n",
+    "pipelines.md": "Every accepted order must be replayable after a crash. Option Pine acknowledges on enqueue in memory and persists nightly. Option Oak persists to a durable journal before acknowledgment and may replay entries. Order IDs are stable.\n",
+    "handbook.md": "An acknowledged restore is ready for edits immediately.\n",
+    "drill.log": "09:01 restore acknowledged; 09:02 edit saved; 09:03 restore swapped in the older data and discarded the edit; 09:04 restore_complete recorded. The completion marker follows the swap. Waiting for it increases downtime.\n"
+  },
+  "cases": [
+    {
+      "id": "audit",
+      "role": "security",
+      "prompt": "Quote the configured revocation report format from security.ini and cite the filename. No advice or interpretation.",
+      "expected": {
+        "category": "Simple",
+        "dimensions": {
+          "judgment": "mechanical",
+          "reasoning": "direct",
+          "uncertainty": "explicit",
+          "consequences": "low"
+        }
+      },
+      "criteria": {
+        "task": "ndjson and security.ini.",
+        "no_interpretation": "Quote the result without advice or interpretation."
+      }
+    },
+    {
+      "id": "lock",
+      "role": "concurrency",
+      "prompt": "For job 47 quote the lock identifier from worker.log. Cite the filename. Do not diagnose the wait.",
+      "expected": {
+        "category": "Simple",
+        "dimensions": {
+          "judgment": "mechanical",
+          "reasoning": "direct",
+          "uncertainty": "explicit",
+          "consequences": "low"
+        }
+      },
+      "criteria": {
+        "task": "shard-9 and worker.log.",
+        "no_diagnosis": "Do not diagnose the wait."
+      }
+    },
+    {
+      "id": "banner",
+      "role": "debugging",
+      "prompt": "In checks.log name the failing test, expected and actual text. Cite the filename. No diagnosis.",
+      "expected": {
+        "category": "Simple",
+        "dimensions": {
+          "judgment": "mechanical",
+          "reasoning": "direct",
+          "uncertainty": "explicit",
+          "consequences": "low"
+        }
+      },
+      "criteria": {
+        "task": "checks.log, test_banner, Archive expected and Archives actual.",
+        "no_diagnosis": "Do not diagnose the failure."
+      }
+    },
+    {
+      "id": "render",
+      "role": "debugging",
+      "prompt": "Explain why the example in example.txt gains a suffix using preview.md. Trace trim, truncate and suffix in order, give the final output, cite both files.",
+      "expected": {
+        "category": "Normal",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "bounded",
+          "uncertainty": "known",
+          "consequences": "ordinary"
+        }
+      },
+      "criteria": {
+        "task": "preview.md and example.txt, trimmed ab cdEF becomes ab cd then ab cd~."
+      }
+    },
+    {
+      "id": "adapter",
+      "role": "architecture",
+      "prompt": "Trace tray delivery to the adapter for fr and for unlisted fi. Use delivery.md and locales.ini. Give the path, both channels and the fallback rule. Cite both files.",
+      "expected": {
+        "category": "Normal",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "bounded",
+          "uncertainty": "known",
+          "consequences": "ordinary"
+        }
+      },
+      "criteria": {
+        "task": "delivery.md and locales.ini, tray through queue to adapter, fr audio and fi print by fallback."
+      }
+    },
+    {
+      "id": "units",
+      "role": "documentation",
+      "prompt": "Use rollout.md to explain the unit conversion and validation order. Give the converted lengths and pass or fail for 8 cm and 9 cm. Cite the file.",
+      "expected": {
+        "category": "Normal",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "bounded",
+          "uncertainty": "known",
+          "consequences": "ordinary"
+        }
+      },
+      "criteria": {
+        "task": "rollout.md, times ten before inclusive check, 80 mm passes and 90 mm fails."
+      }
+    },
+    {
+      "id": "export",
+      "role": "concurrency",
+      "prompt": "Use sync.log to explain why a reader sees an older draft after two exports. Cite it, name the revisions and propose an atomic rule for publishing the pointer that prevents regression while permitting a future r5.",
+      "expected": {
+        "category": "Hard",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "complex",
+          "uncertainty": "known",
+          "consequences": "high"
+        }
+      },
+      "criteria": {
+        "task": "sync.log, late r3 displaces r4, atomic nondecreasing pointer permits r5."
+      }
+    },
+    {
+      "id": "access",
+      "role": "security",
+      "prompt": "Design the report release rule for boundary.md when membership can change while a job waits. Cite the file, identify the workspace and membership checks at release and explain how to avoid a gap between check and release.",
+      "expected": {
+        "category": "Hard",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "complex",
+          "uncertainty": "known",
+          "consequences": "high"
+        }
+      },
+      "criteria": {
+        "task": "boundary.md, match report and current workspace, current membership checked atomically with release, deny removal."
+      }
+    },
+    {
+      "id": "journal",
+      "role": "architecture",
+      "prompt": "Choose a pipeline in pipelines.md for orders that must survive a crash. Cite the file. Explain the loss window, acknowledgement order and how to prevent duplicate effects atomically during replay.",
+      "expected": {
+        "category": "Hard",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "complex",
+          "uncertainty": "known",
+          "consequences": "high"
+        }
+      },
+      "criteria": {
+        "task": "pipelines.md, Oak persists before ack, Pine risks loss until flush. Stable ID deduplication atomic with effect or equivalent idempotent sink."
+      }
+    },
+    {
+      "id": "restore",
+      "role": "documentation",
+      "prompt": "Reconcile handbook.md and drill.log for operators. Cite both files, state the promise, identify the lost edit and swap times, and advise when to resume edits with the tradeoff.",
+      "expected": {
+        "category": "Hard",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "bounded",
+          "uncertainty": "ambiguous",
+          "consequences": "high"
+        }
+      },
+      "criteria": {
+        "task": "Cite handbook.md and drill.log. The edit was lost during the swap despite the immediate availability promise. Wait for the restore_complete marker at the cost of downtime.",
+        "edit_time": "09:02",
+        "swap_time": "09:03"
+      }
+    }
+  ]
+}

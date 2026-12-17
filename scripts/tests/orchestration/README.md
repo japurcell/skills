@@ -60,3 +60,13 @@ observations in file order and flags missing or conflicting ordering evidence.
 Older traces remain reportable. Case 03 requires the start evidence to pass.
 
 Run the [shared live router reuse regression](router-reuse.md) to check routing across two assignments to the same worker.
+
+The W1 boundary checks each attempted model and effort against the first
+eligible remaining entry in the ordered route. Model-wide rejection skips
+every effort for an ID. Unsupported effort skips the rejected pair.
+
+The default native gate constructs a synthetic Simple list for its calibrated
+pair and records the exact copied catalog hash and its source hash. Explicitly
+supplied bundles use the same exact Simple request and their files remain
+byte-for-byte copies. The native grader checks the policy-allowed entry's
+effort and exact profile.

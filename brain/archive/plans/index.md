@@ -25,3 +25,4 @@
 - [Worker dispatch, deadline and writer-shutdown evaluations](38-dispatch-and-deadlines/exec-plan.md)
 - [Skill and hook architecture](skill-hook-architecture/ExecPlan.md)
 - [First-principles redesign of exec-plans and execplan-implement](2026-12-03-execplan-redesign/exec-plan.md)
+- [Edit the model catalog visually and route assignments in chip order](model-catalog-editor/plan.md)

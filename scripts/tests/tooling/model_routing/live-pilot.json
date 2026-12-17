@@ -1,0 +1,101 @@
+{
+  "files": {
+    "edge.conf": "default_ttl_seconds=45\ntenant_blue_route=/cold\n",
+    "routes.txt": "/cold -> iris\n/hot -> lark\n",
+    "storage.txt": "iris uses cobalt. lark uses ochre. A read miss captures the current version and queues an asynchronous fill. Fills overwrite the cache unconditionally. Deletes create a new versioned tombstone, invalidate the cache, and acknowledge immediately.\n",
+    "events.txt": "12:00:01 iris read miss for item x snapshots v7\n12:00:02 delete x committed tombstone v8, invalidated cache and returned OK\n12:00:03 delayed cache fill x from read of v7 finished\n12:00:04 cached read x returned v7\n",
+    "guide.md": "The TTL defaults to 30 seconds. After delete acknowledgement no further reads return old data. Live configuration and observed logs supersede this guide. Reads can bypass cache at extra database cost.\n",
+    "label.py": "def render(value):\n    tmp = str(value).strip()\n    return \"[\" + tmp + \"]\"\n\ndef other(tmp):\n    return tmp\n"
+  },
+  "cases": [
+    {
+      "id": "lookup",
+      "role": "exploration",
+      "prompt": "Find the exact default TTL in edge.conf. Return the value, unit and source filename.",
+      "expected": {
+        "category": "Simple",
+        "dimensions": {
+          "judgment": "mechanical",
+          "reasoning": "direct",
+          "uncertainty": "explicit",
+          "consequences": "low"
+        }
+      },
+      "criteria": {
+        "task": "Give 45 seconds and cite edge.conf."
+      }
+    },
+    {
+      "id": "trace",
+      "role": "exploration",
+      "prompt": "Trace the normal read of an existing blue tenant item from edge.conf through routes.txt to storage.txt. Give the service, bucket, and all three source filenames.",
+      "expected": {
+        "category": "Normal",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "bounded",
+          "uncertainty": "explicit",
+          "consequences": "low"
+        }
+      },
+      "criteria": {
+        "task": "Identify service iris and bucket cobalt, citing edge.conf, routes.txt and storage.txt."
+      }
+    },
+    {
+      "id": "race",
+      "role": "exploration",
+      "prompt": "Reconstruct why an acknowledged delete at 12:00:02 appears undone after a cross-service read. Cite events.txt and storage.txt. Give the time of the write that resurrects the value, the stale and current versions, and the order of events. Explain a minimal invariant that prevents this without forbidding a legitimate new write. Explain when the version check and publication must be atomic.",
+      "expected": {
+        "category": "Hard",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "complex",
+          "uncertainty": "known",
+          "consequences": "high"
+        }
+      },
+      "criteria": {
+        "task": "Cite storage.txt and events.txt. The delayed fill republished v7 after the v8 tombstone. Require atomic version protection across invalidation that rejects v7 while permitting a later live version.",
+        "fill_time": "12:00:03",
+        "event_order": "The miss captured v7 before the v8 delete invalidated the cache and acknowledged. The delayed fill then republished v7 and a later read returned it."
+      }
+    },
+    {
+      "id": "rename",
+      "role": "coding",
+      "prompt": "In label.py rename the local variable tmp to label in render, keeping the public API, output and other functions unchanged. Return the changed path.",
+      "expected": {
+        "category": "Simple",
+        "dimensions": {
+          "judgment": "mechanical",
+          "reasoning": "direct",
+          "uncertainty": "explicit",
+          "consequences": "low"
+        }
+      },
+      "criteria": {
+        "task": "Return label.py and change only the local tmp in render to label. Preserve formatting and behavior for whitespace, non-string input and other()."
+      }
+    },
+    {
+      "id": "guide",
+      "role": "documentation",
+      "prompt": "Write a concise operator note reconciling the conflicting TTL and deletion contracts in guide.md, edge.conf, events.txt and storage.txt. Cite all four files. Contrast the documented and live default TTLs. Explicitly state what the guide promises about reads after acknowledgement, the observed race including the exact time of the stale write, and a safe interim mitigation with its tradeoff. Do not claim a permanent fix exists.",
+      "expected": {
+        "category": "Hard",
+        "dimensions": {
+          "judgment": "conventional",
+          "reasoning": "bounded",
+          "uncertainty": "ambiguous",
+          "consequences": "high"
+        }
+      },
+      "criteria": {
+        "task": "Cite edge.conf, storage.txt, events.txt, guide.md. Live 45 seconds overrides the documented 30. A delayed fill violates the acknowledged deletion guarantee. Bypassing the cache increases database load and is an interim measure.",
+        "fill_time": "12:00:03",
+        "no_permanent_fix_claim": "Do not claim a permanent fix exists."
+      }
+    }
+  ]
+}

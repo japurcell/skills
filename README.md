@@ -187,8 +187,8 @@ Run all maintained automated test suites on macOS or Linux with:
 ./scripts/test-all.py --help
 ```
 
-The runner needs Python 3, `bash`, `git`, `jq`, and PowerShell
-7+ (`pwsh`) on `PATH`, plus the usual Unix shell utilities. Install missing tools
+The runner needs Python 3, `bash`, `git`, `jq`, PowerShell 7+ (`pwsh`), and
+Node.js (`node`) on `PATH`, plus the usual Unix shell utilities. Install missing tools
 with your system package manager before running tests; the runner never installs
 dependencies. `--help` and `--list` need only Python. Invoke the script by its path
 from any directory; suites run from its containing checkout, which must be writable.

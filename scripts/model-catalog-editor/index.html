@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model catalog</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/editor.js"></script>
+</head>
+<body>
+  <header class="header"><div class="frame header-inner">
+    <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 7.5 16 0l15 7.5a1.5 1.5 0 0 1 0 2.7l-15 7.5-15-7.5a1.5 1.5 0 0 1 0-2.7Z"/><path fill="currentColor" opacity=".75" d="m0 14 16 8 16-8v4L16 26 0 18Z"/><path fill="currentColor" opacity=".5" d="m0 22 16 8 16-8v3L16 33 0 25Z"/></svg>Model catalog</h1>
+    <button id="theme" class="plain theme" aria-label="Theme" title="Theme">☼</button>
+    <div class="header-actions">
+      <button id="updates" class="plain" type="button" aria-haspopup="dialog"><span aria-hidden="true">⟳</span> <span id="updates-state">Updates</span><span class="count" hidden></span></button>
+      <span class="history">
+        <button id="undo" class="plain" aria-label="Undo" title="Undo" disabled>↶</button>
+        <button id="redo" class="plain" aria-label="Redo" title="Redo" disabled>↷</button>
+      </span>
+      <button id="review" class="primary" disabled><span aria-hidden="true">✓</span> Save changes</button>
+    </div>
+  </div></header>
+  <main class="frame" id="workspace">
+    <div id="board-panel">
+      <div class="toolbar" id="toolbar" hidden>
+        <label class="search"><span aria-hidden="true"></span><input id="search" type="search" aria-label="Search models" placeholder="Search models"><kbd>/</kbd></label>
+        <button id="filter" aria-label="Filter" aria-expanded="false" aria-controls="filters"><span aria-hidden="true">☷</span> <span class="wide">Filter</span><span class="sr-only narrow">Filter</span><span id="filter-count"></span></button>
+        <button id="add"><span aria-hidden="true">＋</span> Add model</button>
+        <div class="modes" role="group" aria-label="Price comparison">
+          <button data-mode="rates" aria-pressed="true">Rates</button>
+          <button data-mode="estimate" aria-pressed="false">Estimate</button>
+          <button data-mode="relative" aria-pressed="false">Relative</button>
+        </div>
+        <button id="simulate" disabled><span aria-hidden="true">▷</span> <span id="simulate-label">Simulate</span><span class="wide"> route</span></button>
+      </div>
+      <div id="filters" class="filters" hidden></div>
+      <div class="legend" id="legend" hidden><span class="wide">Drag to move. Alt + ← / → reorders. <kbd id="copy-key">⌥</kbd> drag to copy. Click to edit.</span><span>★ Primary · ◈ Conditions · <span id="lock-key"></span> Restricted <span class="dot">·</span> <span id="price-legend">Input / output per 1M tokens · USD</span></span><button id="workload" hidden>Workload</button></div>
+      <button id="clear-active" hidden>Clear filters</button>
+      <button id="retired-matches" hidden></button>
+      <button id="validation-summary" class="issue-error" hidden></button>
+      <div id="categories"></div>
+      <footer>
+        <div><button id="issues" class="plain" hidden></button><span id="status">Loading the repository catalog…</span></div>
+        <div><button id="discard" class="plain" hidden>Discard draft</button><button id="retired" class="plain" hidden><span aria-hidden="true">▤</span> Retired models</button></div>
+      </footer>
+      <p id="message" role="status"></p>
+    </div>
+    <aside id="inspector" aria-labelledby="inspector-title" hidden></aside>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+</body>
+</html>

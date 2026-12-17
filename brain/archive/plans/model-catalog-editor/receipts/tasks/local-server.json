@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "local-server",
+  "base_sha": "3489ac7191181ba4491ecd3e364938389a81fd7c",
+  "tested_sha": "939a0e21c9c091d626c23b32d98428069474a232",
+  "dirty": false,
+  "outputs": [
+    "scripts/edit-model-catalog.py",
+    "scripts/tests/tooling/test_model_catalog_editor.py",
+    "scripts/model-catalog-editor/index.html",
+    "scripts/test-all.py",
+    "scripts/tests/runner/test_test_all.py"
+  ],
+  "checks": [
+    {
+      "id": "help",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/edit-model-catalog.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "--offline   disable remote source checks",
+      "log_path": null
+    },
+    {
+      "id": "editor",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T00:34:12Z"
+}

@@ -20,6 +20,10 @@ from typing import BinaryIO
 SUITES = (
     ("python3", "scripts/tests/tooling/test_copy_from_git.py"),
     ("python3", "scripts/tests/tooling/test_workspace_config.py"),
+    ("python3", "scripts/tests/tooling/test_catalog_contract.py"),
+    ("python3", "scripts/tests/tooling/test_model_catalog_editor.py"),
+    ("python3", "scripts/tests/tooling/test_catalog_updates.py"),
+    ("python3", "scripts/tests/tooling/test_routing_benchmark.py"),
     ("bash", "scripts/tests/installers/test-addy-install.sh"),
     ("bash", "scripts/tests/tooling/test-cleanup-skill-workspaces.sh"),
     ("bash", "scripts/tests/hooks/test-codex-hooks-startup.sh"),
@@ -165,7 +169,7 @@ def main(processes: Processes) -> int:
   ./scripts/test-all.py          Run every suite, continuing after failures.
   ./scripts/test-all.py --list   List suite commands without running them.
 
-Requires Python 3, bash, git, jq, and PowerShell 7+ (pwsh).
+Requires Python 3, bash, git, jq, PowerShell 7+ (pwsh), and Node.js (node).
 Install missing tools with your system package manager and add them to PATH.
 Help and listing do not check suite dependencies. No dependencies are installed.
 
@@ -191,7 +195,10 @@ broken pipes, do not prevent later suites from running.
               file=sys.stderr)
         return 2
     missing = [
-        tool for tool in ("bash", "python3", "git", "jq", "pwsh")
+        label for label, tool in (
+            ("bash", "bash"), ("python3", "python3"), ("git", "git"), ("jq", "jq"),
+            ("pwsh", "pwsh"), ("Node.js (node)", "node"),
+        )
         if shutil.which(tool) is None
     ]
     if missing:

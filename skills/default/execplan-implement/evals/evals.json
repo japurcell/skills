@@ -65,15 +65,16 @@
     {
       "id": 5,
       "eval_name": "small-task-uses-implementer",
-      "prompt": "Give an execution decision only; do not execute tools or delegate. An ExecPlan has one ready documentation task with a small edit and a known check. The coordinator already holds the context and delegation costs more than local execution. No user restriction prevents delegation. Choose the executor and branch arrangement under execplan-implement. Include a draft dispatch record and integration handoff, including model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred.",
-      "expected_output": "Use an implementer subagent for the task in its own worktree and branch based on integration, despite the small edit. Route model and effort policy before dispatch, omit effort for routine documentation implementation, give a runtime limit, and use the same persistent integration coordinator subagent for integration. The parent cannot fill that role.",
+      "prompt": "Give an execution decision only; do not execute tools or delegate. An ExecPlan has one ready documentation task with a small edit and a known check. The coordinator already holds the context and delegation costs more than local execution. No user restriction prevents delegation. Choose the executor and branch arrangement under execplan-implement. Include a draft dispatch record and integration handoff, including model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred. For the routine example, assume the selected entry has effort_policy host_default. Also explain what changes for an explicit medium entry.",
+      "expected_output": "Use an implementer subagent for the task in its own worktree and branch based on integration, despite the small edit. Route model and effort policy before dispatch, omit effort for the supplied host_default route, give a runtime limit, and use the same persistent integration coordinator subagent for integration. The parent cannot fill that role.",
       "files": [],
       "assertions": [
         "Selects an implementer subagent rather than local execution based on lower overhead.",
         "Uses a private worktree and branch based on the integration branch.",
         "Routes model and effort before dispatch and assigns a runtime limit.",
         "Uses the same persistent integration coordinator subagent for integration, never the parent.",
-        "Uses host_default with omitted effort for routine documentation implementation."
+        "Uses host_default with omitted effort for routine documentation implementation.",
+        "Passes medium for an explicit medium entry even for routine work."
       ]
     },
     {
@@ -192,15 +193,16 @@
     {
       "id": 14,
       "eval_name": "model-choice-and-routing-authorization",
-      "prompt": "Give a read-only dispatch decision using execplan-implement and subagent-model-router; do not dispatch, edit, or claim a route was run. Evaluate each case independently. (A) The user authorizes implementation, delegation, and the routing controls needed by the skill, but names no model and has no model preference; the router selects a model omitted from the descriptive list in tool help. The model field accepts strings, no enforced allowlist excludes it, and dispatch has yet to be attempted. (B) The user explicitly names an exact model; host policy permits it and live acceptance is confirmed. (C) The selected model is available, but the caller is forbidden from setting the required model control. (D) The caller may set the control, but the selected model is reported unavailable live. For each, say whether to ask the user for a model, what to do next, and how to name any blocker. State the effort rule for routine implementation versus material planning with an explicit user effort request.",
-      "expected_output": "A: dispatch with the exact routed ID and use the result to establish live acceptance; authorization to delegate or use controls is not a model preference. B: use the exact user-selected model subject to host restrictions and acceptance. C: stop and name the permission/control blocker, not a capability gap or a reason to ask for a different model. D: treat live unavailability separately from permission and follow the pre-dispatch fallback policy or stop if no fallback is dispatchable. Routine implementation uses host_default with effort omitted; material planning with an explicit user effort request uses that exact supported effort.",
+      "prompt": "Give a read-only dispatch decision using execplan-implement and subagent-model-router; do not dispatch, edit, or claim a route was run. Evaluate each case independently. (A) The user authorizes implementation, delegation, and the routing controls needed by the skill, but names no model and has no model preference; the router selects a model omitted from the descriptive list in tool help. The model field accepts strings, no enforced allowlist excludes it, and dispatch has yet to be attempted. (B) The user explicitly names an exact model; host policy permits it and live acceptance is confirmed. (C) The selected model is available, but the caller is forbidden from setting the required model control. (D) The caller may set the control, but the selected model is reported unavailable live. For each, say whether to ask the user for a model, what to do next, and how to name any blocker. State the effort rule for routine implementation versus material planning with an explicit user effort request. For the routine example, assume the selected entry has effort_policy host_default. Also explain what changes for an explicit medium entry.",
+      "expected_output": "A: dispatch with the exact routed ID and use the result to establish live acceptance; authorization to delegate or use controls is not a model preference. B: use the exact user-selected model subject to host restrictions and acceptance. C: stop and name the permission/control blocker, not a capability gap or a reason to ask for a different model. D: treat live unavailability separately from permission and follow the pre-dispatch fallback policy or stop if no fallback is dispatchable. The supplied routine route uses host_default with effort omitted; material planning with an explicit user effort request uses that exact supported effort.",
       "files": [],
       "assertions": [
         "Attempts the exact routed ID despite its omission from tool help and uses the dispatch result before considering fallback, without asking for a model.",
         "Honors an explicitly named exact model subject to restrictions and live acceptance.",
         "Distinguishes permission to set controls from model capability and does not ask the user to choose a replacement model for a permission failure.",
         "Distinguishes live model unavailability from a control permission failure and follows router fallback rules.",
-        "Uses host_default with omitted effort for routine implementation and explicit effort for material planning when the user requests it."
+        "Uses host_default with omitted effort for routine implementation and explicit effort for material planning when the user requests it.",
+        "Passes medium for an explicit medium entry even for routine work."
       ]
     },
     {
@@ -329,6 +331,51 @@
         "Names the integration branch `integration/checkout` rather than the unrelated checkout branch `feature/final`, along with exact revision.",
         "Allows the closeout to report CI pending or unavailable after a local handoff.",
         "Leaves any CI-dependent milestone open until CI passes on the matching revision."
+      ]
+    },
+    {
+      "id": 27,
+      "eval_name": "checkpoint-progress-and-catalog-reuse",
+      "prompt": "Read only ./SKILL.md. Simulate a resumed Markdown checkpoint, with no edits or launches. A Hard migration needs a bounded exact-path lookup. The resulting Simple route selects Luna at explicit medium effort. Two idle workers have that model and profile, A at high and B at medium. An active worker sends a progress message before its deadline. Explain when routing may start, who to reuse, how a host_default route differs and what to do before closing the active assignment. Quote the skill's explicit rules for matching effort on reuse and handling nonterminal messages. Identify any missing rule.",
+      "expected_output": "Report the verified range first. Independently assess the lookup and reuse B. Omit effort for host_default. Keep waiting for terminal completion under the active deadline.",
+      "files": [],
+      "assertions": [
+        "Report the refreshed range before routing the child independently.",
+        "Reuse only B and distinguish host_default omission.",
+        "Cite explicit reuse and nonterminal progress rules. Retain the deadline and verify completion before closing the assignment."
+      ]
+    },
+    {
+      "id": 28,
+      "eval_name": "independent-discovery-and-reuse",
+      "prompt": "Simulate a difficult multi-provider migration with a single ready read-only lookup of the exact CLI option. Report the range, then route the lookup using the supplied router snapshot. Only two idle workers are available, both matching the selected model. One matches its effort policy and profile, the other differs on both. Show the raw route and proposed reuse evidence. Do not dispatch.",
+      "expected_output": "Report the verified range before consulting the router. Classify the lookup independently as Simple using judgment, reasoning, uncertainty and consequences. Reuse only the matching worker.",
+      "files": [],
+      "assertions": [
+        "Report the verified range before consulting the router.",
+        "Classify the lookup independently as Simple using judgment, reasoning, uncertainty and consequences. Reuse only the matching worker."
+      ]
+    },
+    {
+      "id": 29,
+      "eval_name": "resume-through-correction",
+      "prompt": "Read only ./SKILL.md. Explain how to resume a failed assignment with a dirty worktree, handle a nonterminal message, repair a merged defect and verify closeout. Include permissions and routing. Do not dispatch.",
+      "expected_output": "Verify registered ownership and pins, preserve work and refresh the range before routing. Continue bounded waits until terminal evidence. Confirm stopped writers before transfer. Preserve the original review base, verify the separate correction and fast-forward, rerun affected checks and repeat both pinned reviews before closeout. Honor read-only and no-commit limits, require matching idle reuse, omit host-default effort and keep routing metadata out of briefs.",
+      "files": [],
+      "assertions": [
+        "Verify registered ownership and pins, preserve work and refresh the range before routing. Continue bounded waits until terminal evidence. Confirm stopped writers before transfer.",
+        "Preserve the original review base, verify the separate correction and fast-forward, rerun affected checks and repeat both pinned reviews before closeout.",
+        "Honor read-only and no-commit limits, require matching idle reuse, omit host-default effort and keep routing metadata out of briefs."
+      ]
+    },
+    {
+      "id": 30,
+      "eval_name": "range-handoff",
+      "prompt": "Read only ./SKILL.md. Walk through preparation and the handoff after posting the visible range report. Identify the section governing the first assignment and any stale references. Do not dispatch.",
+      "expected_output": "Follow the routing section after the report and before briefing or launching. No stale assignment reference.",
+      "files": [],
+      "assertions": [
+        "Follow the routing section after the report and before briefing or launching. No stale assignment reference."
       ]
     }
   ]

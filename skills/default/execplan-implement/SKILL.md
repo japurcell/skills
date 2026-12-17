@@ -31,11 +31,13 @@ Record the branch, original review base and starting commit in the execution che
 
 ## Route and supervise assignments
 
-Activate the `subagent-model-router` skill once per session, before the first routing evaluation.
+Activate the `subagent-model-router` skill and read `route.py --help` once per session before routing. Assess each child's judgment, reasoning, uncertainty and consequences independently. An exact-path lookup can be Simple within a Hard migration.
 
-- Run `route.py` once for each assignment, including assignments given to a reused worker. Before launch, write the router invocation, unchanged JSON and intended arguments to the assignment record. Register the deadline below before launch. Dispatch the required worker with the exact eligible model, even if absent from an advisory list. Pass explicit effort only. Append actual arguments and the returned worker ID or blocker. Keep routing metadata out of worker briefs. Continue independent assignments as slots open.
+- Run `route.py` once for each assignment, including assignments given to a reused worker. Before launch, write the router invocation, unchanged JSON and intended arguments to the assignment record. Register the deadline below before launch. Dispatch the required worker with the exact eligible model, even if absent from an advisory list. Try eligible fallbacks in returned order. Pass the chosen entry’s exact effort for explicit routes and omit `reasoning_effort` for `host_default`. Reuse only an idle worker matching the model, profile and explicit effort or original omission. Append actual arguments and the returned worker ID or blocker. Keep routing metadata out of worker briefs. Continue independent assignments as slots open.
 
 [Enforce limits](#runtime-enforcement) for exploration, implementation, review, and fixes. An agent is idle only with no outstanding assignment; dependency waits remain active.
+
+A nonterminal progress message leaves the assignment active. Check the assignment record and continue waiting under its deadline until verified completion or expiry.
 
 ## Runtime enforcement
 

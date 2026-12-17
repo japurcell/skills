@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "candidate",
+  "base_sha": "d2978f118a6b61ecc8277cbecb8fcf7e3f3a2767",
+  "tested_sha": "5ba5953c33ae51b75de3bf7590ff4008821b4799",
+  "dirty": false,
+  "outputs": [
+    "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+    "scripts/tests/tooling/model_routing/candidate/reference/catalog.json",
+    "scripts/tests/tooling/model_routing/candidate/migrate.py"
+  ],
+  "checks": [
+    {
+      "id": "candidate-valid",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/model_routing/candidate/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "candidate-contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "--candidate",
+        "scripts/tests/tooling/model_routing/candidate"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: unknown-model-blocker-control: passed",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-16T23:57:13Z"
+}

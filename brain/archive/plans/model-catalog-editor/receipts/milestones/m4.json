@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m4",
+  "tested_sha": "e583b8ad4e80d9226d0dc99684dc7a415a56f2f0",
+  "task_receipts": {
+    "local-server": "939a0e21c9c091d626c23b32d98428069474a232",
+    "board": "c74476c88f48239c11460eb87191ce4bd8c4374f",
+    "simulate": "3b6fdfe3b5302c528b1520c680f1377e00db6645"
+  },
+  "checks": [
+    {
+      "id": "editor",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "help",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/edit-model-catalog.py",
+        "--help"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "--offline   disable remote source checks",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    },
+    {
+      "id": "interaction",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "e583b8ad4e80d9226d0dc99684dc7a415a56f2f0",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU/round6-board",
+      "summary": "2026-12-16 macOS 27.3 Python 3.14.6, disposable editor --offline --no-open. Chromium 151.0.7922.34, node layout.cjs, restore.cjs, retry.cjs, journey.cjs, touch.cjs and /private/tmp/model-simulate.2O1UD3/simulate.cjs. Compared desktop and phone with approved prototype. Actual membership adds rows. Screenshots include board-desktop, board-mobile, board-light, board-inspector, board-issues, board-review, board-conflict, drag, focused-price-detail, simulator-results and simulator-mobile. Sampled 320 to 1440 incl 390x844,1360x920: no horizontal page overflow. Keyboard and drag/copy, filtered moves, no-op and history, hard retirement block, restore, review, stale tab and reload passed. Unsaved draft matched copied CLI. Actual saved default changed from Sol 6.2 to Sol 6.1 only on confirmation. Price modes, Premium and failure controls passed. Touch emulation and 2x pinch zoom plus 680px reflow passed. Physical phone and browser chrome zoom untested. Safari 27.3 WebDriver not enabled and desktop control timed out. Confirmed restoration provider OpenAI retained, restored unassigned after verification. Unsupported medium Normal rejection visible alongside eligible high Hard. Safari excluded per owner. Also ran aliases.cjs in alias-round6. Dated identity alias retained through retire and restore. offline-cutoff.cjs expired-round6 Chromium: expired Sol 6.2 blocked in simulation, saved CLI including exact pin and reload, Sol 6.1 primary. eligibility.cjs overlap-six only Pro+ advertised and accepted. dual.cjs dual-six 2090/2091 distinct dates and exceptions correctly shown."
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-17T04:53:51Z"
+}

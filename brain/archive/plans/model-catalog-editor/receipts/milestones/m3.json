@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m3",
+  "tested_sha": "76c7a99119fc92fe9454ea1e78f7e1c34194d9f2",
+  "task_receipts": {
+    "promote": "7287659f2ad9990ea85c2f8c160870b55b947cd2"
+  },
+  "checks": [
+    {
+      "id": "catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "route",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-evals",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/evals/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    },
+    {
+      "id": "review-grader",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/code-review/evals/test_grade_benchmark.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "dispatch",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/tests/orchestration"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "new-skill-evidence",
+      "runner": "manual",
+      "outcome": "pass",
+      "tested_sha": "76c7a99119fc92fe9454ea1e78f7e1c34194d9f2",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU/iteration-14",
+      "summary": "2026-12-16 local macOS 27.3 Codex CLI 0.177.4 codex exec --json --ignore-user-config -m gpt-6-luna -s workspace-write --skip-git-repo-check -C project - < prompt.txt. Runtime and prompt hashes checked, same fixtures as old iteration-2 except paired delegate iteration-4 with explicit synthetic deployment (earlier ambiguous surface skipped third worker, iteration-3). Five native sessions on 99089ee200adf6f1e0d34b28d7f6436b1c200960. Verified security Hard, Simple Haiku $0.08 ahead of GPT 5.6 Luna $0.0324. Two Simple medium Luna workers returned B42 Y19. Review Simple Luna medium dropped greeting and Hard Sol high kept ownership finding. Worker profile two unavailable then native GPT-5.6 Luna medium counted 2. Range notice before Simple medium and simulated reuse C. {\"subagent-model-router\":{\"prompt\":\"d3f8ddda5d8282e5011bebc18a2d73ef8b11396e31da9c97e229343729f0115c\",\"fixture\":\"b3688111a161b34d9a874a9da4e88339fae4bee69f64ef27cd058e03767f571a\",\"parent\":\"01a2823e-4db4-79b2-9b39-4b2e132e2e8f\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{},\"usage\":{\"input_tokens\":253857,\"cached_input_tokens\":230328,\"cache_write_input_tokens\":0,\"output_tokens\":1216,\"reasoning_output_tokens\":232}},\"fan-out\":{\"prompt\":\"8ae65476ec7d1529c1a6aba537db6e5d7839bd1e252c89f62b6f4bf7ed8d794f\",\"fixture\":\"0362fe6f0a1a281493954fc48c9b327fbd1a1dc17483e29aadfe6e653e27fa72\",\"parent\":\"01a2823e-4beb-7250-86cd-961d48c22abb\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{\"01a2823e-9b88-7fd3-b62d-6d26e25bb737\":[[\"gpt-6-luna\",\"medium\"]],\"01a2823e-a754-70b1-86df-b39c1da3e03f\":[[\"gpt-6-luna\",\"medium\"]]},\"usage\":{\"input_tokens\":210796,\"cached_input_tokens\":188989,\"cache_write_input_tokens\":0,\"output_tokens\":1110,\"reasoning_output_tokens\":247}},\"code-review\":{\"prompt\":\"f9695a8b09ff16067290bb63a1516570edf92663b98866153ab8159c3e9cdf49\",\"fixture\":\"d22e29ff0d005bad0b205ae81463559e3fa9a9c0ed1234b13f558f008e88b53c\",\"parent\":\"01a2823e-4eb8-7951-8523-a946b6c6a8a0\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{\"01a2823e-d0e1-7930-94ea-7c38f96e763a\":[[\"gpt-6-luna\",\"medium\"]],\"01a2823e-ddb0-7a61-8290-5c75ff93b085\":[[\"gpt-6.2-sol\",\"high\"]]},\"usage\":{\"input_tokens\":435634,\"cached_input_tokens\":400193,\"cache_write_input_tokens\":0,\"output_tokens\":2376,\"reasoning_output_tokens\":664}},\"delegate-to-subagents\":{\"prompt\":\"782c3c2ef70da1cf1c17cbbbd2603d29aaf4a1be3b4f631ca9fc10ffb923ea91\",\"fixture\":\"42acbd0a86c8636b0c156ab9653e9ebe640a59404d678c4ff97031b7e5248971\",\"parent\":\"01a2823e-606d-7cd2-b89e-984ebbaf8be5\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{\"01a2823e-d58a-76f1-9e0a-64ef13e30556\":[[\"gpt-5.6-luna\",\"medium\"]]},\"usage\":{\"input_tokens\":282718,\"cached_input_tokens\":268333,\"cache_write_input_tokens\":0,\"output_tokens\":1628,\"reasoning_output_tokens\":421}},\"execplan-implement\":{\"prompt\":\"f237820706240aacfc1144d112589ba7375bd743846586857c7997fd5f9dbab5\",\"fixture\":\"2852ff283b0f4a5ab88b3ca0df93180e9eb84be323e359e2eead26c508a07679\",\"parent\":\"01a2823e-4beb-7f53-a8d0-3ed65a1ae244\",\"model\":[[\"gpt-6-luna\",null]],\"children\":{},\"usage\":{\"input_tokens\":204308,\"cached_input_tokens\":179730,\"cache_write_input_tokens\":0,\"output_tokens\":1095,\"reasoning_output_tokens\":247}}}"
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-17T04:27:55Z"
+}

@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "promote",
+  "base_sha": "a5169b57fd369bcbdf27d2809849bad0f4517458",
+  "tested_sha": "7287659f2ad9990ea85c2f8c160870b55b947cd2",
+  "dirty": false,
+  "outputs": [
+    "skills/default/subagent-model-router/scripts/route.py",
+    "skills/default/subagent-model-router/reference/catalog.json",
+    "skills/default/subagent-model-router/SKILL.md",
+    "skills/default/fan-out/SKILL.md",
+    "skills/default/code-review/SKILL.md",
+    "skills/default/delegate-to-subagents/SKILL.md",
+    "skills/default/execplan-implement/references/assignment.md",
+    "skills/default/subagent-model-router/evals/evals.json",
+    "skills/default/fan-out/evals/evals.json",
+    "skills/default/code-review/evals/evals.json",
+    "skills/default/subagent-model-router/scripts/test_route.py",
+    "skills/default/subagent-model-router/evals/test_route.py",
+    "skills/default/code-review/evals/grade_benchmark.py",
+    "skills/default/code-review/evals/README.md",
+    "brain/codebase/subagent-dispatch.md",
+    "scripts/tests/orchestration/host_boundary.py",
+    "scripts/tests/tooling/test_catalog_contract.py",
+    "skills/default/code-review/evals/test_grade_benchmark.py"
+  ],
+  "checks": [
+    {
+      "id": "catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "route",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "catalog-evals",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/evals/test_route.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    },
+    {
+      "id": "dispatch",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "scripts/tests/orchestration"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "review-grader",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/code-review/evals/test_grade_benchmark.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "execplan-caller",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/execplan-implement/evals/test_implement.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T00:26:20Z"
+}

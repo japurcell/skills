@@ -1,32 +1,53 @@
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from datetime import date
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
-ROUTE = SKILL / "scripts" / "route.py"
+PUBLISHED_ROUTE = SKILL / "scripts" / "route.py"
+fixture_route = PUBLISHED_ROUTE
 
 
-def run_cli(*arguments, input_text=None, script=ROUTE):
-    return subprocess.run([sys.executable, str(script), *arguments], input=input_text,
+def pin_test_catalog(catalog):
+    """Replace disposable state with the same snapshot used by the CLI contract."""
+    snapshot = json.loads((SKILL / "evals/historical-catalog.json").read_bytes())
+    catalog.clear()
+    catalog.update(snapshot)
+
+
+def setUpModule():
+    global fixture_route
+    with ExitStack() as stack:
+        fixture_route = stack.enter_context(copied_skill()) / "scripts/route.py"
+        unittest.addModuleCleanup(stack.pop_all().close)
+
+
+def load_fixture_router():
+    spec = spec_from_file_location("router", fixture_route)
+    router = module_from_spec(spec)
+    spec.loader.exec_module(router)
+    return router
+
+
+def run_cli(*arguments, input_text=None, script=None):
+    return subprocess.run([sys.executable, str(script or fixture_route), *arguments], input=input_text,
                           text=True, capture_output=True, check=False)
 
 
-def run_route(value, script=ROUTE):
+def run_route(value, script=None):
     return run_cli(input_text=json.dumps(value), script=script)
 
 
-def decision(value):
-    result = run_route(value)
+def decision(value, script=None):
+    result = run_route(value, script=script)
     if result.returncode:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
@@ -35,7 +56,12 @@ def decision(value):
 @contextmanager
 def copied_skill():
     with tempfile.TemporaryDirectory() as temporary:
-        yield shutil.copytree(SKILL, Path(temporary) / "skill")
+        skill = shutil.copytree(SKILL, Path(temporary) / "skill")
+        path = skill / "reference/catalog.json"
+        catalog = json.loads(path.read_text())
+        pin_test_catalog(catalog)
+        path.write_text(json.dumps(catalog))
+        yield skill
 
 
 @contextmanager
@@ -43,6 +69,15 @@ def copied_catalog():
     with copied_skill() as skill:
         path = skill / "reference" / "catalog.json"
         yield skill / "scripts" / "route.py", path, json.loads(path.read_text())
+
+
+def set_category_order(path, catalog, category, models, effort=None):
+    chips = [{"id": model} for model in models]
+    if effort is not None:
+        for chip in chips:
+            chip["effort"] = effort
+    catalog["categories"][category]["models"] = chips
+    path.write_text(json.dumps(catalog))
 
 
 def exact_model(model, effort=None):
@@ -53,29 +88,204 @@ def exact_model(model, effort=None):
 
 
 class RouterCliTests(unittest.TestCase):
-    def test_exact_model_overrides_tier_and_retains_effort(self):
-        for task, expected_floor, minimum, effort, expected_effort in (
-            ({"work": "review", "review": "security"}, "Premium", "Premium", None, "high"),
-            ({"work": "review", "review": "security"}, "Premium", "Premium", "xhigh", "xhigh"),
-            ({"work": "standard", "selected_tier": "Premium"}, "Standard", "Premium", None, None),
-            ({"work": "coding", "failure": {"reasoning_gap": True}}, "Premium", "Premium", None, None),
-            ({"work": "planning"}, "Standard", "Standard", None, "high"),
+    def test_historical_catalog_fixture_survives_model_retirement(self):
+        with copied_catalog() as (script, path, catalog):
+            for model_id in ("gpt-6-luna", "gpt-6.2-sol"):
+                retired = catalog["models"].pop(model_id)
+                catalog["retired_models"][model_id] = {
+                    "display_name": retired["display_name"], "retired_on": "2026-12-16",
+                }
+            for category in catalog["categories"].values():
+                category["models"] = [chip for chip in category["models"] if chip["id"] in catalog["models"]]
+            path.write_text(json.dumps(catalog))
+            for model_id in ("gpt-6-luna", "gpt-6.2-sol"):
+                result = decision({"constraints": exact_model(model_id)}, script=script)
+                self.assertEqual(result["diagnostics"]["rejections"][0]["codes"], ["retired"])
+
+            pin_test_catalog(catalog)
+            path.write_text(json.dumps(catalog))
+            for work, expected in (("bounded", "gpt-6-luna"), ("planning", "gpt-6.2-sol")):
+                with self.subTest(work=work):
+                    self.assertEqual(decision({"task": {"work": work}}, script=script)["model"], expected)
+
+    def test_published_catalog_is_valid(self):
+        checked = run_cli("--validate-catalog", script=PUBLISHED_ROUTE)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(json.loads(checked.stdout), {"valid": True, "errors": []})
+
+    def test_effective_restrictions_match_dispatch_eligibility(self):
+        router = load_fixture_router()
+        today = date(2026, 12, 16)
+        catalog = router._valid_catalog(today)
+        model_id = "gpt-6.2-sol"
+        model = catalog["models"][model_id]
+        model["eligibility"] = {
+            "plan_any_of": ["copilot-pro-plus", "copilot-max"],
+            "surface_any_of": ["vscode", "copilot-cli"],
+            "special_retention_confirmation_required": True,
+            "enterprise_default_enabled": False,
+            "special_conditions": "Model condition.",
+        }
+        effort = model["effort_eligibility"]["high"] = {
+            "plan_any_of": ["copilot-pro-plus", "copilot-enterprise"],
+            "surface_any_of": ["vscode", "github.com"],
+            "special_retention_confirmation_required": False,
+            "enterprise_default_enabled": True,
+            "special_conditions": "Effort condition.",
+        }
+        constraints = {**exact_model(model_id, "high"), "special_retention_confirmed": True}
+        request = {"constraints": constraints}
+        result = router.decide(catalog, request, today)
+        self.assertTrue(result["route_available"])
+        restrictions = result["catalog_restrictions"]
+        self.assertEqual(restrictions["plan_any_of"], ["copilot-pro-plus"])
+        self.assertEqual(restrictions["surface_any_of"], ["vscode"])
+        self.assertTrue(restrictions["special_retention_confirmation_required"])
+        self.assertFalse(restrictions["enterprise_default_enabled"])
+        self.assertIn("Model condition.", restrictions["special_conditions"])
+        self.assertIn("Effort condition.", restrictions["special_conditions"])
+        for plan, surface, available in (
+            ("copilot-pro-plus", "vscode", True),
+            ("copilot-enterprise", "vscode", False),
+            ("copilot-pro-plus", "github.com", False),
         ):
-            with self.subTest(task=task, effort=effort):
-                actual = decision({"task": task, "constraints": exact_model("gpt-6-luna", effort)})
+            supplied = dict(constraints, plan=plan, surface=surface)
+            self.assertEqual(router.decide(catalog, {"constraints": supplied}, today)["route_available"], available)
+        effort["plan_any_of"] = ["copilot-enterprise"]
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+        effort["plan_any_of"] = ["copilot-pro-plus"]
+        effort["surface_any_of"] = ["github.com"]
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+
+        effort["surface_any_of"] = ["vscode"]
+        model["eligibility"].update(
+            retired_for_most_users_on="2026-12-15",
+            retirement_exception_plans=["copilot-pro-plus", "annual-copilot-pro-plus"],
+        )
+        effort.update(
+            retired_for_most_users_on="2026-12-17",
+            retirement_exception_plans=["annual-copilot-pro-plus", "copilot-max"],
+        )
+        supplied = {"constraints": dict(constraints, plan="copilot-pro-plus")}
+        interim = router.decide(catalog, supplied, today)
+        self.assertTrue(interim["route_available"])
+        restrictions = interim["catalog_restrictions"]
+        self.assertEqual(restrictions["retired_for_most_users_on"], "2026-12-15")
+        self.assertEqual(restrictions["retirement_exception_plans"],
+                         ["copilot-pro-plus", "annual-copilot-pro-plus"])
+        self.assertEqual(restrictions["additional_retirement_cutoffs"], [{
+            "retired_for_most_users_on": "2026-12-17",
+            "retirement_exception_plans": ["annual-copilot-pro-plus", "copilot-max"],
+        }])
+        self.assertFalse(router.decide(catalog, supplied, date(2026, 12, 17))["route_available"])
+
+        model["eligibility"]["plan_any_of"].append("annual-copilot-pro-plus")
+        effort["plan_any_of"].append("annual-copilot-pro-plus")
+        effort["retired_for_most_users_on"] = "2026-12-15"
+        self.assertFalse(router.decide(catalog, supplied, today)["route_available"])
+        supplied["constraints"]["plan"] = "annual-copilot-pro-plus"
+        coincident = router.decide(catalog, supplied, today)
+        self.assertTrue(coincident["route_available"])
+        self.assertEqual(coincident["catalog_restrictions"]["retirement_exception_plans"],
+                         ["annual-copilot-pro-plus"])
+        self.assertNotIn("additional_retirement_cutoffs", coincident["catalog_restrictions"])
+
+    def test_cutoffs_apply_to_automatic_routes_and_exact_pins(self):
+        router = load_fixture_router()
+        today = date(2026, 12, 16)
+        catalog = router._valid_catalog(today)
+        for model_id, qualified_plan in (
+            ("claude-sonnet-4.6", "annual-copilot-pro"),
+            ("claude-opus-4.8", "annual-copilot-pro-plus"),
+        ):
+            for plan in (None, "copilot-pro-plus", qualified_plan):
+                constraints = exact_model(model_id)
+                if plan is not None:
+                    constraints["plan"] = plan
+                result = router.decide(catalog, {"constraints": constraints}, today)
+                self.assertEqual(result["route_available"], plan == qualified_plan, (model_id, plan))
+
+        model_id = "gpt-6.2-sol"
+        model = catalog["models"][model_id]
+        model["eligibility"] = {
+            "retired_for_most_users_on": "2026-12-16",
+            "plan_any_of": ["copilot-pro-plus", "annual-copilot-pro-plus"],
+        }
+        model["effort_eligibility"] = {}
+        for constraints in ({"models": [model_id]}, exact_model(model_id)):
+            for plan in (None, "copilot-pro-plus", "annual-copilot-pro-plus"):
+                request = {"task": {"work": "coding"}, "constraints": dict(constraints)}
+                if plan is not None:
+                    request["constraints"]["plan"] = plan
+                self.assertTrue(router.decide(catalog, request, date(2026, 12, 15))["route_available"])
+                for when in (today, date(2026, 12, 17)):
+                    with self.subTest(constraints=constraints, plan=plan, when=when):
+                        result = router.decide(catalog, request, when)
+                        self.assertFalse(result["route_available"])
+                        self.assertIn(["retirement_cutoff_reached"],
+                                      [item["codes"] for item in result["diagnostics"]["rejections"]])
+
+        model["eligibility"]["retirement_exception_plans"] = ["annual-copilot-pro-plus"]
+        model["effort_eligibility"]["high"] = {"retired_for_most_users_on": "2026-12-15"}
+        request = {"constraints": {**exact_model(model_id, "medium"), "plan": "annual-copilot-pro-plus"}}
+        self.assertTrue(router.decide(catalog, request, today)["route_available"])
+        request["constraints"]["efforts"] = ["high"]
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+        model["effort_eligibility"]["high"]["retirement_exception_plans"] = ["copilot-pro-plus"]
+        request["constraints"]["plan"] = "copilot-pro-plus"
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+
+    def test_rejection_collector_explains_skipped_chips_on_success(self):
+        router = load_fixture_router()
+        today = date.today()
+        catalog = router._valid_catalog(today)
+        catalog["categories"]["Normal"]["models"] = [
+            {"id": "gpt-6.2-sol", "effort": "medium"}, {"id": "gpt-6.1-sol", "effort": "medium"},
+        ]
+        catalog["categories"]["Hard"]["models"] = [{"id": "gpt-6.2-sol", "effort": "high"}]
+        request = {
+            "task": {"previous_category": "Normal", "failed_model": "gpt-6.2-sol",
+                     "failed_effort": "medium", "failure": {"unsupported_effort": True}},
+            "constraints": {"models": ["gpt-6.2-sol"]},
+        }
+        evidence = []
+        result = router.decide(catalog, request, today, rejection_collector=evidence)
+        self.assertEqual(result, router.decide(catalog, request, today))
+        self.assertEqual((result["model"], result["category"], result["reasoning_effort"]),
+                         ("gpt-6.2-sol", "Hard", "high"))
+        self.assertIn({
+            "model": "gpt-6.2-sol", "codes": ["failed_effort"], "category": "Normal",
+            "efforts": ["medium"],
+        }, evidence)
+        self.assertTrue(any(item["codes"] == ["outside_allowlist"] for item in evidence))
+        request["task"]["exact_category"] = True
+        request["task"]["selected_category"] = "Normal"
+        blocked_evidence = []
+        blocked = router.decide(catalog, request, today, rejection_collector=blocked_evidence)
+        self.assertEqual(blocked, router.decide(catalog, request, today))
+        self.assertFalse(blocked["route_available"])
+        self.assertEqual([item for item in blocked_evidence if item["codes"] != ["outside_allowlist"]],
+                         blocked["diagnostics"]["rejections"])
+
+    def test_exact_model_overrides_category_and_retains_effort(self):
+        for effort, effective in ((None, "medium"), ("medium", "medium")):
+            with self.subTest(effort=effort):
+                actual = decision({"task": {"review": "security"}, "constraints": exact_model("gpt-6-luna", effort)})
                 self.assertTrue(actual["route_available"])
-                self.assertEqual((actual["model"], actual["floor"], actual["tier"], actual["reasoning_effort"]),
-                                 ("gpt-6-luna", expected_floor, "Standard", expected_effort))
-                if minimum == "Premium":
-                    self.assertIn("Premium", actual["reason"])
-                    self.assertIn("Standard", actual["reason"])
-                if actual["fallback"] != "none":
-                    self.assertEqual(actual["fallback"]["model"], "gpt-6-luna")
+                self.assertEqual((actual["model"], actual["floor"], actual["category"], actual["reasoning_effort"]),
+                                 ("gpt-6-luna", "Hard", "Normal", effective))
+                self.assertIn("Hard", actual["reason"])
+                self.assertIn("Normal", actual["reason"])
+                self.assertEqual(actual["fallbacks"], [])
+        authorized = decision({"task": {"selected_category": "Premium", "premium_authorized": True},
+                               "constraints": exact_model("gpt-6.2-astra")})
+        self.assertEqual((authorized["floor"], authorized["category"], authorized["model"]),
+                         ("Normal", "Premium", "gpt-6.2-astra"))
 
     def test_family_tags_respect_policy_and_stay_within_membership(self):
         members = ["gpt-6-luna", "gpt-5.6-luna"]
         for task, models, expected_code in (
-            ({"work": "planning"}, members, "outside_planning_pool"),
+            ({"work": "planning"}, members, "below_minimum"),
             ({"work": "review", "review": "security"}, members, "below_minimum"),
             ({"work": "coding"}, ["gpt-6.2-astra"], "policy_excluded"),
             ({"work": "bounded"}, ["unknown", "gemini-4-argon"], None),
@@ -93,7 +303,7 @@ class RouterCliTests(unittest.TestCase):
         bounded = decision({"task": {"work": "bounded"},
                             "constraints": {"models": members, "model_source": "family"}})
         self.assertIn(bounded["model"], members)
-        self.assertIn(bounded["fallback"]["model"], members)
+        self.assertIn(bounded["fallbacks"][0]["model"], members)
 
     def test_exact_does_not_override_policy_or_effort(self):
         for model, effort, expected_code in (
@@ -142,49 +352,50 @@ class RouterCliTests(unittest.TestCase):
                 field = "models" if constraints["model_source"] in ("family", "exact") else "model_source"
                 self.assertIn(f"constraints.{field}", result.stderr)
 
-    def test_effort_policy_is_selective_across_public_cli(self):
+    def test_public_cli_category_and_effort_policy(self):
         cases = (
-            (("--work", "coding"), "gpt-6.2-sol", "Standard", "host_default", None),
-            (("--work", "bounded"), None, "Fast", "host_default", None),
-            (("--work", "exploration"), None, "Fast", "host_default", None),
-            (("--work", "standard"), None, "Standard", "host_default", None),
-            (("--review", "mechanical"), None, "Fast", "host_default", None),
-            (("--work", "coding", "--risk", "high_stakes"), None, "Premium", "host_default", None),
-            (("--work", "planning"), "gpt-6.2-sol", "Standard", "explicit", "medium"),
-            (("--work", "execplan"), "gpt-6.2-sol", "Standard", "explicit", "medium"),
-            (("--review", "substantive"), "gpt-6.1-terra", "Standard", "explicit", "medium"),
-            (("--review", "security"), "gpt-6.2-sol", "Premium", "explicit", "high"),
-            (("--work", "coding", "--effort", "high"), None, "Standard", "explicit", "high"),
+            (("--work", "coding"), "Normal"),
+            (("--work", "bounded"), "Simple"),
+            (("--work", "exploration"), "Simple"),
+            (("--work", "standard"), "Normal"),
+            (("--review", "mechanical"), "Simple"),
+            (("--work", "coding", "--risk", "high_stakes"), "Hard"),
+            (("--work", "planning"), "Hard"),
+            (("--work", "execplan"), "Hard"),
+            (("--review", "substantive"), "Normal"),
+            (("--review", "security"), "Hard"),
         )
-        for arguments, expected_model, expected_tier, policy, effort in cases:
+        for arguments, category in cases:
             with self.subTest(arguments=arguments):
                 result = run_cli(*arguments)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 output = json.loads(result.stdout)
-                if expected_model:
-                    self.assertEqual(output["model"], expected_model)
-                self.assertEqual(output["tier"], expected_tier)
-                self.assertEqual(output["effort_policy"], policy)
-                self.assertEqual(output["reasoning_effort"], effort)
-                self.assertFalse(output["capability_at_host_default_verified"])
-                if isinstance(output["fallback"], dict):
-                    self.assertEqual(output["fallback"]["effort_policy"], policy)
-                    if policy == "host_default":
-                        self.assertIsNone(output["fallback"]["reasoning_effort"])
-                        self.assertNotEqual(output["fallback"]["model"], output["model"])
+                self.assertEqual(output["floor"], category)
+                self.assertTrue(output["route_available"])
+                for entry in (output, *output["fallbacks"]):
+                    if entry["effort_policy"] == "host_default":
+                        self.assertIsNone(entry["reasoning_effort"])
                     else:
-                        self.assertIsNotNone(output["fallback"]["reasoning_effort"])
+                        self.assertEqual(entry["effort_policy"], "explicit")
+                        self.assertIsNotNone(entry["reasoning_effort"])
+        constrained = json.loads(run_cli("--work", "coding", "--effort", "high").stdout)
+        self.assertEqual((constrained["effort_policy"], constrained["reasoning_effort"]), ("explicit", "high"))
+        with copied_catalog() as (route, path, data):
+            model = data["models"]["gpt-6-luna"]
+            model["efforts"].append("host_default")
+            data["categories"]["Simple"]["models"] = [{"id": "gpt-6-luna", "effort": "host_default"}]
+            path.write_text(json.dumps(data))
+            output = json.loads(run_cli("--work", "bounded", script=route).stdout)
+            self.assertEqual((output["effort_policy"], output["reasoning_effort"]), ("host_default", None))
 
-    def test_bounded_defaults_rank_luna_then_haiku_then_mai(self):
-        cases = [
-            ([], "gpt-6-luna", "claude-haiku-5.5"),
-            (["--model", "mai-code-2-flash", "--model", "claude-haiku-5.5"],
-             "claude-haiku-5.5", "mai-code-2-flash"),
-        ]
-        for flags, primary, fallback in cases:
-            with self.subTest(flags=flags):
-                result = json.loads(run_cli("--work", "bounded", *flags).stdout)
-                self.assertEqual((result["model"], result["fallback"]["model"]), (primary, fallback))
+    def test_bounded_routing_follows_chip_order(self):
+        with copied_catalog() as (route, path, data):
+            ids = ["gpt-6-luna", "claude-haiku-5.5", "mai-code-2-flash"]
+            data["categories"]["Simple"] = {"default_effort": "medium", "models": [{"id": model} for model in ids]}
+            path.write_text(json.dumps(data))
+            result = json.loads(run_cli("--work", "bounded", "--exact-category",
+                                        "--selected-category", "Simple", script=route).stdout)
+            self.assertEqual([result["model"], *(entry["model"] for entry in result["fallbacks"])], ids)
 
     def test_excluded_gemini_models_cannot_be_requested(self):
         for model in ("gemini-4-argon", "gemini-4-hydrogen", "gemini-4-carbon"):
@@ -192,31 +403,31 @@ class RouterCliTests(unittest.TestCase):
                 result = decision({"constraints": {"models": [model]}})
                 self.assertFalse(result["route_available"])
                 self.assertIsNone(result["model"])
-                self.assertEqual(result["fallback"], "none")
+                self.assertEqual(result["fallbacks"], [])
 
-    def test_load_catalog_preserves_filtered_three_value_interface(self):
-        spec = spec_from_file_location("router_for_interface_test", SKILL / "scripts" / "route.py")
-        router = module_from_spec(spec)
-        spec.loader.exec_module(router)
-        candidates, rates, defaults = router.load_catalog([])
-        self.assertTrue(candidates)
-        self.assertIsInstance(rates, dict)
-        self.assertIsInstance(defaults, list)
-        self.assertFalse(any("argon" in row["model"] or "astra" in row["model"]
-                             or "fable" in row["model"] for row in candidates))
-        explicit, _, _ = router.load_catalog(["gpt-6.2-astra"])
-        self.assertTrue(any(row["model"] == "gpt-6.2-astra" for row in explicit))
+    def test_automatic_chain_filters_restricted_models(self):
+        result = decision({"task": {"work": "bounded"}})
+        candidates = [result, *result["fallbacks"]]
+        self.assertGreater(len(candidates), 1)
+        for row in candidates:
+            self.assertNotRegex(row["model"], "argon|astra|fable")
+        explicit = decision({"constraints": {"models": ["gpt-6.2-astra"], "model_source": "exact"}})
+        self.assertEqual(explicit["model"], "gpt-6.2-astra")
 
     def test_costly_families_require_user_named_models(self):
-        task = {"work": "coding", "selected_tier": "Premium"}
+        task = {"work": "coding", "selected_category": "Premium", "premium_authorized": True}
         result = decision({"task": task, "constraints": {"efforts": ["medium"]}})
-        for model in (result["model"], result["fallback"]["model"]):
-            self.assertNotIn("astra", model)
-            self.assertNotIn("fable", model)
+        self.assertFalse(result["route_available"])
+        self.assertEqual(result["fallbacks"], [])
         for model in ("claude-fable-5.2", "gpt-6.2-astra"):
             with self.subTest(model=model):
-                result = decision({"task": task, "constraints": {"models": [model]}})
-                self.assertEqual(result["model"], model)
+                untagged = decision({"task": task, "constraints": {"models": [model]}})
+                self.assertFalse(untagged["route_available"])
+                self.assertIn("policy_excluded", untagged["diagnostics"]["rejections"][0]["codes"])
+                exact = decision({"task": {"work": "coding"},
+                                  "constraints": {**exact_model(model), "special_retention_confirmed": True}})
+                self.assertEqual(exact["model"], model)
+                self.assertEqual(exact["fallbacks"], [])
 
     def test_no_match_keeps_no_route_distinct_from_effort_omission(self):
         result = run_cli("--work", "coding", "--model", "no-such-model")
@@ -227,97 +438,62 @@ class RouterCliTests(unittest.TestCase):
         self.assertIsNone(output["reasoning_effort"])
 
     def test_unavailable_route_diagnostics_distinguish_catalog_causes(self):
-        known = json.loads(run_cli("--work", "review", "--review", "security",
-                                   "--model", "gpt-6-luna").stdout)
-        unknown = json.loads(run_cli("--work", "review", "--review", "security",
-                                     "--model", "abc-nonexistent").stdout)
-        for output in (known, unknown):
-            self.assertFalse(output["route_available"])
-            self.assertEqual(output["floor"], "Premium")
-            self.assertIsNone(output["model"])
-            self.assertIsNone(output["tier"])
-            self.assertEqual(output["reason"],
-                             "security review floor; no catalog configuration meets the floor and constraints")
-            self.assertEqual(output["diagnostics"]["effective_minimum"], "Premium")
-        known_rejection = known["diagnostics"]["rejections"][0]
-        self.assertEqual(known_rejection["model"], "gpt-6-luna")
-        self.assertEqual(known_rejection["codes"], ["below_minimum"])
-        self.assertEqual(known_rejection["tiers"], ["Fast", "Standard"])
-        self.assertEqual(known_rejection["efforts"], [])
-        unknown_rejection = unknown["diagnostics"]["rejections"][0]
-        self.assertEqual(unknown_rejection,
-                         {"model": "abc-nonexistent", "codes": ["not_in_catalog"],
-                          "tiers": [], "efforts": []})
+        for model, code in (("gpt-6-luna", "below_minimum"), ("abc-nonexistent", "not_in_catalog")):
+            with self.subTest(model=model):
+                output = json.loads(run_cli("--review", "security", "--model", model).stdout)
+                self.assertFalse(output["route_available"])
+                self.assertEqual(output["floor"], "Hard")
+                self.assertIsNone(output["model"])
+                self.assertIsNone(output["category"])
+                self.assertIn("No catalog configuration", output["reason"])
+                self.assertEqual(output["diagnostics"], {"effective_minimum": "Hard", "rejections": [
+                    {"model": model, "codes": [code], "category": None, "efforts": []}
+                ]})
         control = json.loads(run_cli("--work", "bounded", "--model", "gpt-6-luna").stdout)
         self.assertTrue(control["route_available"])
         self.assertEqual(control["model"], "gpt-6-luna")
         self.assertNotIn("diagnostics", control)
 
-    def test_diagnostics_preserve_first_seen_ids_and_aggregate_rows(self):
-        result = decision({"task": {"work": "review", "review": "security"},
+    def test_diagnostics_preserve_category_order_and_deduplicate_requested_ids(self):
+        result = decision({"task": {"review": "security"},
                            "constraints": {"models": ["gpt-6-luna", "abc-nonexistent",
-                                                          "gpt-6-luna", "gpt-6.2-sol"],
+                                                      "gpt-6-luna", "gpt-6.2-sol"],
                                            "efforts": ["low"]}})
         rejections = result["diagnostics"]["rejections"]
-        self.assertEqual([item["model"] for item in rejections],
-                         ["gpt-6-luna", "abc-nonexistent", "gpt-6.2-sol"])
-        self.assertEqual(rejections[0]["codes"], ["below_minimum"])
-        self.assertEqual(rejections[0]["tiers"], ["Fast", "Standard"])
-        self.assertEqual(rejections[1]["codes"], ["not_in_catalog"])
-        self.assertEqual(rejections[2]["codes"], ["below_minimum", "effort_mismatch"])
-        self.assertEqual(rejections[2]["tiers"], ["Standard", "Premium"])
-        self.assertEqual(rejections[2]["efforts"], ["high"])
+        self.assertEqual([(item["model"], item["codes"]) for item in rejections], [
+            ("gpt-6.2-sol", ["effort_mismatch"]), ("gpt-6-luna", ["below_minimum"]),
+            ("abc-nonexistent", ["not_in_catalog"]),
+        ])
+        self.assertEqual(rejections[0]["category"], "Hard")
+        self.assertEqual(rejections[0]["efforts"], ["medium", "high"])
 
     def test_policy_exclusions_and_explicit_only_allowlist_diagnostics(self):
-        forbidden = decision({"task": {"work": "bounded"},
-                              "constraints": {"models": ["gemini-4-argon"]}})
-        rejection = forbidden["diagnostics"]["rejections"][0]
-        self.assertEqual(rejection["codes"], ["policy_excluded"])
-        self.assertEqual(rejection["tiers"], ["Standard"])
-        self.assertEqual(rejection["efforts"], ["medium"])
-        absent_forbidden = decision({"task": {"work": "bounded"},
-                                     "constraints": {"models": ["gemini-999-argon"]}})
-        self.assertEqual(absent_forbidden["diagnostics"]["rejections"][0]["codes"],
-                         ["policy_excluded"])
-        explicit = decision({"task": {"work": "review", "review": "security"},
-                             "constraints": {"models": ["gpt-6.2-astra"]}})
-        self.assertTrue(explicit["route_available"])
-        self.assertEqual(explicit["model"], "gpt-6.2-astra")
-        aggregate = decision({"task": {"work": "review", "review": "security"},
-                              "constraints": {"efforts": ["low"]}})
-        self.assertEqual(aggregate["diagnostics"]["rejections"], [
-            {"model": None, "codes": ["effort_mismatch"],
-             "tiers": ["Premium"], "efforts": ["medium", "high"]}
-        ])
+        for model in ("gemini-4-argon", "gemini-999-argon", "gpt-6.2-astra"):
+            result = decision({"task": {"work": "bounded"}, "constraints": {"models": [model]}})
+            self.assertFalse(result["route_available"])
+            self.assertEqual(result["diagnostics"]["rejections"][0]["codes"], ["policy_excluded"])
 
-    def test_planning_pool_and_escalated_minimum_diagnostics(self):
+    def test_empty_hard_category_and_escalated_minimum_diagnostics(self):
         with copied_catalog() as (route, path, data):
-            planning = next(item for item in data["task_defaults"] if item["name"] == "Planning")
-            planning["starting"] = {"model": "not-a-candidate", "effort": "medium"}
-            planning["alternatives"] = []
+            data["categories"]["Hard"]["models"] = []
             path.write_text(json.dumps(data))
             result = run_cli("--work", "planning", script=route)
             self.assertEqual(result.returncode, 0, result.stderr)
-            output = json.loads(result.stdout)
-            self.assertEqual(output["diagnostics"]["rejections"][0]["codes"],
-                             ["outside_planning_pool"])
-
-        escalated = decision({"task": {"work": "bounded", "failure": {"reasoning_gap": True}},
-                              "constraints": {"models": ["gpt-6-luna"], "efforts": ["medium"]}})
-        self.assertEqual(escalated["diagnostics"]["effective_minimum"], "Standard")
-        self.assertEqual(escalated["diagnostics"]["rejections"][0]["codes"],
-                         ["below_minimum", "effort_mismatch"])
-        self.assertEqual(escalated["diagnostics"]["rejections"][0]["efforts"],
-                         ["high", "xhigh", "max", "ultra"])
+            self.assertEqual(json.loads(result.stdout)["diagnostics"]["rejections"][0]["codes"],
+                             ["no_eligible_chips"])
+        escalated = decision({"task": {"work": "bounded", "previous_category": "Simple",
+                                      "failure": {"reasoning_gap": True}},
+                              "constraints": {"models": ["gpt-6-luna"], "efforts": ["low"]}})
+        self.assertEqual(escalated["diagnostics"]["effective_minimum"], "Normal")
+        self.assertEqual(escalated["diagnostics"]["rejections"][0]["codes"], ["effort_mismatch"])
+        self.assertEqual(escalated["diagnostics"]["rejections"][0]["efforts"], ["medium"])
 
     def test_valid_unsupported_effort_is_diagnosed_and_invalid_effort_is_error(self):
-        unsupported = run_cli("--work", "standard", "--selected-tier", "Premium",
-                              "--model", "gpt-6.2-sol", "--effort", "medium")
+        unsupported = run_cli("--work", "planning", "--model", "gpt-6.2-sol", "--effort", "xhigh")
         self.assertEqual(unsupported.returncode, 0, unsupported.stderr)
         output = json.loads(unsupported.stdout)
-        self.assertEqual(output["diagnostics"]["rejections"][0]["codes"],
-                         ["below_minimum", "effort_mismatch"])
-        self.assertEqual(output["diagnostics"]["rejections"][0]["efforts"], ["high"])
+        self.assertEqual(output["diagnostics"]["rejections"][0]["codes"], ["effort_mismatch"])
+        self.assertEqual(output["diagnostics"]["rejections"][0]["efforts"], ["medium", "high"])
         invalid = run_route({"constraints": {"efforts": ["invented"]}})
         self.assertEqual(invalid.returncode, 2)
         self.assertEqual(invalid.stdout, "")
@@ -325,19 +501,19 @@ class RouterCliTests(unittest.TestCase):
 
     def test_empty_allowlist_and_fully_policy_filtered_pool_diagnostics(self):
         empty = decision({"task": {"work": "standard"}, "constraints": {"models": []}})
-        self.assertEqual(empty["diagnostics"]["rejections"], [
-            {"model": None, "codes": ["not_in_catalog"], "tiers": [], "efforts": []}
-        ])
+        self.assertEqual(empty["diagnostics"]["rejections"][0]["codes"], ["empty_allowlist"])
         with copied_catalog() as (route, path, data):
-            data["routing_policy"]["never_route"] = ["*"]
+            for name in ("Normal", "Hard"):
+                for chip in data["categories"][name]["models"]:
+                    data["models"][chip["id"]]["routing_policy"] = "prohibited"
             path.write_text(json.dumps(data))
             result = run_cli("--work", "standard", script=route)
         self.assertEqual(result.returncode, 0, result.stderr)
-        aggregate = json.loads(result.stdout)["diagnostics"]["rejections"][0]
-        self.assertIsNone(aggregate["model"])
-        self.assertEqual(aggregate["codes"], ["policy_excluded"])
-        self.assertEqual(aggregate["tiers"], ["Fast", "Standard", "Premium"])
-        self.assertTrue(aggregate["efforts"])
+        output = json.loads(result.stdout)
+        self.assertFalse(output["route_available"])
+        rejections = output["diagnostics"]["rejections"]
+        self.assertEqual({entry["category"] for entry in rejections}, {"Normal", "Hard"})
+        self.assertTrue(all(entry["codes"] == ["policy_excluded"] for entry in rejections))
 
     def test_effort_policy_json_cli_parity_and_help(self):
         request = {"task": {"work": "coding", "risks": {"unusually_difficult": True}}}
@@ -347,180 +523,149 @@ class RouterCliTests(unittest.TestCase):
                                         input_text=json.dumps(request)).stdout)
         self.assertEqual(from_flags, from_json)
         help_text = run_cli("--help").stdout
-        self.assertIn("host_default", help_text)
-        self.assertIn("argument in host_default mode", help_text)
+        self.assertIn("--effort LEVEL", help_text)
+        self.assertIn("replaces JSON list", help_text)
 
     def test_review_default_respects_escalation_without_usage(self):
-        result = decision({"task": {"work": "standard", "review": "substantive",
-                                    "prior_important_miss": True}})
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol"], "high")
+            result = decision({"task": {"work": "standard", "review": "substantive",
+                                        "prior_important_miss": True}}, script=route)
         self.assertEqual((result["floor"], result["model"], result["reasoning_effort"]),
-                         ("Premium", "gpt-6.2-sol", "high"))
+                         ("Hard", "gpt-6.2-sol", "high"))
         self.assertIsNone(result["estimated_cost_usd"])
         self.assertFalse(result["cost_minimum_verified"])
 
-    def test_equal_price_prefers_newer_model_in_same_family(self):
-        result = decision({"task": {"risks": {"high_stakes": True}},
-                           "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
-                           "usage": {"input_tokens": 1000, "output_tokens": 1000}})
+    def test_equal_price_preserves_chip_order(self):
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol", "gpt-6.1-sol"], "high")
+            result = decision({"task": {"risks": {"high_stakes": True}},
+                               "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
+                               "usage": {"input_tokens": 1000, "output_tokens": 1000}}, script=route)
         self.assertEqual(result["model"], "gpt-6.2-sol")
-        self.assertEqual(result["fallback"]["model"], "gpt-6.1-sol")
+        self.assertEqual(result["fallbacks"][0]["model"], "gpt-6.1-sol")
 
     def test_minimal_planning_request_has_primary_and_alternative(self):
-        result = decision({"task": {"work": "planning"}})
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol", "claude-opus-5.5"], "high")
+            result = decision({"task": {"work": "planning"}}, script=route)
         self.assertTrue(result["route_available"])
         self.assertEqual((result["floor"], result["model"], result["reasoning_effort"]),
-                         ("Standard", "gpt-6.2-sol", "medium"))
-        self.assertEqual(result["fallback"]["model"], "gpt-6.1-sol")
+                         ("Hard", "gpt-6.2-sol", "high"))
+        self.assertEqual(result["fallbacks"][0]["model"], "claude-opus-5.5")
         self.assertFalse(result["availability_verified"])
         self.assertFalse(result["cost_minimum_verified"])
         self.assertIsNone(result["estimated_cost_usd"])
 
-    def test_tier_order_preserves_overlapping_task_preferences(self):
-        catalog = json.loads((SKILL / "reference" / "catalog.json").read_text())
-        for tier, rows in catalog["tiers"].items():
-            models = [row["model"] for row in rows]
-            for task in catalog["task_defaults"]:
-                with self.subTest(tier=tier, task=task["name"]):
-                    preferences = [task["starting"], *task["alternatives"]]
-                    shared = [pair["model"] for pair in preferences if pair["model"] in models]
-                    self.assertEqual(shared, sorted(shared, key=models.index))
-
-    def test_planning_catalog_lists_requested_models_in_order(self):
-        data = json.loads((SKILL / "reference" / "catalog.json").read_text())
-        planning = next(item for item in data["task_defaults"] if item["name"] == "Planning")
-        self.assertEqual(planning["starting"], {"model": "gpt-6.2-sol", "effort": "medium"})
-        self.assertEqual(planning["alternatives"], [
-            {"model": "claude-opus-5.5", "effort": "high"},
-            {"model": "gpt-6.1-sol", "effort": "medium"},
-            {"model": "gpt-6-sol", "effort": "medium"},
-        ])
-
     def test_planning_respects_floor_and_explicit_constraints(self):
-        premium = decision({"task": {"work": "planning", "risks": {"high_stakes": True}}})
-        self.assertEqual((premium["floor"], premium["model"], premium["reasoning_effort"]),
-                         ("Premium", "gpt-6.2-sol", "high"))
-        alternative = decision({"task": {"work": "execplan"},
-                                "constraints": {"models": ["gpt-6-sol"]}})
-        self.assertEqual((alternative["model"], alternative["reasoning_effort"]),
-                         ("gpt-6-sol", "medium"))
-        override = decision({"task": {"work": "planning"},
-                             "constraints": {"models": ["gpt-6.1-terra"]}})
-        self.assertEqual(override["model"], "gpt-6.1-terra")
-        blocked = decision({"task": {"work": "planning", "risks": {"high_stakes": True}},
-                            "constraints": {"models": ["gpt-6-sol"], "efforts": ["medium"]}})
+        alternative = decision({"task": {"work": "execplan"}, "constraints": {"models": ["gpt-6-sol"]}})
+        self.assertEqual((alternative["model"], alternative["reasoning_effort"]), ("gpt-6-sol", "high"))
+        override = decision({"task": {"work": "planning"}, "constraints": exact_model("gpt-6.1-terra")})
+        self.assertEqual((override["floor"], override["category"], override["model"]),
+                         ("Hard", "Normal", "gpt-6.1-terra"))
+        blocked = decision({"task": {"work": "planning"},
+                            "constraints": {"models": ["gpt-6.1-terra", "gpt-6-astra"]}})
         self.assertFalse(blocked["route_available"])
-
-    def test_planning_model_allowlist_selects_lowest_eligible_tier(self):
-        result = decision({"task": {"work": "planning"},
-                           "constraints": {"models": ["gpt-6.1-terra", "gpt-6-astra"]}})
-        self.assertEqual((result["floor"], result["tier"], result["model"], result["reasoning_effort"]),
-                         ("Standard", "Standard", "gpt-6.1-terra", "medium"))
-        effort_only = decision({"task": {"work": "planning"},
-                                "constraints": {"efforts": ["medium"]}})
-        self.assertEqual(effort_only["model"], "gpt-6.2-sol")
+        self.assertEqual([entry["codes"] for entry in blocked["diagnostics"]["rejections"]],
+                         [["below_minimum"], ["policy_excluded"]])
 
     def test_risk_review_and_escalation_floors(self):
         ordinary = decision({"task": {"review": "substantive"}})
-        self.assertEqual(ordinary["floor"], "Standard")
+        self.assertEqual(ordinary["floor"], "Normal")
         security = decision({"task": {"review": "security"}})
-        self.assertEqual(security["floor"], "Premium")
+        self.assertEqual(security["floor"], "Hard")
         mechanical = decision({"task": {"review": "mechanical"}})
-        self.assertEqual(mechanical["floor"], "Fast")
-        previous = decision({"task": {"work": "bounded", "selected_tier": "Standard",
+        self.assertEqual(mechanical["floor"], "Simple")
+        previous = decision({"task": {"work": "bounded", "selected_category": "Normal",
                                       "failure": {"reasoning_gap": True}}})
-        self.assertEqual(previous["floor"], "Premium")
+        self.assertEqual(previous["effective_minimum"], "Hard")
         context = decision({"task": {"work": "bounded", "failure": {"context_does_not_fit": True}}})
-        self.assertEqual(context["floor"], "Standard")
+        self.assertEqual(context["floor"], "Simple")
 
     def test_bounded_exploration_is_fast_and_risks_raise_floor(self):
         result = decision({"task": {"work": "exploration"}})
-        self.assertEqual(result["floor"], "Fast")
+        self.assertEqual(result["floor"], "Simple")
         risk = decision({"task": {"work": "exploration", "risks": {"high_stakes": True}}})
-        self.assertEqual(risk["floor"], "Premium")
+        self.assertEqual(risk["floor"], "Hard")
         substantive = decision({"task": {"work": "standard"}})
-        self.assertEqual(substantive["floor"], "Standard")
+        self.assertEqual(substantive["floor"], "Normal")
 
     def test_token_estimates_and_threshold_pricing(self):
         request = {"task": {"work": "bounded"},
                    "constraints": {"models": ["claude-haiku-5.5", "gpt-5.6-luna"]},
                    "usage": {"input_tokens": 150000, "output_tokens": 2000}}
-        result = decision(request)
-        self.assertEqual(result["estimated_cost_usd"], 0.0324)
-        request["constraints"]["models"] = ["claude-haiku-5.5"]
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.08)
-        self.assertEqual(result["model"], "gpt-5.6-luna")
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Simple", request["constraints"]["models"])
+            result = decision(request, script=route)
+            request["constraints"]["models"] = ["claude-haiku-5.5"]
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.08)
+        self.assertEqual(result["estimated_cost_usd"], 0.08)
+        self.assertEqual(result["fallbacks"][0]["estimated_cost_usd"], 0.0324)
+        self.assertEqual(result["model"], "claude-haiku-5.5")
         self.assertFalse(result["cost_minimum_verified"])
-        self.assertIn("exclude retries", result["reason"])
 
     def test_cache_rates_and_write_threshold(self):
-        request = {"task": {"work": "bounded"}, "constraints": {"models": ["claude-haiku-5.5"]},
-                   "usage": {"input_tokens": 100000, "cache_write_tokens": 1, "output_tokens": 0}}
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.050000625)
-        request = {"constraints": {"models": ["claude-sonnet-5.5"]},
-                   "usage": {"input_tokens": 0, "cached_input_tokens": 100000,
-                             "output_tokens": 1000, "cache_reuse_confirmed": True}}
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.02)
-        request["usage"]["cache_reuse_confirmed"] = False
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.21)
+        with copied_catalog() as (route, _, _):
+            request = {"task": {"work": "bounded"}, "constraints": {"models": ["claude-haiku-5.5"]},
+                       "usage": {"input_tokens": 100000, "cache_write_tokens": 1, "output_tokens": 0}}
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.050000625)
+            request = {"constraints": exact_model("claude-sonnet-5.5"),
+                       "usage": {"input_tokens": 0, "cached_input_tokens": 100000,
+                                 "output_tokens": 1000, "cache_reuse_confirmed": True}}
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.02)
+            request["usage"]["cache_reuse_confirmed"] = False
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.21)
 
     def test_unknown_price_and_unprovided_estimates_do_not_imply_free(self):
-        request = {"constraints": {"models": ["gpt-5.4-nano"]}, "task": {"work": "bounded"},
-                   "usage": {"input_tokens": 1000, "cache_write_tokens": 1000, "output_tokens": 0}}
-        result = decision(request)
-        self.assertIsNone(result["estimated_cost_usd"])
-        self.assertTrue(result["catalog_restrictions"])
-        request["usage"] = {"input_tokens": None, "output_tokens": 0}
-        self.assertIsNone(decision(request)["estimated_cost_usd"])
-        request["usage"] = {"input_tokens": 1000, "cached_input_tokens": None, "output_tokens": 0}
-        self.assertIsNone(decision(request)["estimated_cost_usd"])
-
-    def test_premium_alternative_cost_ties_follow_planning_order(self):
-        request = {"task": {"work": "planning", "risks": {"high_stakes": True}},
-                   "constraints": {"models": ["claude-opus-5.5", "claude-fable-5.1", "gpt-6-astra"]},
-                   "usage": {"input_tokens": 80000, "output_tokens": 2000}}
-        result = decision(request)
-        self.assertEqual(result["model"], "claude-opus-5.5")
-        self.assertEqual(result["fallback"]["model"], "gpt-6-astra")
-        self.assertTrue(result["fallback_restrictions"])
+        with copied_catalog() as (route, _, _):
+            request = {"constraints": exact_model("gpt-5.4-nano"), "task": {"work": "bounded"},
+                       "usage": {"input_tokens": 1000, "cache_write_tokens": 1000, "output_tokens": 0}}
+            result = decision(request, script=route)
+            self.assertIsNone(result["estimated_cost_usd"])
+            self.assertTrue(result["catalog_restrictions"])
+            request["usage"] = {"input_tokens": None, "output_tokens": 0}
+            self.assertIsNone(decision(request, script=route)["estimated_cost_usd"])
+            request["usage"] = {"input_tokens": 1000, "cached_input_tokens": None, "output_tokens": 0}
+            self.assertIsNone(decision(request, script=route)["estimated_cost_usd"])
 
     def test_promotion_expiry_boundaries(self):
         with copied_catalog() as (route, path, data):
             request = {"task": {"work": "standard"}, "constraints": {"models": ["gemini-4-neon"]},
                        "usage": {"input_tokens": 1000, "output_tokens": 1000}}
-            data["rates"]["gemini-4-neon"][0]["condition"] = f"promotional before {date.today().isoformat()}"
+            data["models"]["gemini-4-neon"]["rates"][0]["condition"] = f"promotional before {date.today().isoformat()}"
             path.write_text(json.dumps(data))
             self.assertIsNone(json.loads(run_route(request, route).stdout)["estimated_cost_usd"])
-            data["rates"]["gemini-4-neon"][0]["condition"] = f"promotional through {date.today().isoformat()}"
+            data["models"]["gemini-4-neon"]["rates"][0]["condition"] = f"promotional through {date.today().isoformat()}"
             path.write_text(json.dumps(data))
             self.assertIsNotNone(json.loads(run_route(request, route).stdout)["estimated_cost_usd"])
 
-            data["rates"]["gemini-4-neon"].append({
+            data["models"]["gemini-4-neon"]["rates"].append({
                 "condition": "default", "input": 4, "cached_input": 0.2,
                 "cache_write": None, "output": 20,
             })
             path.write_text(json.dumps(data))
             self.assertEqual(json.loads(run_route(request, route).stdout)["estimated_cost_usd"], 0.018)
-            data["rates"]["gemini-4-neon"][0]["condition"] = f"promotional before {date.today().isoformat()}"
+            data["models"]["gemini-4-neon"]["rates"][0]["condition"] = f"promotional before {date.today().isoformat()}"
             path.write_text(json.dumps(data))
             self.assertEqual(json.loads(run_route(request, route).stdout)["estimated_cost_usd"], 0.024)
 
     def test_catalog_drift_and_retired_candidate_fail_closed(self):
         with copied_catalog() as (route, path, data):
-            data["tiers"]["Fast"][0]["model"] = "gpt-5.4"
+            data["categories"]["Simple"]["models"][0]["id"] = "gpt-5.4"
             path.write_text(json.dumps(data))
             result = run_route({}, route)
-            self.assertEqual(result.returncode, 2)
-            self.assertIn("retired", result.stderr)
-            data["tiers"].pop("Fast")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("unknown_model", result.stdout)
+            data["categories"].pop("Simple")
             path.write_text(json.dumps(data))
             result = run_route({}, route)
-            self.assertEqual(result.returncode, 2)
-            self.assertIn("tiers must contain", result.stderr)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("invalid_categories", result.stdout)
 
     def test_invalid_task_and_usage_diagnostics(self):
         for value in ({"task": {"risks": {"security_sensitive": "true"}}},
                       {"task": {"risks": {"security_sensitiv": True}}},
-                      {"task": {"selected_tier": {"tier": "Premium"}}},
+                      {"task": {"selected_category": {"category": "Premium"}}},
                       {"usage": {"input_tokens": -1}}):
             result = run_route(value)
             self.assertEqual(result.returncode, 2)
@@ -531,14 +676,16 @@ class RouterCliTests(unittest.TestCase):
         self.assertIn("invalid JSON", invalid.stderr)
 
     def test_help_tty_and_copied_skill_file(self):
+        import pty
+
         help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
-        self.assertIn("Examples:", help_result.stdout)
+        self.assertIn("use --input - to merge stdin JSON", help_result.stdout)
         for flags in ((), ("--input", "-", "--work", "bounded")):
             with self.subTest(flags=flags):
                 master, slave = pty.openpty()
                 try:
-                    process = subprocess.Popen([sys.executable, str(ROUTE), *flags], stdin=slave,
+                    process = subprocess.Popen([sys.executable, str(fixture_route), *flags], stdin=slave,
                                                stdout=slave, stderr=slave, close_fds=True)
                     os.close(slave)
                     ready, _, _ = select.select([master], [], [], 2)
@@ -547,8 +694,9 @@ class RouterCliTests(unittest.TestCase):
                     self.assertEqual(process.wait(timeout=2), 2)
                 finally:
                     os.close(master)
-        with copied_skill() as skill:
-            route = skill / "scripts" / "route.py"
+        with copied_catalog() as (route, path, catalog):
+            set_category_order(path, catalog, "Hard", ["gpt-6.2-sol"], "high")
+            skill = route.parents[1]
             request = {"task": {"work": "planning"}, "constraints": {}, "usage": {}}
             request_path = skill.parent / "request.json"
             request_path.write_text(json.dumps(request))
@@ -590,12 +738,14 @@ class RouterCliTests(unittest.TestCase):
                          "--effort", "medium", input_text=json.dumps(request))
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
-        self.assertEqual(output["tier"], "Standard")
+        self.assertEqual(output["category"], "Normal")
         self.assertIn(output["model"], ("gpt-6.1-terra", "gpt-6-astra"))
         self.assertEqual(output["reasoning_effort"], "medium")
 
     def test_flags_work_without_json_without_waiting_for_stdin(self):
-        process = subprocess.Popen([sys.executable, str(ROUTE), "--work", "bounded"],
+        import pty
+
+        process = subprocess.Popen([sys.executable, str(fixture_route), "--work", "bounded"],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         try:
@@ -610,16 +760,16 @@ class RouterCliTests(unittest.TestCase):
         self.assertTrue(exited_before_stdin_close,
                         "flags-only invocation waited for stdin while its pipe remained open")
         self.assertEqual(process.returncode, 0, stderr)
-        self.assertEqual(json.loads(stdout)["floor"], "Fast")
+        self.assertEqual(json.loads(stdout)["floor"], "Simple")
         master, slave = pty.openpty()
         try:
-            process = subprocess.run([sys.executable, str(ROUTE), "--work", "bounded"],
+            process = subprocess.run([sys.executable, str(fixture_route), "--work", "bounded"],
                                      stdin=slave, text=True, capture_output=True, timeout=5)
         finally:
             os.close(master)
             os.close(slave)
         self.assertEqual(process.returncode, 0, process.stderr)
-        self.assertEqual(json.loads(process.stdout)["floor"], "Fast")
+        self.assertEqual(json.loads(process.stdout)["floor"], "Simple")
 
     def test_input_file_and_explicit_stdin_accept_flag_overlays(self):
         request = {"task": {"work": "bounded"}}
@@ -652,30 +802,29 @@ class RouterCliTests(unittest.TestCase):
                              "--no-risk", "high_stakes")
         risk_true = run_cli("--work", "bounded", "--no-risk", "high_stakes",
                             "--risk", "high_stakes")
-        self.assertEqual(json.loads(risk_false.stdout)["floor"], "Fast")
-        self.assertEqual(json.loads(risk_true.stdout)["floor"], "Premium")
+        self.assertEqual(json.loads(risk_false.stdout)["floor"], "Simple")
+        self.assertEqual(json.loads(risk_true.stdout)["floor"], "Hard")
         failure_false = run_cli("--work", "bounded", "--failure", "reasoning_gap",
                                 "--no-failure", "reasoning_gap")
         failure_true = run_cli("--work", "bounded", "--no-failure", "reasoning_gap",
                                "--failure", "reasoning_gap")
-        self.assertEqual(json.loads(failure_false.stdout)["floor"], "Fast")
-        self.assertEqual(json.loads(failure_true.stdout)["floor"], "Standard")
+        self.assertEqual(json.loads(failure_false.stdout)["floor"], "Simple")
+        self.assertEqual(json.loads(failure_true.stdout)["effective_minimum"], "Normal")
 
     def test_help_is_complete_and_does_not_require_catalog(self):
         with tempfile.TemporaryDirectory() as temporary:
             script = Path(temporary) / "route.py"
-            shutil.copy2(ROUTE, script)
+            shutil.copy2(PUBLISHED_ROUTE, script)
             result = run_cli("--help", script=script)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for text in ("--work", "--review", "--selected-tier", "--risk", "--no-risk",
+        for text in ("--work", "--review", "--risk", "--no-risk",
                      "--failure", "--no-failure", "--prior-important-miss",
                      "--model", "--effort", "--input-tokens", "--cached-input-tokens",
                      "--cache-write-tokens", "--output-tokens", "--cache-reuse-confirmed",
-                     "JSON request", "override", "availability", "Copilot",
-                     "security_sensitive (security)", "important_review_miss", "context_does_not_fit",
-                     "low, medium, high, xhigh, max, ultra", "rate threshold uses their sum",
-                     "Planning uses its catalog pool", "diagnostics", "effective minimum",
-                     "do not", "grant dispatch permission"):
+                     "JSON request", "--selected-category", "--previous-category",
+                     "--exact-category", "--premium-authorized", "--judgment",
+                     "--reasoning", "--uncertainty", "--consequences", "--failed-model",
+                     "--failed-effort"):
             self.assertIn(text, result.stdout)
 
 
