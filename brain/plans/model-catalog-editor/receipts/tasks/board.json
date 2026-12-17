@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "board",
+  "base_sha": "d9c4d36c4e768cfedf84c0d4073bdb8c9fb2df12",
+  "tested_sha": "c74476c88f48239c11460eb87191ce4bd8c4374f",
+  "dirty": false,
+  "outputs": [
+    "scripts/model-catalog-editor/index.html",
+    "scripts/model-catalog-editor/styles.css",
+    "scripts/model-catalog-editor/editor.js",
+    "scripts/tests/tooling/test_model_catalog_editor.py"
+  ],
+  "checks": [
+    {
+      "id": "editor",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T00:49:13Z"
+}
