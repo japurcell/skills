@@ -1399,6 +1399,25 @@ const ASSIGNMENT_PRESETS = {
   review: {label: "Consequential review", dimensions: ["conventional", "bounded", "known", "high"]},
 };
 
+export function routeRestrictionText(restrictions) {
+  const {
+    retired_for_most_users_on: date,
+    retirement_exception_plans: exceptions,
+    additional_retirement_cutoffs: additional = [],
+    ...other
+  } = restrictions;
+  const lines = Object.entries(other).map(([key, value]) =>
+    `${labelFor(key)}: ${Array.isArray(value) ? value.join(", ") : typeof value === "boolean" ? value ? "Yes" : "No" : value}`);
+  const formatCutoff = (cutoff, plans) =>
+    `${labelFor("retired_for_most_users_on")}: ${cutoff}${plans?.length ? ` (except ${plans.join(", ")})` : ""}`;
+  if (date) lines.push(formatCutoff(date, exceptions));
+  else if (exceptions?.length) lines.push(`${labelFor("retirement_exception_plans")}: ${exceptions.join(", ")}`);
+  for (const rule of additional) {
+    lines.push(formatCutoff(rule.retired_for_most_users_on, rule.retirement_exception_plans));
+  }
+  return lines;
+}
+
 function simulatorResult(data, task) {
   const {decision} = data;
   if (!decision) return [el("p", {}, "Correct the draft validation errors to simulate this assignment."), issueList(data.issues)];
@@ -1410,8 +1429,7 @@ function simulatorResult(data, task) {
     return el("li", {}, el("strong", {}, model?.display_name ?? entry.model),
       ` · ${entry.category} · ${EFFORTS[entry.reasoning_effort ?? "host_default"]} · ${entry.estimated_cost_usd == null ? "Unknown price" : money(entry.estimated_cost_usd)}`,
       policy(entry.model) && data.policies[entry.model] !== "automatic" ? el("small", {}, policy(entry.model)) : null,
-      Object.entries(entry.catalog_restrictions).map(([key, value]) =>
-        el("small", {}, `${labelFor(key)}: ${Array.isArray(value) ? value.join(", ") : typeof value === "boolean" ? value ? "Yes" : "No" : value}`)),
+      routeRestrictionText(entry.catalog_restrictions).map(text => el("small", {}, text)),
       (entry.unknowns ?? []).map(unknown => el("small", {}, unknown)));
   });
   const skipped = data.rejections.map(item => el("li", {},

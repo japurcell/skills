@@ -345,15 +345,47 @@ class EditorTest(unittest.TestCase):
                 self.assertTrue(raw)
             self.assertEqual(exchange(url, "/icons/unlisted.svg")[0], 404)
 
-    def test_retirement_keeps_restoration_facts_and_drops_live_state(self):
-        self.install_routing_fixture(Hard=[("editor-test-hard", "high")])
+    def run_editor_js(self, source):
         node = shutil.which("node")
         self.assertIsNotNone(node, "Install Node.js to run the editor test suite. The editor itself uses no Node.js.")
         module = self.checkout / "editor.mjs"
         shutil.copyfile(self.checkout / "scripts/model-catalog-editor/editor.js", module)
         result = subprocess.run(
             [node, "--input-type=module", "-", str(module), str(self.catalog)],
-            input=r"""
+            input=source, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_simulator_displays_retirement_cutoffs_with_their_exceptions(self):
+        self.run_editor_js(r"""
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+
+const {routeRestrictionText} = await import(pathToFileURL(process.argv[2]));
+const restrictions = {
+  plan_any_of: ["copilot-pro-plus", "copilot-max"],
+  retired_for_most_users_on: "2090-01-01",
+  retirement_exception_plans: ["copilot-max"],
+  additional_retirement_cutoffs: [{
+    retired_for_most_users_on: "2091-01-01",
+    retirement_exception_plans: ["copilot-pro-plus", "copilot-enterprise"],
+  }],
+};
+const original = structuredClone(restrictions);
+assert.deepEqual(routeRestrictionText(restrictions), [
+  "Plan any of: copilot-pro-plus, copilot-max",
+  "Retired for most users on: 2090-01-01 (except copilot-max)",
+  "Retired for most users on: 2091-01-01 (except copilot-pro-plus, copilot-enterprise)",
+]);
+assert.deepEqual(restrictions, original);
+assert.deepEqual(routeRestrictionText({retired_for_most_users_on: "2090-01-01"}), [
+  "Retired for most users on: 2090-01-01",
+]);
+""")
+
+    def test_retirement_keeps_restoration_facts_and_drops_live_state(self):
+        self.install_routing_fixture(Hard=[("editor-test-hard", "high")])
+        self.run_editor_js(r"""
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
@@ -379,10 +411,7 @@ assert.equal(history.verification, undefined);
 assert.equal(retired.models[id], undefined);
 assert(Object.values(retired.categories).every(category => category.models.every(chip => chip.id !== id)));
 assert(original.models[id]);
-""",
-            text=True, capture_output=True, timeout=10,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
+""")
 
     def test_automatic_hard_guard_allows_repair_and_warns_about_empty_normal(self):
         self.install_routing_fixture(Hard=[("editor-test-hard", "high")])
