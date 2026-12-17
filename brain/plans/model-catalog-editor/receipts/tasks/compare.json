@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "compare",
+  "base_sha": "2c25da91411731ea66d205e3b716a488343efe5a",
+  "tested_sha": "ec1b9f53a27565cfb5cf09f018c56255577e04f1",
+  "dirty": false,
+  "outputs": [
+    "scripts/tests/tooling/test_catalog_contract.py",
+    "scripts/tests/tooling/model_routing/expected_deltas.json"
+  ],
+  "checks": [
+    {
+      "id": "compare",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "--compare",
+        "scripts/tests/tooling/model_routing/candidate"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "compare: all catalog facts, migration rerun and v2 round-trip passed",
+      "log_path": null
+    },
+    {
+      "id": "red",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py",
+        "--baseline"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "baseline: unknown-model-blocker-control: passed",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T00:02:47Z"
+}
