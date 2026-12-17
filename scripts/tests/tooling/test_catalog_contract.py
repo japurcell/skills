@@ -7,6 +7,7 @@ from datetime import date
 import itertools
 import json
 from pathlib import Path
+from runpy import run_path
 import subprocess
 import sys
 import tempfile
@@ -96,10 +97,9 @@ def mismatches(case, document, version):
     return differences
 
 
-def verify(bundle, ordered, fixture, cwd):
+def verify(bundle, fixture, cwd):
     for case in fixture["cases"]:
-        target = ordered if case["id"] in FIXTURE_CASES else bundle
-        document = route(target, case, cwd, fixture["as_of"])
+        document = route(bundle, case, cwd, fixture["as_of"])
         failed = mismatches(case, document, "common") | mismatches(case, document, "candidate")
         if failed:
             raise ValueError(f"{case['id']}: mismatch (actual, expected): {failed}")
@@ -110,10 +110,6 @@ def require(label, actual, expected):
     if actual != expected:
         raise ValueError(f"{label}: {actual!r}, expected {expected!r}")
 
-
-FIXTURE_CASES = {
-    "bounded-order-with-prices", "bounded-order-without-prices", "luna-price-control", "haiku-price-control",
-}
 
 # USD per million tokens for historical pricing assertions.
 FIXED_RATES = {
@@ -135,8 +131,8 @@ FIXED_RATES = {
 }
 
 
-def ordered_fixture(bundle, cwd):
-    target = cwd / "ordered"
+def fixture_bundle(bundle, cwd):
+    target = cwd / "fixture"
     (target / "scripts").mkdir(parents=True)
     (target / "reference").mkdir()
     (target / "scripts/route.py").write_bytes((bundle / "scripts/route.py").read_bytes())
@@ -144,20 +140,13 @@ def ordered_fixture(bundle, cwd):
     catalog = json.loads(path.read_bytes())
     for model, rates in FIXED_RATES.items():
         catalog["models"][model]["rates"] = rates
-    orders = {
-        "Simple": ("claude-haiku-5.5", "gpt-5.6-luna"),
-        "Normal": ("gpt-6.2-sol", "gpt-6.1-sol"),
-        "Hard": ("gpt-6.2-sol",),
-    }
-    for category, models in orders.items():
-        catalog["categories"][category]["models"] = [
-            {"id": model, **({"effort": "high"} if category == "Hard" else {})} for model in models
-        ]
+    pin_memberships = run_path(str(bundle / "scripts/test_route.py"))["pin_test_memberships"]
+    pin_memberships(catalog)
     (target / "reference/catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
     return target
 
 
-def candidate_controls(bundle, ordered, cwd, route_fixture):
+def candidate_controls(bundle, cwd, route_fixture):
     day = route_fixture["as_of"]
     def request(label, expected, *, task=None, constraints=None, usage=None, flags=(), target=bundle, as_of=day):
         data = {key: value for key, value in (("task", task), ("constraints", constraints), ("usage", usage))
@@ -243,7 +232,7 @@ def candidate_controls(bundle, ordered, cwd, route_fixture):
     request("reasoning gap raises actual level", {"floor": "Simple", "category": "Hard",
                                                   "model": sol, "reasoning_effort": "high"},
             task={"work": "bounded", "previous_category": "Normal", "failure": {"reasoning_gap": True},
-                  "failed_model": sol, "failed_effort": "medium"}, target=ordered)
+                  "failed_model": sol, "failed_effort": "medium"})
     for previous in ("Hard", "Premium"):
         task = {"previous_category": previous, "failure": {"reasoning_gap": True}}
         if previous == "Premium":
@@ -258,7 +247,7 @@ def candidate_controls(bundle, ordered, cwd, route_fixture):
     ):
         result = request(failure, expected,
                          task={"previous_category": "Normal", "failed_model": sol, "failed_effort": "medium",
-                               "failure": {failure: True}}, target=ordered)
+                               "failure": {failure: True}})
         pairs = [(item["model"], item["reasoning_effort"]) for item in result["fallbacks"]]
         require(f"{failure} only skips matching entries", [effort for model, effort in pairs if model == sol],
                 ["high"] if failure == "unsupported_effort" else [])
@@ -279,18 +268,17 @@ def candidate_controls(bundle, ordered, cwd, route_fixture):
     ):
         request(f"price boundary {model} {as_of} {tokens}",
                 {"estimated_cost_usd": expected, "model": model}, constraints=pin(model),
-                usage={"input_tokens": tokens, "output_tokens": 1000}, target=ordered, as_of=as_of)
+                usage={"input_tokens": tokens, "output_tokens": 1000}, as_of=as_of)
     for reuse, expected in ((False, 0.011525), (True, 0.010625)):
         request(f"cache rate {reuse}", {"estimated_cost_usd": expected},
                 constraints=pin("claude-haiku-5.5"),
                 usage={"input_tokens": 89_000, "cached_input_tokens": 10_000,
-                       "cache_write_tokens": 1000, "output_tokens": 3000, "cache_reuse_confirmed": reuse},
-                target=ordered)
+                       "cache_write_tokens": 1000, "output_tokens": 3000, "cache_reuse_confirmed": reuse})
     priced = next(case for case in route_fixture["cases"] if case["id"] == "bounded-order-with-prices")
     unpriced = next(case for case in route_fixture["cases"] if case["id"] == "bounded-order-without-prices")
     chains = []
     for case in (priced, unpriced):
-        result = route(ordered, case, cwd, day)
+        result = route(bundle, case, cwd, day)
         chains.append([(entry["model"], entry["category"], entry["reasoning_effort"])
                        for entry in [result, *result["fallbacks"]]])
     require("usage leaves the full route order unchanged", *chains)
@@ -344,8 +332,6 @@ def candidate_controls(bundle, ordered, cwd, route_fixture):
         invalid = invoke(bundle, args, cwd, day, payload)
         require(f"invalid {diagnostic} exit and stdout", (invalid.returncode, invalid.stdout), (2, ""))
         require(f"invalid {diagnostic} on stderr", diagnostic in invalid.stderr.lower(), True)
-    valid = invoke(bundle, ["--validate-catalog"], cwd, day)
-    require("valid catalog", (valid.returncode, valid.stderr, json.loads(valid.stdout)["valid"]), (0, "", True))
     edited["categories"]["Simple"]["models"].append(edited["categories"]["Simple"]["models"][0])
     save(edited)
     invalid = invoke(draft, ["--validate-catalog"], cwd, day)
@@ -370,9 +356,11 @@ def main(argv=None):
         fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory(prefix="catalog-contract-") as temporary:
             cwd = Path(temporary)
-            ordered = ordered_fixture(PUBLISHED, cwd)
-            verify(PUBLISHED, ordered, fixture, cwd)
-            candidate_controls(PUBLISHED, ordered, cwd, fixture)
+            valid = invoke(PUBLISHED, ["--validate-catalog"], cwd, fixture["as_of"])
+            require("valid catalog", (valid.returncode, valid.stderr, json.loads(valid.stdout)["valid"]), (0, "", True))
+            bundle = fixture_bundle(PUBLISHED, cwd)
+            verify(bundle, fixture, cwd)
+            candidate_controls(bundle, cwd, fixture)
     except (OSError, subprocess.TimeoutExpired, ValueError) as error:
         print(f"catalog contract: {error}", file=sys.stderr)
         return 1

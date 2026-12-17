@@ -540,16 +540,56 @@ def _selected(task):
 
 
 def _restrictions(model, effort):
-    return {**model["eligibility"], **model["effort_eligibility"].get(effort, {})}
+    base = model["eligibility"]
+    override = model["effort_eligibility"].get(effort, {})
+    restrictions = {**base, **override}
+    for key in ("plan_any_of", "surface_any_of"):
+        if key in base and key in override:
+            restrictions[key] = [item for item in base[key] if item in override[key]]
+    for key in ELIGIBILITY_FLAGS:
+        if key in base and key in override:
+            values = (base[key], override[key])
+            restrictions[key] = all(values) if key == "enterprise_default_enabled" else any(values)
+    if "special_conditions" in base and "special_conditions" in override:
+        restrictions["special_conditions"] = "\n".join(dict.fromkeys(
+            (base["special_conditions"], override["special_conditions"])
+        ))
+
+    cutoff_key = "retired_for_most_users_on"
+    exception_key = "retirement_exception_plans"
+    cutoffs = sorted(
+        ({key: scope[key] for key in (cutoff_key, exception_key) if key in scope}
+         for scope in (base, override) if cutoff_key in scope),
+        key=lambda cutoff: cutoff[cutoff_key],
+    )
+    if cutoffs:
+        restrictions.pop(exception_key, None)
+        restrictions.update(cutoffs[0])
+        if len(cutoffs) == 2:
+            earlier, later = cutoffs
+            if earlier[cutoff_key] == later[cutoff_key]:
+                exceptions = [plan for plan in earlier.get(exception_key, ())
+                              if plan in later.get(exception_key, ())]
+                if exceptions:
+                    restrictions[exception_key] = exceptions
+                else:
+                    restrictions.pop(exception_key, None)
+            else:
+                restrictions["additional_retirement_cutoffs"] = [later]
+    return restrictions
 
 
 def _eligible(restrictions, constraints, today):
-    cutoff = restrictions.get("retired_for_most_users_on")
-    if (cutoff and today >= date.fromisoformat(cutoff) and
-            constraints.get("plan") not in restrictions.get("retirement_exception_plans", ())):
-        return "retirement_cutoff_reached"
+    for rule in (restrictions, *restrictions.get("additional_retirement_cutoffs", ())):
+        cutoff = rule.get("retired_for_most_users_on")
+        if (cutoff and today >= date.fromisoformat(cutoff) and
+                constraints.get("plan") not in rule.get("retirement_exception_plans", ())):
+            return "retirement_cutoff_reached"
     for required, actual in (("plan_any_of", "plan"), ("surface_any_of", "surface")):
-        if required in restrictions and actual in constraints and constraints[actual] not in restrictions[required]:
+        if required in restrictions and (
+                not restrictions[required] or
+                actual in constraints and constraints[actual] not in restrictions[required]
+        ):
             return f"{actual}_mismatch"
     if (restrictions.get("enterprise_admin_enablement_required") and
             constraints.get("plan") in (None, "copilot-enterprise") and
@@ -648,9 +688,7 @@ def _attempts(catalog, candidates, constraints, task, usage, today, reject):
                 reject(model_id, "failed_effort", category, [effort])
                 continue
             restrictions = _restrictions(model, effort)
-            code = _eligible(model["eligibility"], constraints, today) or _eligible(
-                model["effort_eligibility"].get(effort, {}), constraints, today
-            )
+            code = _eligible(restrictions, constraints, today)
             if code:
                 reject(model_id, code, category, [effort])
                 continue

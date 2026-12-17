@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from runpy import run_path
 
 import run_actors
 import extract_tool_order
@@ -29,19 +30,13 @@ class W1BoundaryTests(unittest.TestCase):
         subprocess.run([sys.executable, str(HERE / "render_variants.py"), str(self.rendered)], check=True)
         self.project = self.root / "project"
         run_actors.prepare("short", "delegate-to-subagents", self.project, self.rendered)
-        # The simulated host outcomes expect specific primary and fallback routes.
-        preferred = {
-            "Simple": {"gpt-6-luna": "medium"},
-            "Normal": {"gpt-6.2-sol": "medium", "gpt-6.1-sol": "medium"},
-            "Hard": {"gpt-6.2-sol": "high"},
-        }
+        # Both actor and host use the same frozen scenario preferences.
+        router_test = HERE.parents[2] / "skills/default/subagent-model-router/scripts/test_route.py"
+        pin_memberships = run_path(str(router_test))["pin_test_memberships"]
         for router in (".w1/router", ".agents/skills/subagent-model-router"):
             path = self.project / router / "reference/catalog.json"
             catalog = json.loads(path.read_text())
-            for category, efforts in preferred.items():
-                data = catalog["categories"][category]
-                pinned = [{"id": model, "effort": effort} for model, effort in efforts.items()]
-                data["models"] = pinned + [chip for chip in data["models"] if chip["id"] not in efforts]
+            pin_memberships(catalog)
             path.write_text(json.dumps(catalog))
         self.env = {
             **os.environ,

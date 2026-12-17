@@ -1,19 +1,41 @@
 import json
 import os
-import pty
 import select
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from importlib.util import module_from_spec, spec_from_file_location
 from datetime import date
 from pathlib import Path
 
 SKILL = Path(__file__).resolve().parents[1]
-ROUTE = SKILL / "scripts" / "route.py"
+PUBLISHED_ROUTE = SKILL / "scripts" / "route.py"
+fixture_route = PUBLISHED_ROUTE
+
+
+def pin_test_memberships(catalog):
+    """Set the ordered chips used by frozen routing assertions on a test copy."""
+    categories = {
+        "Simple": ("medium", ("gpt-6-luna", "claude-haiku-5.5", "gpt-5.6-luna",
+                              "mai-code-2-flash", "mai-code-1.1-flash")),
+        "Normal": ("medium", ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol",
+                              "gemini-4-neon", "gpt-5.3-codex", "gpt-6-luna")),
+        "Hard": ("high", ("gpt-6.2-sol", "claude-opus-5.5", "gpt-6.1-sol", "gpt-6-sol")),
+        "Premium": ("medium", ("gpt-6.2-astra", "gpt-6-astra", "claude-fable-5.2",
+                               "claude-fable-5.1", "claude-fable-5")),
+    }
+    for category, (effort, models) in categories.items():
+        catalog["categories"][category]["models"] = [{"id": model, "effort": effort} for model in models]
+
+
+def setUpModule():
+    global fixture_route
+    with ExitStack() as stack:
+        fixture_route = stack.enter_context(copied_skill()) / "scripts/route.py"
+        unittest.addModuleCleanup(stack.pop_all().close)
 
 # USD per million tokens for historical pricing assertions.
 FIXED_RATES = {
@@ -45,16 +67,16 @@ FIXED_RATES = {
 }
 
 
-def run_cli(*arguments, input_text=None, script=ROUTE):
-    return subprocess.run([sys.executable, str(script), *arguments], input=input_text,
+def run_cli(*arguments, input_text=None, script=None):
+    return subprocess.run([sys.executable, str(script or fixture_route), *arguments], input=input_text,
                           text=True, capture_output=True, check=False)
 
 
-def run_route(value, script=ROUTE):
+def run_route(value, script=None):
     return run_cli(input_text=json.dumps(value), script=script)
 
 
-def decision(value, script=ROUTE):
+def decision(value, script=None):
     result = run_route(value, script=script)
     if result.returncode:
         raise AssertionError(result.stderr)
@@ -64,7 +86,12 @@ def decision(value, script=ROUTE):
 @contextmanager
 def copied_skill():
     with tempfile.TemporaryDirectory() as temporary:
-        yield shutil.copytree(SKILL, Path(temporary) / "skill")
+        skill = shutil.copytree(SKILL, Path(temporary) / "skill")
+        path = skill / "reference/catalog.json"
+        catalog = json.loads(path.read_text())
+        pin_test_memberships(catalog)
+        path.write_text(json.dumps(catalog))
+        yield skill
 
 
 @contextmanager
@@ -96,8 +123,92 @@ def exact_model(model, effort=None):
 
 
 class RouterCliTests(unittest.TestCase):
+    def test_published_catalog_is_valid(self):
+        checked = run_cli("--validate-catalog", script=PUBLISHED_ROUTE)
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(json.loads(checked.stdout), {"valid": True, "errors": []})
+
+    def test_effective_restrictions_match_dispatch_eligibility(self):
+        spec = spec_from_file_location("router", fixture_route)
+        router = module_from_spec(spec)
+        spec.loader.exec_module(router)
+        today = date(2026, 12, 16)
+        catalog = router._valid_catalog(today)
+        model_id = "gpt-6.2-sol"
+        model = catalog["models"][model_id]
+        model["eligibility"] = {
+            "plan_any_of": ["copilot-pro-plus", "copilot-max"],
+            "surface_any_of": ["vscode", "copilot-cli"],
+            "special_retention_confirmation_required": True,
+            "enterprise_default_enabled": False,
+            "special_conditions": "Model condition.",
+        }
+        effort = model["effort_eligibility"]["high"] = {
+            "plan_any_of": ["copilot-pro-plus", "copilot-enterprise"],
+            "surface_any_of": ["vscode", "github.com"],
+            "special_retention_confirmation_required": False,
+            "enterprise_default_enabled": True,
+            "special_conditions": "Effort condition.",
+        }
+        constraints = {**exact_model(model_id, "high"), "special_retention_confirmed": True}
+        request = {"constraints": constraints}
+        result = router.decide(catalog, request, today)
+        self.assertTrue(result["route_available"])
+        restrictions = result["catalog_restrictions"]
+        self.assertEqual(restrictions["plan_any_of"], ["copilot-pro-plus"])
+        self.assertEqual(restrictions["surface_any_of"], ["vscode"])
+        self.assertTrue(restrictions["special_retention_confirmation_required"])
+        self.assertFalse(restrictions["enterprise_default_enabled"])
+        self.assertIn("Model condition.", restrictions["special_conditions"])
+        self.assertIn("Effort condition.", restrictions["special_conditions"])
+        for plan, surface, available in (
+            ("copilot-pro-plus", "vscode", True),
+            ("copilot-enterprise", "vscode", False),
+            ("copilot-pro-plus", "github.com", False),
+        ):
+            supplied = dict(constraints, plan=plan, surface=surface)
+            self.assertEqual(router.decide(catalog, {"constraints": supplied}, today)["route_available"], available)
+        effort["plan_any_of"] = ["copilot-enterprise"]
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+        effort["plan_any_of"] = ["copilot-pro-plus"]
+        effort["surface_any_of"] = ["github.com"]
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+
+        effort["surface_any_of"] = ["vscode"]
+        model["eligibility"].update(
+            retired_for_most_users_on="2026-12-15",
+            retirement_exception_plans=["copilot-pro-plus", "annual-copilot-pro-plus"],
+        )
+        effort.update(
+            retired_for_most_users_on="2026-12-17",
+            retirement_exception_plans=["annual-copilot-pro-plus", "copilot-max"],
+        )
+        supplied = {"constraints": dict(constraints, plan="copilot-pro-plus")}
+        interim = router.decide(catalog, supplied, today)
+        self.assertTrue(interim["route_available"])
+        restrictions = interim["catalog_restrictions"]
+        self.assertEqual(restrictions["retired_for_most_users_on"], "2026-12-15")
+        self.assertEqual(restrictions["retirement_exception_plans"],
+                         ["copilot-pro-plus", "annual-copilot-pro-plus"])
+        self.assertEqual(restrictions["additional_retirement_cutoffs"], [{
+            "retired_for_most_users_on": "2026-12-17",
+            "retirement_exception_plans": ["annual-copilot-pro-plus", "copilot-max"],
+        }])
+        self.assertFalse(router.decide(catalog, supplied, date(2026, 12, 17))["route_available"])
+
+        model["eligibility"]["plan_any_of"].append("annual-copilot-pro-plus")
+        effort["plan_any_of"].append("annual-copilot-pro-plus")
+        effort["retired_for_most_users_on"] = "2026-12-15"
+        self.assertFalse(router.decide(catalog, supplied, today)["route_available"])
+        supplied["constraints"]["plan"] = "annual-copilot-pro-plus"
+        coincident = router.decide(catalog, supplied, today)
+        self.assertTrue(coincident["route_available"])
+        self.assertEqual(coincident["catalog_restrictions"]["retirement_exception_plans"],
+                         ["annual-copilot-pro-plus"])
+        self.assertNotIn("additional_retirement_cutoffs", coincident["catalog_restrictions"])
+
     def test_cutoffs_apply_to_automatic_routes_and_exact_pins(self):
-        spec = spec_from_file_location("router", ROUTE)
+        spec = spec_from_file_location("router", fixture_route)
         router = module_from_spec(spec)
         spec.loader.exec_module(router)
         today = date(2026, 12, 16)
@@ -144,7 +255,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertFalse(router.decide(catalog, request, today)["route_available"])
 
     def test_rejection_collector_explains_skipped_chips_on_success(self):
-        spec = spec_from_file_location("router", ROUTE)
+        spec = spec_from_file_location("router", fixture_route)
         router = module_from_spec(spec)
         spec.loader.exec_module(router)
         today = date.today()
@@ -317,7 +428,7 @@ class RouterCliTests(unittest.TestCase):
                 self.assertEqual(result["fallback"], "none")
 
     def test_load_catalog_preserves_filtered_three_value_interface(self):
-        spec = spec_from_file_location("router_for_interface_test", SKILL / "scripts" / "route.py")
+        spec = spec_from_file_location("router_for_interface_test", fixture_route)
         router = module_from_spec(spec)
         spec.loader.exec_module(router)
         candidates, rates, defaults = router.load_catalog([])
@@ -598,6 +709,8 @@ class RouterCliTests(unittest.TestCase):
         self.assertIn("invalid JSON", invalid.stderr)
 
     def test_help_tty_and_copied_skill_file(self):
+        import pty
+
         help_result = run_cli("--help")
         self.assertEqual(help_result.returncode, 0)
         self.assertIn("use --input - to merge stdin JSON", help_result.stdout)
@@ -605,7 +718,7 @@ class RouterCliTests(unittest.TestCase):
             with self.subTest(flags=flags):
                 master, slave = pty.openpty()
                 try:
-                    process = subprocess.Popen([sys.executable, str(ROUTE), *flags], stdin=slave,
+                    process = subprocess.Popen([sys.executable, str(fixture_route), *flags], stdin=slave,
                                                stdout=slave, stderr=slave, close_fds=True)
                     os.close(slave)
                     ready, _, _ = select.select([master], [], [], 2)
@@ -663,7 +776,9 @@ class RouterCliTests(unittest.TestCase):
         self.assertEqual(output["reasoning_effort"], "medium")
 
     def test_flags_work_without_json_without_waiting_for_stdin(self):
-        process = subprocess.Popen([sys.executable, str(ROUTE), "--work", "bounded"],
+        import pty
+
+        process = subprocess.Popen([sys.executable, str(fixture_route), "--work", "bounded"],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True)
         try:
@@ -681,7 +796,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertEqual(json.loads(stdout)["floor"], "Simple")
         master, slave = pty.openpty()
         try:
-            process = subprocess.run([sys.executable, str(ROUTE), "--work", "bounded"],
+            process = subprocess.run([sys.executable, str(fixture_route), "--work", "bounded"],
                                      stdin=slave, text=True, capture_output=True, timeout=5)
         finally:
             os.close(master)
@@ -732,7 +847,7 @@ class RouterCliTests(unittest.TestCase):
     def test_help_is_complete_and_does_not_require_catalog(self):
         with tempfile.TemporaryDirectory() as temporary:
             script = Path(temporary) / "route.py"
-            shutil.copy2(ROUTE, script)
+            shutil.copy2(PUBLISHED_ROUTE, script)
             result = run_cli("--help", script=script)
         self.assertEqual(result.returncode, 0, result.stderr)
         for text in ("--work", "--review", "--selected-tier", "--risk", "--no-risk",

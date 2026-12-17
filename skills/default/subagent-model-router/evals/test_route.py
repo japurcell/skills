@@ -3,6 +3,7 @@
 
 import json
 from pathlib import Path
+from runpy import run_path
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,8 @@ class TestCatalogCLI(unittest.TestCase):
         self.script = self.bundle / "scripts" / "route.py"
         self.catalog = self.bundle / "reference" / "catalog.json"
         self.data = json.loads(self.catalog.read_text(encoding="utf-8"))
+        pin_memberships = run_path(str(SKILL / "scripts/test_route.py"))["pin_test_memberships"]
+        pin_memberships(self.data)
         self.hard = self.data["categories"]["Hard"]["models"]
 
     def run_cli(self, *args):
@@ -106,6 +109,7 @@ class TestCatalogCLI(unittest.TestCase):
         self.assert_usage_error(self.run_cli("--validate-catalog"), "catalog.json")
 
     def test_duplicate_nested_json_key(self):
+        self.write_catalog()
         raw = self.catalog.read_text(encoding="utf-8")
         self.assertIn('"effort": "medium"', raw)
         self.catalog.write_text(
