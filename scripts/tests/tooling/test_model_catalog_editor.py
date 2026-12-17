@@ -182,6 +182,36 @@ class EditorTest(unittest.TestCase):
                                  capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
 
+    def test_simulator_quotes_thresholds_and_explains_ineligible_candidates(self):
+        with self.launch() as url:
+            token, saved = get_catalog(url)
+            draft = saved["catalog"]
+            chips = draft["categories"]["Simple"]["models"]
+            unavailable, available = (chip["id"] for chip in chips[:2])
+            draft["models"][available]["rates"] = [
+                {"condition": "≤100K", "input": 1, "cached_input": 0.25, "cache_write": 2, "output": 5},
+                {"condition": ">100K", "input": 2, "cached_input": 0.5, "cache_write": 3, "output": 10},
+            ]
+            request = {
+                "task": {"work": "bounded", "failure": {"model_unavailable": True}, "failed_model": unavailable},
+                "usage": {"input_tokens": 98_000, "cached_input_tokens": 1001,
+                          "cache_write_tokens": 1000, "output_tokens": 500},
+            }
+            status, _, preview = post(url, token, "preview", {"draft": draft, "request": request})
+            self.assertEqual(status, 200, preview)
+            self.assertEqual(preview["decision"]["model"], available)
+            self.assertEqual(preview["prices"][available]["rate"]["condition"], ">100K")
+            self.assertAlmostEqual(preview["decision"]["estimated_cost_usd"], 0.206002)
+            self.assertIn(available, preview["comparable"])
+            self.assertTrue(any(item["model"] == unavailable and "model_unavailable" in item["codes"]
+                                for item in preview["rejections"]))
+            self.assertEqual(self.catalog.read_bytes(), self.original)
+            self.catalog.write_text(json.dumps(draft), encoding="utf-8")
+            cli = subprocess.run([sys.executable, str(self.checkout / ROUTER / "scripts/route.py"),
+                                  "--input", "-"], input=json.dumps(request),
+                                 capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
+            self.assertEqual(json.loads(cli.stdout), preview["decision"])
+
     def test_board_assets_are_served_from_the_allowlist(self):
         with self.launch() as url:
             for path, mime in (("/editor.js", "text/javascript"), ("/styles.css", "text/css"),
