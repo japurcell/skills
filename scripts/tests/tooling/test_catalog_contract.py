@@ -140,8 +140,8 @@ def fixture_bundle(bundle, cwd):
     catalog = json.loads(path.read_bytes())
     for model, rates in FIXED_RATES.items():
         catalog["models"][model]["rates"] = rates
-    pin_memberships = run_path(str(bundle / "scripts/test_route.py"))["pin_test_memberships"]
-    pin_memberships(catalog)
+    pin_catalog = run_path(str(bundle / "scripts/test_route.py"))["pin_test_catalog"]
+    pin_catalog(catalog)
     (target / "reference/catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
     return target
 

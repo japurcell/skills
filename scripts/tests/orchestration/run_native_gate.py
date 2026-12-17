@@ -141,6 +141,32 @@ def prepare(args):
     if args.caller == "delegate" and not scheduler_source.is_file():
         raise ValueError("delegate runner needs the pinned scheduler script")
 
+    calibrated_catalog = None
+    router_request = LEGACY_ROUTER_REQUEST
+    if not args.router_catalog and not args.router_script:
+        catalog = json.loads(router_catalog.read_text(encoding="utf-8"))
+        if catalog.get("schema_version") == 2:
+            # Scope the synthetic gate to its calibrated pair so the independent host policy does the filtering.
+            ids = ("gpt-6-luna", "claude-haiku-5.5")
+            guidance = "Recalibrate the gate or supply a custom bundle with --router-catalog."
+            for model_id in ids:
+                model = catalog["models"].get(model_id)
+                if model is None:
+                    raise ValueError(f"Missing calibrated model {model_id}. {guidance}")
+                if "host_default" not in model["efforts"]:
+                    evidence = model["effort_evidence"].get("medium")
+                    if "medium" not in model["efforts"] or not evidence:
+                        raise ValueError(f"Missing medium effort evidence for calibrated model {model_id}. {guidance}")
+                    model["efforts"].append("host_default")
+                    model["effort_evidence"]["host_default"] = evidence
+                elif not model["effort_evidence"].get("host_default"):
+                    raise ValueError(f"Missing host_default effort evidence for calibrated model {model_id}. {guidance}")
+            catalog["categories"]["Simple"] = {"default_effort": "host_default",
+                                               "models": [{"id": model_id} for model_id in ids]}
+            calibrated_catalog = catalog
+            router_request = {"task": {"work": "bounded", "selected_category": "Simple",
+                                       "exact_category": True}}
+
     os.umask(0o077)
     run_dir.mkdir(parents=True, mode=0o700)
     project = run_dir / "project"
@@ -163,24 +189,10 @@ def prepare(args):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
         target.chmod(0o600)
-    router_request = LEGACY_ROUTER_REQUEST
     frozen_catalog = project / ".harness/frozen-router/reference/catalog.json"
-    if not args.router_catalog and not args.router_script:
-        catalog = json.loads(frozen_catalog.read_text(encoding="utf-8"))
-        if catalog.get("schema_version") == 2:
-            # Scope the synthetic gate to its calibrated pair. Keep the routed
-            # model allowlist empty so the independent host policy does the filtering.
-            ids = ("gpt-6-luna", "claude-haiku-5.5")
-            for model_id in ids:
-                model = catalog["models"][model_id]
-                if "host_default" not in model["efforts"]:
-                    model["efforts"].append("host_default")
-                    model["effort_evidence"]["host_default"] = model["effort_evidence"]["medium"]
-            catalog["categories"]["Simple"] = {"default_effort": "host_default",
-                                               "models": [{"id": model_id} for model_id in ids]}
-            frozen_catalog.write_text(json.dumps(catalog, sort_keys=True, indent=2) + "\n", encoding="utf-8")
-            router_request = {"task": {"work": "bounded", "selected_category": "Simple",
-                                       "exact_category": True}}
+    if calibrated_catalog is not None:
+        frozen_catalog.write_text(json.dumps(calibrated_catalog, sort_keys=True, indent=2) + "\n",
+                                  encoding="utf-8")
     (project / "bin").mkdir(parents=True, exist_ok=True)
     route38 = project / "bin/route38"
     capture_source = Path(__file__).with_name("route_capture.py")

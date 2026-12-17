@@ -32,11 +32,11 @@ class W1BoundaryTests(unittest.TestCase):
         run_actors.prepare("short", "delegate-to-subagents", self.project, self.rendered)
         # Both actor and host use the same frozen scenario preferences.
         router_test = HERE.parents[2] / "skills/default/subagent-model-router/scripts/test_route.py"
-        pin_memberships = run_path(str(router_test))["pin_test_memberships"]
+        pin_catalog = run_path(str(router_test))["pin_test_catalog"]
         for router in (".w1/router", ".agents/skills/subagent-model-router"):
             path = self.project / router / "reference/catalog.json"
             catalog = json.loads(path.read_text())
-            pin_memberships(catalog)
+            pin_catalog(catalog)
             path.write_text(json.dumps(catalog))
         self.env = {
             **os.environ,

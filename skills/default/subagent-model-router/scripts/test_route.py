@@ -16,8 +16,25 @@ PUBLISHED_ROUTE = SKILL / "scripts" / "route.py"
 fixture_route = PUBLISHED_ROUTE
 
 
-def pin_test_memberships(catalog):
-    """Set the ordered chips used by frozen routing assertions on a test copy."""
+def pin_test_catalog(catalog):
+    """Set historical routing records and ordered chips on a disposable catalog."""
+    historical = {
+        "gpt-6-luna": ("GPT 6 Luna", "luna", ("medium",), {}),
+        "gpt-6.2-sol": ("GPT 6.2 Sol", "sol", ("medium", "high"), {
+            "plan_any_of": ["copilot-pro-plus", "copilot-max", "copilot-business",
+                            "copilot-enterprise", "annual-copilot-pro-plus"],
+        }),
+    }
+    for key in tuple(catalog["retired_models"]):
+        if key.casefold().replace(" ", "-") in historical:
+            del catalog["retired_models"][key]
+    for model_id, (name, family, efforts, eligibility) in historical.items():
+        catalog["models"][model_id] = {
+            "display_name": name, "provider": "OpenAI", "family": family, "availability": "GA",
+            "eligibility": eligibility, "effort_eligibility": {}, "efforts": list(efforts),
+            "effort_evidence": dict.fromkeys(efforts, "legacy_routing"), "routing_policy": "automatic",
+            "rates": [row.copy() for row in FIXED_RATES[model_id]], "verification": {},
+        }
     categories = {
         "Simple": ("medium", ("gpt-6-luna", "claude-haiku-5.5", "gpt-5.6-luna",
                               "mai-code-2-flash", "mai-code-1.1-flash")),
@@ -39,6 +56,10 @@ def setUpModule():
 
 # USD per million tokens for historical pricing assertions.
 FIXED_RATES = {
+    "gpt-6-luna": [
+        {"condition": "≤272K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
+        {"condition": ">272K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 0.75},
+    ],
     "claude-haiku-5.5": [
         {"condition": "≤100K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
         {"condition": ">100K", "input": 0.5, "cached_input": 0.05, "cache_write": 0.625, "output": 2.5},
@@ -89,7 +110,7 @@ def copied_skill():
         skill = shutil.copytree(SKILL, Path(temporary) / "skill")
         path = skill / "reference/catalog.json"
         catalog = json.loads(path.read_text())
-        pin_test_memberships(catalog)
+        pin_test_catalog(catalog)
         path.write_text(json.dumps(catalog))
         yield skill
 
@@ -123,6 +144,26 @@ def exact_model(model, effort=None):
 
 
 class RouterCliTests(unittest.TestCase):
+    def test_historical_catalog_fixture_survives_model_retirement(self):
+        with copied_catalog() as (script, path, catalog):
+            for model_id in ("gpt-6-luna", "gpt-6.2-sol"):
+                retired = catalog["models"].pop(model_id)
+                catalog["retired_models"][model_id] = {
+                    "display_name": retired["display_name"], "retired_on": "2026-12-16",
+                }
+            for category in catalog["categories"].values():
+                category["models"] = [chip for chip in category["models"] if chip["id"] in catalog["models"]]
+            path.write_text(json.dumps(catalog))
+            for model_id in ("gpt-6-luna", "gpt-6.2-sol"):
+                result = decision({"constraints": exact_model(model_id)}, script=script)
+                self.assertEqual(result["diagnostics"]["rejections"][0]["codes"], ["retired"])
+
+            pin_test_catalog(catalog)
+            path.write_text(json.dumps(catalog))
+            for work, expected in (("bounded", "gpt-6-luna"), ("planning", "gpt-6.2-sol")):
+                with self.subTest(work=work):
+                    self.assertEqual(decision({"task": {"work": work}}, script=script)["model"], expected)
+
     def test_published_catalog_is_valid(self):
         checked = run_cli("--validate-catalog", script=PUBLISHED_ROUTE)
         self.assertEqual(checked.returncode, 0, checked.stderr)

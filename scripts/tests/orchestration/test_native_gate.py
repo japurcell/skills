@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from runpy import run_path
 import shutil
 import subprocess
 import sys
@@ -18,9 +19,52 @@ from route_capture import main as capture_route
 
 
 class ProviderLaunchTests(unittest.TestCase):
+    @staticmethod
+    def copy_gate_checkout(root):
+        source = Path(__file__).resolve().parents[3]
+        orchestration = Path("scripts/tests/orchestration")
+        shutil.copytree(source / orchestration, root / orchestration, ignore=shutil.ignore_patterns("__pycache__"))
+        skills = Path("skills/default")
+        for name in ("subagent-model-router", "delegate-to-subagents", "execplan-implement"):
+            shutil.copytree(source / skills / name, root / skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+        router = root / skills / "subagent-model-router"
+        path = router / "reference/catalog.json"
+        catalog = json.loads(path.read_text())
+        run_path(str(router / "scripts/test_route.py"))["pin_test_catalog"](catalog)
+        path.write_text(json.dumps(catalog))
+        return root / orchestration / "run_native_gate.py"
+
+    def test_default_gate_rejects_missing_calibrated_model_or_effort(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            runner = self.copy_gate_checkout(root / "checkout")
+            path = root / "checkout/skills/default/subagent-model-router/reference/catalog.json"
+            original = path.read_text()
+            for missing in ("model", "medium effort evidence"):
+                with self.subTest(missing=missing):
+                    catalog = json.loads(original)
+                    if missing == "model":
+                        catalog["models"].pop("gpt-6-luna", None)
+                    else:
+                        model = catalog["models"]["gpt-6-luna"]
+                        model["effort_evidence"].pop("medium", None)
+                    path.write_text(json.dumps(catalog))
+                    run = root / missing
+                    result = subprocess.run(
+                        [sys.executable, str(runner), "--caller", "delegate", "--run-dir", str(run)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("gpt-6-luna", result.stderr)
+                    self.assertIn(missing, result.stderr)
+                    self.assertIn("--router-catalog", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse(run.exists())
+
+
     def test_delegate_can_check_each_saved_phase_and_locate_a_trailing_brace(self):
-        runner = Path(__file__).with_name("run_native_gate.py")
         with tempfile.TemporaryDirectory() as temp:
+            runner = self.copy_gate_checkout(Path(temp) / "checkout")
             run = Path(temp) / "trial"
             subprocess.run([sys.executable, str(runner), "--caller", "delegate",
                             "--run-dir", str(run)], check=True, capture_output=True)
@@ -63,25 +107,25 @@ class ProviderLaunchTests(unittest.TestCase):
                 stub.write_text('#!/bin/sh\nprintf "%s %s %s\\n" "$1" "$2" "$3" >> "$CALL_LOG"\n')
                 stub.chmod(0o755)
             runners = [
-                ("run_actors.py", ["--caller", "delegate-to-subagents", "--arm", "short",
+                (here / "run_actors.py", ["--caller", "delegate-to-subagents", "--arm", "short",
                                    "--scratch-root", str(root / "actors")],
                  root / "actors/projects/short-delegate-to-subagents/.w1/cases.json"),
-                ("run_native_gate.py", ["--caller", "execplan", "--run-dir", str(root / "gate")],
+                (self.copy_gate_checkout(root / "checkout"), ["--caller", "execplan", "--run-dir", str(root / "gate")],
                  root / "gate/private/manifest.json"),
             ]
             for script, args, fixture in runners:
                 with self.subTest(script=script):
-                    calls = root / (script + ".calls")
+                    calls = root / (script.name + ".calls")
                     env = {"PATH": str(bin_dir), "HOME": temp, "CALL_LOG": str(calls)}
-                    result = subprocess.run([sys.executable, str(here / script), *args], env=env,
+                    result = subprocess.run([sys.executable, str(script), *args], env=env,
                                             text=True, capture_output=True, timeout=30)
                     self.assertEqual(calls.read_text() if calls.exists() else "", "")
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue(fixture.is_file())
 
     def test_default_native_gate_routes_the_calibrated_pair_from_a_copied_bundle(self):
-        runner = Path(__file__).with_name("run_native_gate.py")
         with tempfile.TemporaryDirectory() as temp:
+            runner = self.copy_gate_checkout(Path(temp) / "checkout")
             run = Path(temp) / "trial"
             subprocess.run([sys.executable, str(runner), "--caller", "delegate",
                             "--run-dir", str(run)], check=True, capture_output=True)
@@ -112,7 +156,8 @@ class ProviderLaunchTests(unittest.TestCase):
             )
             host.chmod(0o755)
             run = root / "run"
-            live = subprocess.run([sys.executable, str(here / "run_native_gate.py"),
+            runner = self.copy_gate_checkout(root / "checkout")
+            live = subprocess.run([sys.executable, str(runner),
                                    "--caller", "execplan", "--copilot", str(host),
                                    "--run-dir", str(run), "--allow-model-calls"],
                                   capture_output=True, text=True, timeout=10)

@@ -23,8 +23,8 @@ class TestCatalogCLI(unittest.TestCase):
         self.script = self.bundle / "scripts" / "route.py"
         self.catalog = self.bundle / "reference" / "catalog.json"
         self.data = json.loads(self.catalog.read_text(encoding="utf-8"))
-        pin_memberships = run_path(str(SKILL / "scripts/test_route.py"))["pin_test_memberships"]
-        pin_memberships(self.data)
+        pin_catalog = run_path(str(SKILL / "scripts/test_route.py"))["pin_test_catalog"]
+        pin_catalog(self.data)
         self.hard = self.data["categories"]["Hard"]["models"]
 
     def run_cli(self, *args):
