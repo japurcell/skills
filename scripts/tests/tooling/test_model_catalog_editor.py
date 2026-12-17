@@ -135,13 +135,43 @@ class EditorTest(unittest.TestCase):
         import copy
         from datetime import datetime, timezone
 
-        fixtures = json.loads((ROOT / "scripts/tests/tooling/catalog_sources/fixtures.json").read_text())
+        model_id = "editor-update-model"
+        catalog = json.loads(self.original)
+        catalog["models"][model_id] = {
+            "display_name": "Editor Update Model",
+            "provider": "OpenAI",
+            "family": "editor-test",
+            "availability": "GA",
+            "eligibility": {},
+            "effort_eligibility": {},
+            "efforts": [],
+            "effort_evidence": {},
+            "routing_policy": "automatic",
+            "rates": [{"condition": "default", "input": 1, "cached_input": 0.1, "cache_write": 0.5, "output": 1}],
+            "verification": {},
+        }
+        self.catalog.write_text(json.dumps(catalog), encoding="utf-8")
+        self.original = self.catalog.read_bytes()
+        pricing = """## How model pricing works
+
+All rates are USD.
+
+## Pricing tables
+
+All prices are **per 1 million tokens**.
+
+### OpenAI
+
+| Model | Release status | Category | Input | Cached input | Cache write | Output |
+| --- | --- | --- | --- | --- | --- | --- |
+| Editor Update Model | GA | Lightweight | $1.00 | $0.10 | $0.50 | $2.00 |
+"""
         spec = importlib.util.spec_from_file_location("test_update_editor", self.checkout / LAUNCHER)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         editor = module.Editor(module.load_router(), self.checkout / "state", True)
         editor.discovery.write_local(editor.update_cache / "pricing.json", {
-            "markdown": fixtures["pricing"], "content_hash": digest(fixtures["pricing"].encode()),
+            "markdown": pricing, "content_hash": digest(pricing.encode()),
             "status": "current", "stale": False, "verified_at": datetime.now(timezone.utc).isoformat(),
         })
         with self.launch() as url:
@@ -164,13 +194,13 @@ class EditorTest(unittest.TestCase):
             shutil.copy2(editor.update_cache / "pricing.json", state / "pricing.json")
             status, _, result = post(url, token, "updates", arguments)
             self.assertEqual(status, 200)
-            update = next(item for item in result["suggestions"] if item["model_id"] == "gpt-6-luna")
+            update = next(item for item in result["suggestions"] if item["model_id"] == model_id)
             self.assertTrue(update["preselected"])
             action = {"fingerprints": [update["fingerprint"]]}
             self.assertEqual(post(url, token, "updates", {"action": "dismiss", **action})[0], 200)
             self.assertTrue(post(url, token, "updates", arguments)[2]["suggestions"][0]["dismissed"])
             self.assertEqual(post(url, token, "updates", {"action": "revisit", **action})[0], 200)
-            arguments["draft"]["models"]["gpt-6-luna"]["rates"][0]["output"] = 9
+            arguments["draft"]["models"][model_id]["rates"][0]["output"] = 9
             conflict = post(url, token, "updates", arguments)[2]["suggestions"][0]
             self.assertEqual(conflict["confidence"], "conflict")
             self.assertIsNone(conflict["action"])

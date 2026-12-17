@@ -25,6 +25,31 @@ router = load("router", "skills/default/subagent-model-router/scripts/route.py")
 WHEN = datetime(2027, 5, 17, tzinfo=timezone.utc)
 
 
+def proposal_catalog():
+    luna = {
+        "display_name": "GPT-6 Luna",
+        "aliases": [{"name": "GPT-6 Luna", "from": "2027-05-01"}],
+        "provider": "OpenAI",
+        "availability": "GA",
+        "eligibility": {},
+        "routing_policy": "automatic",
+        "verification": {"model_catalog": "2027-05-01"},
+        "rates": [
+            {"condition": "≤272K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
+            {"condition": ">272K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 0.75},
+        ],
+    }
+    return {
+        "models": {
+            "fixture-luna": luna,
+            "fixture-old-luna": {**deepcopy(luna), "display_name": "Old Luna",
+                                 "aliases": [{"name": "Old Luna", "from": "2027-05-01"}]},
+            "fixture-missing": {**deepcopy(luna), "display_name": "Missing Model", "aliases": []},
+        },
+        "categories": {"Hard": {"models": [{"id": "fixture-old-luna"}]}},
+    }
+
+
 class UpdatesTest(unittest.TestCase):
     def test_named_sections_columns_escaped_pipe_and_footnotes(self):
         models = updates.parse_article("model_catalog", FIXTURES["model_catalog"])
@@ -102,15 +127,7 @@ class UpdatesTest(unittest.TestCase):
             self.assertNotEqual(initial["pricing"]["verified_at"], reread["pricing"]["verified_at"])
 
     def test_proposals_avoid_inference_and_preserve_conflicts(self):
-        catalog = json.loads(router.DATA.read_text())
-        luna = catalog["models"]["gpt-6-luna"]
-        # Keep the saved baseline independent of price edits to the live catalog.
-        luna["rates"] = [
-            {"condition": "≤272K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
-            {"condition": ">272K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 0.75},
-        ]
-        catalog["models"]["old-luna"] = {**deepcopy(luna), "display_name": "Old Luna"}
-        catalog["categories"]["Hard"]["models"].insert(0, {"id": "old-luna"})
+        catalog = proposal_catalog()
         facts = {source: {"facts": updates.parse_article(source, body), "verified_at": WHEN.isoformat()}
                  for source, body in FIXTURES.items()}
 
@@ -131,8 +148,8 @@ class UpdatesTest(unittest.TestCase):
         self.assertTrue(original["preselected"])
 
         changed = deepcopy(catalog)
-        changed["models"]["gpt-6-luna"]["routing_policy"] = "explicit_only"
-        changed["models"]["gpt-6-luna"]["rates"][0]["output"] = 2
+        changed["models"]["fixture-luna"]["routing_policy"] = "explicit_only"
+        changed["models"]["fixture-luna"]["rates"][0]["output"] = 2
         conflict = find(updates.propose(catalog, changed, facts, WHEN.date()), "price", "GPT-6 Luna")
         self.assertEqual(original["fingerprint"], conflict["fingerprint"])
         self.assertIsNone(conflict["action"])
@@ -147,18 +164,18 @@ class UpdatesTest(unittest.TestCase):
         self.assertFalse(any(item["kind"] == "price" and item["name"] == "GPT-6 Luna" for item in result))
 
     def test_dated_alias_identifies_existing_model_only_within_interval(self):
-        catalog = json.loads(router.DATA.read_text())
-        record = catalog["models"]["gpt-6-luna"]
+        catalog = proposal_catalog()
+        record = catalog["models"]["fixture-luna"]
         record["aliases"] = [{"name": "Luna Six", "from": "2027-05-01", "until": "2027-06-01"}]
         markdown = FIXTURES["pricing"].replace("GPT-6 Luna", "Luna Six")
         facts = {"pricing": {"facts": updates.parse_article("pricing", markdown), "verified_at": WHEN.isoformat()}}
         current = updates.propose(catalog, catalog, facts, WHEN.date())
-        self.assertTrue(any(item["model_id"] == "gpt-6-luna" and item["preselected"] for item in current))
+        self.assertTrue(any(item["model_id"] == "fixture-luna" and item["preselected"] for item in current))
         expired = updates.propose(catalog, catalog, facts, date(2027, 6, 1))
-        self.assertFalse(any(item["model_id"] == "gpt-6-luna" for item in expired))
+        self.assertFalse(any(item["model_id"] == "fixture-luna" for item in expired))
 
     def test_stale_evidence_cannot_be_staged(self):
-        catalog = json.loads(router.DATA.read_text())
+        catalog = proposal_catalog()
         facts = {"pricing": {"facts": updates.parse_article("pricing", FIXTURES["pricing"]),
                              "verified_at": WHEN.isoformat(), "stale": True}}
         result = updates.propose(catalog, catalog, facts, date(2027, 5, 1))
