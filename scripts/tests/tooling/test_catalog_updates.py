@@ -174,6 +174,27 @@ class UpdatesTest(unittest.TestCase):
         expired = updates.propose(catalog, catalog, facts, date(2027, 6, 1))
         self.assertFalse(any(item["model_id"] == "fixture-luna" for item in expired))
 
+    def test_retired_alias_blocks_rediscovery_during_its_interval(self):
+        catalog = {"retired_models": {"retired-example": {
+            "display_name": "Retired Example",
+            "aliases": [{"name": "Former Example", "from": "2027-05-01", "until": "2027-06-01"}],
+        }}}
+        facts = {
+            source: {"facts": updates.parse_article(source, FIXTURES[source].replace("GPT-6 Luna", "Former Example"))}
+            for source in ("model_catalog", "pricing")
+        }
+        for today, suppressed in (
+            (date(2027, 4, 30), False),
+            (date(2027, 5, 1), True),
+            (date(2027, 5, 31), True),
+            (date(2027, 6, 1), False),
+        ):
+            for sources, kind in ((facts, "new model"), ({"pricing": facts["pricing"]}, "unrecognized price model")):
+                with self.subTest(today=today, kind=kind):
+                    result = updates.propose(catalog, catalog, sources, today)
+                    matching = {row["kind"] for row in result if row["name"] == "Former Example"}
+                    self.assertEqual(matching, set() if suppressed else {kind})
+
     def test_stale_evidence_cannot_be_staged(self):
         catalog = proposal_catalog()
         facts = {"pricing": {"facts": updates.parse_article("pricing", FIXTURES["pricing"]),

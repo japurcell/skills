@@ -179,10 +179,12 @@ class Editor:
         self.update_thread = Thread(target=work, name="catalog-sources", daemon=True)
         self.update_thread.start()
 
+    def read_dismissals(self, path):
+        stored = self.discovery.read_local(path, [])
+        return set(stored) if isinstance(stored, list) and all(isinstance(x, str) for x in stored) else set()
+
     def updates(self, today, body=None):
         dismissal_path = self.update_cache / "dismissed.json"
-        stored = self.discovery.read_local(dismissal_path, [])
-        dismissed = set(stored) if isinstance(stored, list) and all(isinstance(x, str) for x in stored) else set()
         action = None
         suggestions = []
         if body is not None:
@@ -200,11 +202,13 @@ class Editor:
                         isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
                         for value in fingerprints):
                     raise RequestError(400, "Expected update fingerprints.")
-                if action == "dismiss":
-                    dismissed.update(fingerprints)
-                else:
-                    dismissed.difference_update(fingerprints)
-                self.discovery.write_local(dismissal_path, sorted(dismissed))
+                with save_lock(self.update_cache):
+                    dismissed = self.read_dismissals(dismissal_path)
+                    if action == "dismiss":
+                        dismissed.update(fingerprints)
+                    else:
+                        dismissed.difference_update(fingerprints)
+                    self.discovery.write_local(dismissal_path, sorted(dismissed))
             elif action == "compare":
                 check_fields(body, {"action", "base", "draft"})
                 base, base_issues = self.inspect(encode(body["base"]), today)
@@ -223,6 +227,7 @@ class Editor:
                 source["stale"] = True
         if action == "compare":
             suggestions = self.discovery.propose(base, draft, sources, today)
+            dismissed = self.read_dismissals(dismissal_path)
             for suggestion in suggestions:
                 suggestion["dismissed"] = suggestion["fingerprint"] in dismissed
         checking = checking or bool(self.update_thread and self.update_thread.is_alive())

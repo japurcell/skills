@@ -206,6 +206,45 @@ All prices are **per 1 million tokens**.
             self.assertIsNone(conflict["action"])
         self.assertEqual(self.catalog.read_bytes(), self.original)
 
+    def test_dismiss_and_revisit_lock_the_entire_read_modify_write(self):
+        from datetime import date
+
+        spec = importlib.util.spec_from_file_location("test_update_lock", self.checkout / LAUNCHER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        editor = module.Editor(module.load_router(), self.checkout / "state", True)
+        path = editor.update_cache / "dismissed.json"
+        events = []
+        save_lock = module.save_lock
+        read_local = editor.discovery.read_local
+        write_local = editor.discovery.write_local
+
+        @contextmanager
+        def record_lock(state):
+            with save_lock(state):
+                events.append("lock")
+                yield
+            events.append("unlock")
+
+        def read(file, default):
+            if file == path:
+                events.append("read")
+            return read_local(file, default)
+
+        def write(file, data):
+            if file == path:
+                events.append("write")
+            write_local(file, data)
+
+        first, second = "a" * 64, "b" * 64
+        with (patch.object(module, "save_lock", record_lock),
+              patch.object(editor.discovery, "read_local", read),
+              patch.object(editor.discovery, "write_local", write)):
+            editor.updates(date.today(), {"action": "dismiss", "fingerprints": [first, second]})
+            editor.updates(date.today(), {"action": "revisit", "fingerprints": [first]})
+        self.assertEqual(events, ["lock", "read", "write", "unlock"] * 2)
+        self.assertEqual(read_local(path, []), [second])
+
     def test_browser_failure_instructs_manual_relaunch(self):
         self.env["PYTHONPATH"] = str(self.home)
         for behavior, detail in (("return False", None), ('raise Error("browser offline")', "browser offline")):

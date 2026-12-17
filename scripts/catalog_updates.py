@@ -441,8 +441,10 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
     for model_id, record in models.items():
         for name in {identity(model_id)} | dated_names(record, today):
             index.setdefault(name, set()).add(model_id)
-    retired_names = {identity(name) for key, model in retired.items()
-                     for name in (key, model["display_name"])}
+    retired_names = set()
+    for model_id, record in retired.items():
+        retired_names.update((identity(model_id), identity(record["display_name"])))
+        retired_names.update(dated_names(record, today))
 
     def add(source, kind, row, model_id=None, *, old=None, proposed=None, action=None, conflict=None):
         snapshot = facts[source]
@@ -477,8 +479,10 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
         names = [identity(row["name"]) for row in rows]
         duplicates = duplicate_names(names)
         for row, name in zip(rows, names):
+            if name in retired_names:
+                continue
             model_id = match("model_catalog", row, duplicates)
-            if name in duplicates or len(index.get(name, ())) > 1 or name in retired_names:
+            if name in duplicates or len(index.get(name, ())) > 1:
                 continue
             original = base_models.get(model_id, {})
             current = draft_models.get(model_id, {})
@@ -526,9 +530,11 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
     names = [identity(row["name"]) for row in rows]
     duplicates = duplicate_names(names)
     for row, name in zip(rows, names):
+        if name in retired_names:
+            continue
         model_id = match("pricing", row, duplicates)
         current = draft_models.get(model_id)
-        if name in retirement_names or name in retired_names:
+        if name in retirement_names:
             continue
         if not current:
             if not model_id and name not in duplicates and len(index.get(name, ())) <= 1 and name not in known:
