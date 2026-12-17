@@ -28,6 +28,20 @@ Tooling and shared test harness checks live in `scripts/tests/tooling/` and `scr
 
 The repo-maintenance commands `scripts/import-skill-repos.sh` and `scripts/pull-skill-repos.sh` are human-only. Agents should use targeted verification and maintained test commands instead.
 
+## Model catalog editor
+
+Run `python3 scripts/edit-model-catalog.py` from the checkout. The launcher starts a loopback server and opens the editor in your default browser. Use `--no-open` to print the URL for manual launch, `--offline` to disable remote source checks, or `--help` to see the options. Press Ctrl+C in the terminal to stop the server.
+
+Drag models into preference order or use the board's move controls. Use **Simulate route** to run a request through the production routing policy against your draft. Inspect the ordered eligible models and estimated token charges for the workload you supply. The CLI continues to use the saved catalog until the draft is saved.
+
+Use **Refresh sources** in the updates panel to check the public GitHub Copilot documentation. Review each proposal and its source evidence before applying or dismissing it. Applied suggestions become draft changes. The board and simulator remain available offline or when a source is unavailable.
+
+Choose **Save changes**, review the diff and validation, then choose **Confirm save**. The editor checks the base revision and writes the validated catalog atomically. If the disk catalog changed, compare it with the draft and record the edits you want to reapply before using **Reload catalog…**. Confirming reload discards the draft. If the catalog opens read-only, repair the reported file problem on disk and reload.
+
+Installed routers use their own offline catalog snapshots. Reinstall the router skill from the updated checkout to pick up the saved catalog. The editor and browser assets are checkout tooling.
+
+Run the [focused offline suites](../brain/codebase/script-testing.md#model-catalog-editor) directly or use the aggregate at the top of this guide.
+
 ## Platform evidence
 
 POSIX shell checks run in the supported POSIX environments. PowerShell suites under `scripts/tests/` and the Windows workflow provide native Windows evidence; POSIX results do not replace those checks. Use the direct PowerShell command shown in the relevant suite or workflow for Windows-only installer, provider, lifecycle, and RTK behavior.
