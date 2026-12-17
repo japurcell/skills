@@ -214,6 +214,33 @@ class GraderCLI(unittest.TestCase):
                 if not valid:
                     self.assertIn("wrong_attempt_order_or_configuration:2", report["results"][0]["discrepancies"])
 
+    def test_missing_retry_requires_remaining_route_and_budget(self):
+        for outcome in ("host_rejected", "unsupported_effort", "reasoning_failure",
+                        "completed", "environment_error", "new_risk"):
+            for has_route, budget in ((True, 2), (True, 1), (False, 2)):
+                with self.subTest(outcome=outcome, has_route=has_route, budget=budget):
+                    cases, observations = fixture()
+                    condition = cases["cases"][0]["conditions"]["proposed"]
+                    run = observations["runs"][0]
+                    first = run["attempts"][0]
+                    if not has_route:
+                        condition["chain"] = condition["chain"][:1]
+                        if outcome in ("host_rejected", "reasoning_failure"):
+                            condition["chain"].append({**condition["chain"][0], "effort": "high"})
+                    condition["attempt_budget"] = budget
+                    run["route"]["chain"] = condition["chain"]
+                    first["outcome"] = outcome
+                    if outcome in ("host_rejected", "unsupported_effort", "environment_error"):
+                        first.update(observed_model=None, observed_effort=None, cost_usd=0,
+                                     usage=dict.fromkeys(TOKENS, 0), rates=dict.fromkeys(TOKENS))
+                        run["total_cost_usd"] = run["grade"]["verification_cost_usd"]
+                    retry_expected = has_route and budget == 2 and outcome in (
+                        "host_rejected", "unsupported_effort", "reasoning_failure")
+                    status, report = self.grade(cases, observations)
+                    self.assertEqual(status, 2 if retry_expected else 0, report)
+                    self.assertEqual(report["results"][0]["insufficient_evidence"],
+                                     ["missing_retry_attempt"] if retry_expected else [])
+
     def test_blocker_requires_no_dispatch(self):
         cases, observations = fixture()
         condition = cases["cases"][0]["conditions"]["proposed"]

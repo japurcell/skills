@@ -19,8 +19,8 @@ DIMENSIONS = {
     "consequences": ("low", "ordinary", "high"),
 }
 EFFORTS = ("host_default", "low", "medium", "high", "xhigh", "max", "ultra")
-OUTCOMES = ("completed", "host_rejected", "unsupported_effort", "environment_error",
-            "reasoning_failure", "new_risk")
+RETRY_OUTCOMES = ("host_rejected", "unsupported_effort", "reasoning_failure")
+OUTCOMES = (*RETRY_OUTCOMES, "completed", "environment_error", "new_risk")
 TOKENS = ("input_tokens", "cached_input_tokens", "cache_write_tokens", "output_tokens")
 CONFIG = ("model", "effort", "category")
 
@@ -271,7 +271,7 @@ def evaluate_run(run, case, condition, attempts_seen):
             remaining = retry_chain(remaining[1:], config, outcome)
         if not condition["premium_authorized"] and config["category"] == "Premium":
             issues.append(f"unauthorized_premium_attempt:{index + 1}")
-        if index and attempts[index - 1]["outcome"] not in ("host_rejected", "unsupported_effort", "reasoning_failure"):
+        if index and attempts[index - 1]["outcome"] not in RETRY_OUTCOMES:
             issues.append(f"retry_after_terminal_outcome:{index + 1}")
         began = timestamp(attempt["started_at"], label)
         finished = timestamp(attempt["ended_at"], label)
@@ -311,6 +311,10 @@ def evaluate_run(run, case, condition, attempts_seen):
         if stated != calculated:
             issues.append(f"incorrect_attempt_cost:{index + 1}")
         costs.append(calculated)
+
+    if (attempts and attempts[-1]["outcome"] in RETRY_OUTCOMES
+            and remaining and len(attempts) < condition["attempt_budget"]):
+        unknown.append("missing_retry_attempt")
 
     grade = obj(run["grade"], ("checks", "verification_cost_usd"), f"{where}.grade")
     checks = obj(grade["checks"], case["criteria"], f"{where}.checks")
