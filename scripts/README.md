@@ -2,7 +2,7 @@
 
 Run commands from the repository root. Public commands stay in `scripts/`; private maintained test suites and their support live under `scripts/tests/`. The suite registry in `test-all.py` is explicit. Runtime commands do not discover tests.
 
-Use `python3 scripts/test-all.py --list` to inspect the maintained suite list and `python3 scripts/test-all.py` for the full aggregate. Focused commands below run only the relevant evidence. `scripts/tests/support/` contains shared test fixtures, not a public API.
+Use `python3 scripts/test-all.py --list` to inspect the maintained suite list and `python3 scripts/test-all.py` for the full aggregate. Use `python3 scripts/test-all.py --help` for the full prerequisite list, including Node.js (`node` on PATH) for the editor reducer test. Focused commands below run only the relevant evidence. `scripts/tests/support/` contains shared test fixtures, not a public API.
 
 ## Install and refresh
 
@@ -30,7 +30,7 @@ The repo-maintenance commands `scripts/import-skill-repos.sh` and `scripts/pull-
 
 ## Model catalog editor
 
-Run `python3 scripts/edit-model-catalog.py` from the checkout. The launcher starts a loopback server and opens the editor in your default browser. Use `--no-open` to print the URL for manual launch, `--offline` to disable remote source checks, or `--help` to see the options. Press Ctrl+C in the terminal to stop the server.
+The editor runs with Python 3 and a browser. Run `python3 scripts/edit-model-catalog.py` from the checkout. The launcher starts a loopback server and opens the editor in your default browser. Use `--no-open` to print the URL for manual launch, `--offline` to disable remote source checks, or `--help` to see the options. Press Ctrl+C in the terminal to stop the server. If the browser fails to open, the launcher exits with status 1. Rerun it with `--no-open`, include `--offline` if you used it before, and open the new URL printed in the terminal.
 
 Drag models into preference order or use the board's move controls. Use **Simulate route** to run a request through the production routing policy against your draft. Inspect the ordered eligible models and estimated token charges for the workload you supply. The CLI continues to use the saved catalog until the draft is saved.
 
@@ -40,7 +40,7 @@ Choose **Save changes**, review the diff and validation, then choose **Confirm s
 
 Installed routers use their own offline catalog snapshots. Reinstall the router skill from the updated checkout to pick up the saved catalog. The editor and browser assets are checkout tooling.
 
-Run the [focused offline suites](../brain/codebase/script-testing.md#model-catalog-editor) directly or use the aggregate at the top of this guide.
+The editor test suite uses Node.js to exercise the JavaScript reducer and requires no npm installation. Run the [focused offline suites](../brain/codebase/script-testing.md#model-catalog-editor) directly or use the aggregate at the top of this guide.
 
 ## Platform evidence
 

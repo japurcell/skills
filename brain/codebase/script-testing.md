@@ -8,7 +8,7 @@
 - RTK configuration/installer preflight: `python3 scripts/tests/installers/test-rtk-stable.py`; native proof uses [the dedicated Windows RTK suite](powershell-installers.md#fixture-isolation-and-verification) with real stable RTK.
 - For routing decisions run `python3 skills/default/subagent-model-router/scripts/test_route.py`. For catalog validation run `python3 skills/default/subagent-model-router/evals/test_route.py`. Run [registered suites](scripts-and-installers.md#registry-and-installation-invariants) directly for focused checks. The aggregate runner has no suite selector.
 - Ablation: `python3 skills/archive/ablate-ai-layer/scripts/test_ablation.py` exercises public CLIs with disposable repositories and fake agents. It covers reference discovery, help, timeout escalation, background descendants, and cancellation. The bundle is locally maintained, excluded from automatic imports; see its README before taking upstream changes.
-- Aggregate runner: `python3 scripts/tests/runner/test_test_all.py` uses temporary checkouts and substituted suite/tool executables at the public process boundary, without the full suite toolchain or recursive real aggregate execution. Preserve registry completeness, file-based skill paths, preflight, stdin/stream separation, aggregate exits, broken pipes, and cancellation. Run full integration only with prerequisites available.
+- Aggregate runner: `python3 scripts/tests/runner/test_test_all.py` uses temporary checkouts and substituted suite/tool executables at the public process boundary, without the full suite toolchain or recursive real aggregate execution. Preserve registry completeness, file-based skill paths, preflight, stdin/stream separation, aggregate exits, broken pipes, and cancellation. Run full integration only with the prerequisites listed in `python3 scripts/test-all.py --help`, including Node.js (`node` on PATH).
 - Bash installers use [installer validation](installer-testing.md). Addy installer: `bash -n scripts/addy-install.sh` and `bash scripts/tests/installers/test-addy-install.sh`.
 - Helper modules: `python3 scripts/tests/tooling/test_helpers.py`; for import/resource-cleanup changes use `python3 -W error scripts/tests/tooling/test_helpers.py`.
 - Root helpers: `bash scripts/tests/tooling/test-repo-root.sh`; expected roots use physical fixture `pwd -P` on macOS (`/var` and `/private/var` may alias), retaining both Git-root and fallback cases.
@@ -16,12 +16,12 @@
 
 ## Model catalog editor
 
-Follow the [editor workflow](../../scripts/README.md#model-catalog-editor) for launch, offline operation, refresh, simulation, conflicts, and reinstalling a saved snapshot. Run the maintained offline suites from the checkout root.
+Follow the [editor workflow](../../scripts/README.md#model-catalog-editor) for launch, offline operation, refresh, simulation, conflicts, and reinstalling a saved snapshot. Run the maintained offline suites from the checkout root. The editor suite runs the JavaScript reducer with Node.js (`node` on PATH) and requires no npm installation. The editor itself runs with Python 3 and a browser.
 
 | Focus | Command |
 | --- | --- |
 | Shared routing, pricing, and catalog contract | `python3 scripts/tests/tooling/test_catalog_contract.py` |
-| Editor HTTP behavior and persistence | `python3 scripts/tests/tooling/test_model_catalog_editor.py` |
+| Editor HTTP behavior, persistence, and JavaScript reducer | `python3 scripts/tests/tooling/test_model_catalog_editor.py` |
 | Update discovery and proposals with source fixtures | `python3 scripts/tests/tooling/test_catalog_updates.py` |
 | Routing outcome grader and negative controls | `python3 scripts/tests/tooling/test_routing_benchmark.py` |
 
