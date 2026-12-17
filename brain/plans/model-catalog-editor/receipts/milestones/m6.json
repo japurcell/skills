@@ -64,10 +64,10 @@
     {
       "id": "final-evidence",
       "runner": "manual",
-      "outcome": "pending",
-      "tested_sha": null,
-      "ref": null,
-      "summary": null
+      "outcome": "pass",
+      "tested_sha": "1105424137efb7fcaff02c93e7c22d44fedc96b0",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU",
+      "summary": "Code revision 37ab28c62c057a48a35f4d0ae9e72cdd1afec80d. round4-board: 2026-12-16 macOS 27.3 Python 3.14.6, disposable editor --offline --no-open. Chromium 151.0.7922.34, node layout.cjs, restore.cjs, retry.cjs, journey.cjs, touch.cjs and /private/tmp/model-simulate.2O1UD3/simulate.cjs. Compared desktop and phone with approved prototype. Actual membership adds rows. Screenshots include board-desktop, board-mobile, board-light, board-inspector, board-issues, board-review, board-conflict, drag, focused-price-detail, simulator-results and simulator-mobile. Sampled 320 to 1440 incl 390x844,1360x920: no horizontal page overflow. Keyboard and drag/copy, filtered moves, no-op and history, hard retirement block, restore, review, stale tab and reload passed. Unsaved draft matched copied CLI. Actual saved default changed from Sol 6.2 to Sol 6.1 only on confirmation. Price modes, Premium and failure controls passed. Touch emulation and 2x pinch zoom plus 680px reflow passed. Physical phone and browser chrome zoom untested. Safari 27.3 WebDriver not enabled and desktop control timed out. Confirmed restoration provider OpenAI retained, restored unassigned after verification. Unsupported medium Normal rejection visible alongside eligible high Hard. Safari excluded per owner. Also ran aliases.cjs in alias-round4. Dated identity alias retained through retire and restore. offline-cutoff.cjs expired-after Chromium: expired Sol 6.2 blocked in simulation, saved CLI including exact pin and reload, Sol 6.1 primary. round4-sources: macOS 27.3 Chromium 151 Python 3.14.6. /private/tmp/run_catalog_update_journey.py with disposable copy: 3 live articles parsed and independently matched by raw content and GPT-6.2 Sol rows: OpenAI GA, complex coding tasks, <=272K and >272K USD/M input/cached/write/output 2/0.1/2.5/10 and 4/0.2/5/15. Fixture changed Luna output from 0.40 to 0.50. Screenshots 01-06 verify live toolbar, review, dismissal, revisit, stage, undo, cached and empty offline reopen, saved only after confirmation. SHA256 ca83786f3a850d6d2661511162bff92d68e0501d27fcaa3dd12a457fff0710f1 unchanged through staging. model_catalog 2026-12-17T03:29:20.725173+00:00 4f0a77afa22159885290ae8b8754f916fdce667e27008297b65d3f45b658e932\ncomparison 2026-12-17T03:29:20.725173+00:00 7f980ed0fcafc523661b558807fcabdfa20588c3dbc86840fca5db4f627624aa\npricing 2026-12-17T03:29:20.725173+00:00 22c0017b1b172ddfa41f8547137a1c8d94b8cd0f0f6c941b4608ad2c9f1942ba\n /tmp/verify-skills.rz7frt/evidence install-journey.sh twice with identical hashes, modes, unrelated cwd offline Normal Sol 6.2, 45 skills 19 agents no editor assets. pilot/round4: protocol.json, manifest.json, cases.json, observations.json, inspection.json, grades.json. Lookup, trace, race, rename, guide x policy, fixed Sol medium, role Luna except coding Sol medium, legacy excluding two unauthorized auto Premium. One each. Grade exit 1 retained: 16 completed, fixed trace and role rename aborted, 11 task passes, 7 strict. 10 dimension disagreements, zero over, 1 under (policy guide) disallowed vs Hard reference, zero unauthorized Premium, observed configuration mismatches or retries. CLI independently matched all 18 sets of parent inputs, 5 frozen and 5 observed policy chains. No billing or verification costs. Pass for evidence collection only."
     },
     {
       "id": "review-grader",
@@ -83,10 +83,8 @@
       "log_path": null
     }
   ],
-  "status": "open",
-  "pending_checks": [
-    "final-evidence"
-  ],
+  "status": "met",
+  "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-17T03:50:34Z"
+  "recorded_at": "2026-12-17T03:50:52Z"
 }
