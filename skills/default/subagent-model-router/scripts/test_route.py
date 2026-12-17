@@ -15,6 +15,35 @@ from pathlib import Path
 SKILL = Path(__file__).resolve().parents[1]
 ROUTE = SKILL / "scripts" / "route.py"
 
+# USD per million tokens for historical pricing assertions.
+FIXED_RATES = {
+    "claude-haiku-5.5": [
+        {"condition": "≤100K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
+        {"condition": ">100K", "input": 0.5, "cached_input": 0.05, "cache_write": 0.625, "output": 2.5},
+    ],
+    "gpt-5.6-luna": [
+        {"condition": "≤200K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 1.2},
+        {"condition": ">200K", "input": 0.4, "cached_input": 0.04, "cache_write": 0.5, "output": 1.8},
+    ],
+    "claude-sonnet-5.5": [
+        {"condition": "default", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0},
+    ],
+    "gemini-4-neon": [
+        {"condition": "default", "input": 3.0, "cached_input": 0.15, "cache_write": None, "output": 15.0},
+    ],
+    "gpt-5.4-nano": [
+        {"condition": "default", "input": 0.2, "cached_input": 0.02, "cache_write": None, "output": 1.25},
+    ],
+    "gpt-6.1-sol": [
+        {"condition": "≤272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0},
+        {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0},
+    ],
+    "gpt-6.2-sol": [
+        {"condition": "≤272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0},
+        {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0},
+    ],
+}
+
 
 def run_cli(*arguments, input_text=None, script=ROUTE):
     return subprocess.run([sys.executable, str(script), *arguments], input=input_text,
@@ -43,6 +72,11 @@ def copied_catalog():
     with copied_skill() as skill:
         path = skill / "reference" / "catalog.json"
         yield skill / "scripts" / "route.py", path, json.loads(path.read_text())
+
+
+def set_fixed_rates(catalog, *models):
+    for model in models:
+        catalog["models"][model]["rates"] = [row.copy() for row in FIXED_RATES[model]]
 
 
 def set_category_order(path, catalog, category, models, effort=None):
@@ -368,6 +402,7 @@ class RouterCliTests(unittest.TestCase):
 
     def test_equal_price_preserves_chip_order(self):
         with copied_catalog() as (route, path, catalog):
+            set_fixed_rates(catalog, "gpt-6.2-sol", "gpt-6.1-sol")
             set_category_order(path, catalog, "Hard", ["gpt-6.2-sol", "gpt-6.1-sol"], "high")
             result = decision({"task": {"risks": {"high_stakes": True}},
                                "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
@@ -425,39 +460,47 @@ class RouterCliTests(unittest.TestCase):
                    "constraints": {"models": ["claude-haiku-5.5", "gpt-5.6-luna"]},
                    "usage": {"input_tokens": 150000, "output_tokens": 2000}}
         with copied_catalog() as (route, path, catalog):
+            set_fixed_rates(catalog, *request["constraints"]["models"])
             set_category_order(path, catalog, "Simple", request["constraints"]["models"])
             result = decision(request, script=route)
+            request["constraints"]["models"] = ["claude-haiku-5.5"]
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.08)
         self.assertEqual(result["estimated_cost_usd"], 0.08)
         self.assertEqual(result["fallbacks"][0]["estimated_cost_usd"], 0.0324)
-        request["constraints"]["models"] = ["claude-haiku-5.5"]
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.08)
         self.assertEqual(result["model"], "claude-haiku-5.5")
         self.assertFalse(result["cost_minimum_verified"])
 
     def test_cache_rates_and_write_threshold(self):
-        request = {"task": {"work": "bounded"}, "constraints": {"models": ["claude-haiku-5.5"]},
-                   "usage": {"input_tokens": 100000, "cache_write_tokens": 1, "output_tokens": 0}}
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.050000625)
-        request = {"constraints": exact_model("claude-sonnet-5.5"),
-                   "usage": {"input_tokens": 0, "cached_input_tokens": 100000,
-                             "output_tokens": 1000, "cache_reuse_confirmed": True}}
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.02)
-        request["usage"]["cache_reuse_confirmed"] = False
-        self.assertEqual(decision(request)["estimated_cost_usd"], 0.21)
+        with copied_catalog() as (route, path, catalog):
+            set_fixed_rates(catalog, "claude-haiku-5.5", "claude-sonnet-5.5")
+            path.write_text(json.dumps(catalog))
+            request = {"task": {"work": "bounded"}, "constraints": {"models": ["claude-haiku-5.5"]},
+                       "usage": {"input_tokens": 100000, "cache_write_tokens": 1, "output_tokens": 0}}
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.050000625)
+            request = {"constraints": exact_model("claude-sonnet-5.5"),
+                       "usage": {"input_tokens": 0, "cached_input_tokens": 100000,
+                                 "output_tokens": 1000, "cache_reuse_confirmed": True}}
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.02)
+            request["usage"]["cache_reuse_confirmed"] = False
+            self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.21)
 
     def test_unknown_price_and_unprovided_estimates_do_not_imply_free(self):
-        request = {"constraints": exact_model("gpt-5.4-nano"), "task": {"work": "bounded"},
-                   "usage": {"input_tokens": 1000, "cache_write_tokens": 1000, "output_tokens": 0}}
-        result = decision(request)
-        self.assertIsNone(result["estimated_cost_usd"])
-        self.assertTrue(result["catalog_restrictions"])
-        request["usage"] = {"input_tokens": None, "output_tokens": 0}
-        self.assertIsNone(decision(request)["estimated_cost_usd"])
-        request["usage"] = {"input_tokens": 1000, "cached_input_tokens": None, "output_tokens": 0}
-        self.assertIsNone(decision(request)["estimated_cost_usd"])
+        with copied_catalog() as (route, path, catalog):
+            set_fixed_rates(catalog, "gpt-5.4-nano")
+            path.write_text(json.dumps(catalog))
+            request = {"constraints": exact_model("gpt-5.4-nano"), "task": {"work": "bounded"},
+                       "usage": {"input_tokens": 1000, "cache_write_tokens": 1000, "output_tokens": 0}}
+            result = decision(request, script=route)
+            self.assertIsNone(result["estimated_cost_usd"])
+            self.assertTrue(result["catalog_restrictions"])
+            request["usage"] = {"input_tokens": None, "output_tokens": 0}
+            self.assertIsNone(decision(request, script=route)["estimated_cost_usd"])
+            request["usage"] = {"input_tokens": 1000, "cached_input_tokens": None, "output_tokens": 0}
+            self.assertIsNone(decision(request, script=route)["estimated_cost_usd"])
 
     def test_promotion_expiry_boundaries(self):
         with copied_catalog() as (route, path, data):
+            set_fixed_rates(data, "gemini-4-neon")
             request = {"task": {"work": "standard"}, "constraints": {"models": ["gemini-4-neon"]},
                        "usage": {"input_tokens": 1000, "output_tokens": 1000}}
             data["models"]["gemini-4-neon"]["rates"][0]["condition"] = f"promotional before {date.today().isoformat()}"

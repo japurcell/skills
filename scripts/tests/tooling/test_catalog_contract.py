@@ -98,7 +98,7 @@ def mismatches(case, document, version):
 
 def verify(bundle, ordered, fixture, cwd):
     for case in fixture["cases"]:
-        target = ordered if case["id"] in BOUNDED_ORDER_CASES else bundle
+        target = ordered if case["id"] in FIXTURE_CASES else bundle
         document = route(target, case, cwd, fixture["as_of"])
         failed = mismatches(case, document, "common") | mismatches(case, document, "candidate")
         if failed:
@@ -111,7 +111,28 @@ def require(label, actual, expected):
         raise ValueError(f"{label}: {actual!r}, expected {expected!r}")
 
 
-BOUNDED_ORDER_CASES = {"bounded-order-with-prices", "bounded-order-without-prices"}
+FIXTURE_CASES = {
+    "bounded-order-with-prices", "bounded-order-without-prices", "luna-price-control", "haiku-price-control",
+}
+
+# USD per million tokens for historical pricing assertions.
+FIXED_RATES = {
+    "claude-haiku-5.5": [
+        {"condition": "≤100K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
+        {"condition": ">100K", "input": 0.5, "cached_input": 0.05, "cache_write": 0.625, "output": 2.5},
+    ],
+    "gpt-5.6-luna": [
+        {"condition": "≤200K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 1.2},
+        {"condition": ">200K", "input": 0.4, "cached_input": 0.04, "cache_write": 0.5, "output": 1.8},
+    ],
+    "mai-code-2-flash": [
+        {"condition": "promotional before 2027-05-17", "input": 0.05, "cached_input": 0.005, "cache_write": None, "output": 0.25},
+        {"condition": "default", "input": 0.1, "cached_input": 0.01, "cache_write": None, "output": 0.5},
+    ],
+    "gemini-3.8-flash": [
+        {"condition": "promotional through 2026-12-31", "input": 0.75, "cached_input": 0.075, "cache_write": None, "output": 3.75},
+    ],
+}
 
 
 def ordered_fixture(bundle, cwd):
@@ -121,6 +142,8 @@ def ordered_fixture(bundle, cwd):
     (target / "scripts/route.py").write_bytes((bundle / "scripts/route.py").read_bytes())
     path = bundle / "reference/catalog.json"
     catalog = json.loads(path.read_bytes())
+    for model, rates in FIXED_RATES.items():
+        catalog["models"][model]["rates"] = rates
     orders = {
         "Simple": ("claude-haiku-5.5", "gpt-5.6-luna"),
         "Normal": ("gpt-6.2-sol", "gpt-6.1-sol"),
@@ -256,12 +279,13 @@ def candidate_controls(bundle, ordered, cwd, route_fixture):
     ):
         request(f"price boundary {model} {as_of} {tokens}",
                 {"estimated_cost_usd": expected, "model": model}, constraints=pin(model),
-                usage={"input_tokens": tokens, "output_tokens": 1000}, as_of=as_of)
+                usage={"input_tokens": tokens, "output_tokens": 1000}, target=ordered, as_of=as_of)
     for reuse, expected in ((False, 0.011525), (True, 0.010625)):
         request(f"cache rate {reuse}", {"estimated_cost_usd": expected},
                 constraints=pin("claude-haiku-5.5"),
                 usage={"input_tokens": 89_000, "cached_input_tokens": 10_000,
-                       "cache_write_tokens": 1000, "output_tokens": 3000, "cache_reuse_confirmed": reuse})
+                       "cache_write_tokens": 1000, "output_tokens": 3000, "cache_reuse_confirmed": reuse},
+                target=ordered)
     priced = next(case for case in route_fixture["cases"] if case["id"] == "bounded-order-with-prices")
     unpriced = next(case for case in route_fixture["cases"] if case["id"] == "bounded-order-without-prices")
     chains = []
