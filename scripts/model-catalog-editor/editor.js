@@ -41,6 +41,13 @@ function identityCollision(draft, id, previous) {
     Object.keys(draft.retired_models).some(key => key !== previous && normalized(key) === normalized(id));
 }
 
+function restorationFacts(record) {
+  const {display_name, provider, family, efforts, effort_evidence, effort_eligibility,
+    eligibility, routing_policy, rates} = record;
+  return Object.fromEntries(Object.entries({display_name, provider, family, efforts, effort_evidence,
+    effort_eligibility, eligibility, routing_policy, rates}).filter(([, value]) => value !== undefined));
+}
+
 function applyAction(draft, action) {
   const {type, id, lane} = action;
   switch (type) {
@@ -102,9 +109,7 @@ function applyAction(draft, action) {
       break;
     case "retire":
       setRecord(draft.retired_models, id, {
-        ...(draft.retired_models[id] ?? {}),
-        display_name: draft.models[id].display_name,
-        rates: structuredClone(draft.models[id].rates),
+        ...restorationFacts(draft.models[id]),
         retired_on: action.date,
       });
       delete draft.models[id];
@@ -638,7 +643,7 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
   const restoreKey = restore ? id : undefined;
   const retired = restore ? draft.retired_models[id] : undefined;
   const previous = id && !duplicate && !restore ? id : undefined;
-  const model = restore ? {...blank, display_name: retired.display_name, rates: retired.rates ?? []} :
+  const model = restore ? {...blank, ...restorationFacts(retired)} :
     id ? draft.models[id] : blank;
   const name = input("display_name", model.display_name);
   const confirmedIdentity = input("verified_runtime_identity", "", "checkbox");
@@ -733,7 +738,7 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
                         || !confirmedIdentity.checked)) {
         throw new Error("Verify the exact runtime ID, availability and supported reasoning efforts before adding this model.");
       }
-      if (restore && (record.availability === "unknown" || !record.verification.model_catalog)) {
+      if (restore && (!confirmed.checked || !record.availability || record.availability === "unknown" || !record.verification.model_catalog)) {
         throw new Error("Confirm availability and enter the model catalog verification date before restoring.");
       }
       const actions = [{type: "model", id, previous: previous ?? restoreKey, restore: restoreKey, record}];
@@ -759,8 +764,8 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
   }}, el("div", {class: "form-grid"},
     field("Stable model ID", stable, true), field("Display name", name, true), field("Provider", provider), field("Family", family),
     field("Status / availability", availability), field("Routing policy", routing), field("Retirement for most users", retirement, true),
-    previous && effectivePolicy(previous, model) !== model.routing_policy ?
-      el("p", {class: "notice field full"}, `Effective family policy: ${POLICIES[effectivePolicy(previous, model)]}`) : null,
+    id && effectivePolicy(id, model) !== model.routing_policy ?
+      el("p", {class: "notice field full"}, `Effective family policy: ${POLICIES[effectivePolicy(id, model)]}`) : null,
     !restore && !suggested ? el("fieldset", {}, el("legend", {}, "Category assignments and rank"),
       el("p", {class: "notice"}, "Choose a category and position to move or copy. Position 1 is the configured preference."),
       assignments.map(({category, checked, rank, override}) => el("div", {class: "form-grid"}, field(category, checked, true), field("Position", rank), field("Effort", override)))) : null,
@@ -771,7 +776,7 @@ function openInspector({id, lane, duplicate = false, restore = false, issueField
     suggested ? field("I independently verified the exact runtime ID and selected reasoning efforts.", confirmedIdentity) : null,
     el("fieldset", {}, el("legend", {}, "Source verification"),
       verification.map(({key, control, link}) => field([sourceLabels[key], link], control))),
-    duplicate || restore ? field(duplicate ? "I verified the new model’s capabilities and rates" : "I verified this model is available again", confirmed, true) : null,
+    duplicate || restore ? field(duplicate ? "I verified the new model’s capabilities and rates" : "I rechecked availability, capabilities, and routing restrictions", confirmed, true) : null,
     errorNode),
   el("div", {class: "form-actions"},
     previous ? button("Duplicate", () => openInspector({id, duplicate: true})) : null,

@@ -267,6 +267,43 @@ class EditorTest(unittest.TestCase):
                 self.assertTrue(raw)
             self.assertEqual(exchange(url, "/icons/unlisted.svg")[0], 404)
 
+    @unittest.skipUnless(shutil.which("node"), "Node is needed to exercise the browser draft reducer.")
+    def test_retirement_keeps_restoration_facts_and_drops_live_state(self):
+        script = self.checkout / "scripts/model-catalog-editor/editor.js"
+        result = subprocess.run(
+            ["node", "--input-type=module", "-", str(script), str(self.catalog)],
+            input=r"""
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+
+const [editorPath, catalogPath] = process.argv.slice(2);
+const source = readFileSync(editorPath, "utf8");
+// Load the pure draft functions without starting browser event listeners.
+const reducer = source.slice(0, source.indexOf("function el("));
+const {edit} = await import("data:text/javascript," + encodeURIComponent(reducer));
+const original = JSON.parse(readFileSync(catalogPath, "utf8"));
+const id = original.categories.Hard.models[0].id;
+const model = original.models[id];
+model.routing_policy = "explicit_only";
+model.eligibility = {admin_only: true};
+model.effort_eligibility = {high: {admin_only: true}};
+const retired = edit(original, {type: "retire", id, date: "2026-12-16"});
+const history = retired.retired_models[id];
+for (const key of ["display_name", "provider", "family", "efforts", "effort_evidence",
+                   "effort_eligibility", "eligibility", "routing_policy", "rates"]) {
+  assert.deepEqual(history[key], model[key], key);
+}
+assert.equal(history.retired_on, "2026-12-16");
+assert.equal(history.availability, undefined);
+assert.equal(history.verification, undefined);
+assert.equal(retired.models[id], undefined);
+assert(Object.values(retired.categories).every(category => category.models.every(chip => chip.id !== id)));
+assert(original.models[id]);
+""",
+            text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_automatic_hard_guard_allows_repair_and_warns_about_empty_normal(self):
         with self.launch() as url:
             token, initial = get_catalog(url)
