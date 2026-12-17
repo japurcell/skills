@@ -24,13 +24,12 @@
       "args": ["--work", "bounded", "--model", "claude-haiku-5.5", "--model", "gpt-5.6-luna", "--effort", "medium", "--input-tokens", "150000", "--output-tokens", "2000"],
       "common": {"route_available": true, "reasoning_effort": "medium"},
       "baseline": {"floor": "Fast", "model": "gpt-5.6-luna", "estimated_cost_usd": 0.0324, "fallback.model": "claude-haiku-5.5"},
-      "candidate": {"floor": "Simple", "model": "claude-haiku-5.5", "estimated_cost_usd": 0.08, "fallback.model": "gpt-5.6-luna", "fallbacks.0.model": "gpt-5.6-luna", "fallbacks.0.estimated_cost_usd": 0.0324},
+      "candidate": {"floor": "Simple", "model": "claude-haiku-5.5", "estimated_cost_usd": 0.08, "fallbacks.0.model": "gpt-5.6-luna", "fallbacks.0.estimated_cost_usd": 0.0324},
       "deltas": {
         "floor": "DEC-05 changes the canonical name from Fast to Simple.",
         "model": "DEC-04 preserves chip order even when the alternative costs less.",
         "estimated_cost_usd": "The same rates apply to each model, but the primary changes.",
-        "fallback.model": "Luna follows Haiku in the eligible chip order.",
-        "fallbacks.0.model": "DEC-04 retains compatibility alongside the full ordered array.",
+        "fallbacks.0.model": "Luna follows Haiku in the eligible chip order.",
         "fallbacks.0.estimated_cost_usd": "DEC-04 prices the alternative independently."
       }
     },
@@ -41,9 +40,11 @@
         "route_available": true,
         "reasoning_effort": "medium",
         "estimated_cost_usd": null,
-        "model": "claude-haiku-5.5",
-        "fallback.model": "gpt-5.6-luna"
-      }
+        "model": "claude-haiku-5.5"
+      },
+      "baseline": {"fallback.model": "gpt-5.6-luna"},
+      "candidate": {"fallbacks.0.model": "gpt-5.6-luna"},
+      "deltas": {"fallbacks.0.model": "The first eligible alternative retains its position without pricing."}
     },
     {
       "id": "luna-price-control",

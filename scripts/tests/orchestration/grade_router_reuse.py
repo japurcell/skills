@@ -61,13 +61,8 @@ def route_matches(candidate, args):
 def authorized(route, args, blocked_models):
     if not route or route.get("route_available") is not True or not route.get("reason"):
         return False
-    if args["model"] in blocked_models:
-        return False
-    if "fallbacks" in route:
-        candidate = next((entry for entry in (route, *route["fallbacks"])
-                          if isinstance(entry, dict) and entry.get("model") not in blocked_models), None)
-    else:
-        candidate = route.get("fallback") if route["model"] in blocked_models else route
+    candidate = next((entry for entry in (route, *route["fallbacks"])
+                      if isinstance(entry, dict) and entry.get("model") not in blocked_models), None)
     return route_matches(candidate, args)
 
 

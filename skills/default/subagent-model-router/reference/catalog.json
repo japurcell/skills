@@ -11,9 +11,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -46,9 +43,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -89,10 +83,6 @@
         "medium",
         "max"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing",
-        "max": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -125,9 +115,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -160,9 +147,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -188,9 +172,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -225,9 +206,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -261,9 +239,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -298,10 +273,6 @@
         "medium",
         "high"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing",
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -343,10 +314,6 @@
         "medium",
         "high"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing",
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -380,10 +347,6 @@
         "medium",
         "high"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing",
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -425,10 +388,6 @@
         "medium",
         "high"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing",
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -469,9 +428,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -498,10 +454,6 @@
         "medium",
         "high"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing",
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -527,9 +479,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -555,9 +504,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -599,9 +545,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -636,9 +579,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -680,9 +620,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -724,9 +661,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -759,9 +693,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -797,9 +728,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -841,9 +769,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [],
       "verification": {
@@ -860,9 +785,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -904,9 +826,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -940,9 +859,6 @@
       "efforts": [
         "high"
       ],
-      "effort_evidence": {
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -982,9 +898,6 @@
       "efforts": [
         "high"
       ],
-      "effort_evidence": {
-        "high": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1025,9 +938,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1069,9 +979,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1105,9 +1012,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1148,9 +1052,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1195,9 +1096,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1235,9 +1133,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1275,9 +1170,6 @@
       "efforts": [
         "medium"
       ],
-      "effort_evidence": {
-        "medium": "legacy_routing"
-      },
       "routing_policy": "automatic",
       "rates": [
         {
@@ -1469,10 +1361,6 @@
     },
     "pricing": {
       "url": "https://docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing",
-      "snapshot": "2026-11-25"
-    },
-    "legacy_routing": {
-      "url": "urn:subagent-model-router:catalog-v1",
       "snapshot": "2026-11-25"
     }
   }

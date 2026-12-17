@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "reference" / "catalog.json"
 CATEGORIES = ("Simple", "Normal", "Hard", "Premium")
 AUTOMATIC_CATEGORIES = CATEGORIES[:-1]
-TIER_ALIASES = {"Fast": "Simple", "Standard": "Normal", "Premium": "Premium"}
 DIMENSIONS = {
     "judgment": ("mechanical", "conventional", "novel"),
     "reasoning": ("direct", "bounded", "complex"),
@@ -86,7 +85,7 @@ class _StoreNamedFlag(argparse.Action):
 def _validate_request(request):
     _object(request, "request", ("task", "constraints", "usage"))
     task = request.get("task", {})
-    _object(task, "task", ("work", "review", "risks", "failure", "selected_tier", "prior_important_miss",
+    _object(task, "task", ("work", "review", "risks", "failure", "prior_important_miss",
                            "dimensions", "selected_category", "exact_category", "premium_authorized",
                            "previous_category", "failed_model", "failed_effort"))
     if task.get("work", "standard") not in WORK_CHOICES:
@@ -121,13 +120,7 @@ def _validate_request(request):
     failure = task.get("failure", {})
     if (failure.get("model_unavailable") or failure.get("unsupported_effort")) and "failed_model" not in task:
         raise RouteError("task.failed_model is required for a model or effort failure")
-    if task.get("selected_tier") is not None and task["selected_tier"] not in tuple(TIER_ALIASES):
-        raise RouteError("task.selected_tier must be Fast, Standard, Premium, or null")
-    selected = task.get("selected_category")
-    alias = TIER_ALIASES.get(task.get("selected_tier"))
-    if selected and alias and selected != alias:
-        raise RouteError("task.selected_category conflicts with deprecated task.selected_tier")
-    if task.get("exact_category") and not selected and not alias:
+    if task.get("exact_category") and not task.get("selected_category"):
         raise RouteError("task.exact_category requires a selected category")
     constraints = request.get("constraints", {})
     _object(constraints, "constraints", ("models", "efforts", "model_source", "plan",
@@ -304,11 +297,6 @@ def _validate_models(models, retired, sources, today, issues):
             if effort not in efforts:
                 _issue(issues, "unknown_effort", f"{path}.effort_eligibility.{effort}", "Effort is not supported.")
             _check_eligibility(conditions, f"{path}.effort_eligibility.{effort}", issues)
-        evidence = _require_object(model, "effort_evidence", f"{path}.effort_evidence", issues)
-        for effort in efforts:
-            source = evidence.get(effort)
-            if not isinstance(source, str) or source not in sources:
-                _issue(issues, "missing_effort_evidence", f"{path}.effort_evidence.{effort}", "Expected a known source.")
         verification = _require_object(model, "verification", f"{path}.verification", issues)
         for key, when in verification.items():
             if key not in sources or not _iso(when):
@@ -526,17 +514,13 @@ def classify(task: dict) -> dict:
         base, reason = "Simple", "All four observations support Simple."
     else:
         base, reason = "Normal", "The assignment needs routine judgment or reasoning."
-    selected = _selected(task)
+    selected = task.get("selected_category")
     minimum = base
     if selected == "Premium" and task.get("premium_authorized"):
         minimum = "Premium"
     elif selected in AUTOMATIC_CATEGORIES:
         minimum = max(base, selected, key=CATEGORIES.index)
     return {"observations": observations, "base_category": base, "minimum": minimum, "reason": reason}
-
-
-def _selected(task):
-    return task.get("selected_category") or TIER_ALIASES.get(task.get("selected_tier"))
 
 
 def _restrictions(model, effort):
@@ -708,7 +692,7 @@ def decide(catalog: dict, request: dict, today: date, *,
     assessment = classify(task)
     base = assessment["base_category"]
     minimum = assessment["minimum"]
-    selected = _selected(task)
+    selected = task.get("selected_category")
     previous = task.get("previous_category")
     failure = task.get("failure", {})
     exact_category = task.get("exact_category", False)
@@ -718,7 +702,7 @@ def decide(catalog: dict, request: dict, today: date, *,
 
     def reject(model_id, code, category=None, efforts=()):
         evidence = {"model": model_id, "codes": [code], "category": category,
-                    "tiers": [category] if category else [], "efforts": list(efforts)}
+                    "efforts": list(efforts)}
         if rejection_collector is not None and evidence not in rejection_collector:
             rejection_collector.append(evidence)
         if code != "outside_allowlist" and evidence not in rejections:
@@ -756,15 +740,12 @@ def decide(catalog: dict, request: dict, today: date, *,
         "effective_minimum": minimum,
         "reason": assessment["reason"],
         "category": None,
-        "tier": None,
         "model": None,
         "reasoning_effort": None,
         "effort_policy": "explicit",
         "availability_verified": False,
         "capability_at_host_default_verified": False,
         "catalog_restrictions": {},
-        "fallback_restrictions": {},
-        "fallback": "none",
         "fallbacks": [],
         "estimated_cost_usd": None,
         "cost_minimum_verified": False,
@@ -790,9 +771,7 @@ def decide(catalog: dict, request: dict, today: date, *,
         if entries:
             chosen, *fallbacks = entries
             category = chosen["category"]
-            result.update(chosen, tier=category, route_available=True, fallbacks=fallbacks)
-            if fallbacks:
-                result.update(fallback=fallbacks[0], fallback_restrictions=fallbacks[0]["catalog_restrictions"])
+            result.update(chosen, route_available=True, fallbacks=fallbacks)
             if exact_model and category != minimum:
                 reason = f"The exact pin uses {category} while the routing minimum is {minimum}."
             elif exact_model:
@@ -831,36 +810,6 @@ def route(request: dict) -> dict:
     return decide(_valid_catalog(today), request, today)
 
 
-def load_catalog(requested_models: list[str]) -> tuple[list, dict, list]:
-    """Project model rows, rates and ordered defaults for transitional callers."""
-    catalog = _valid_catalog(date.today())
-    rows, defaults = [], []
-    for name in CATEGORIES:
-        preferences = []
-        for model_id, category, effort in _choices(catalog["categories"][name], name):
-            model = catalog["models"][model_id]
-            policy = _policy(catalog, model_id, model)
-            if policy == "prohibited" or policy == "explicit_only" and requested_models != [model_id]:
-                continue
-            preferences.append({"model": model_id, "effort": effort})
-            rows.append({
-                "model": model_id,
-                "provider": model["provider"],
-                "status": model["availability"],
-                "capability": model.get("capability", ""),
-                "effort_spec": effort,
-                "efforts": list(model["efforts"]),
-                "eligibility": _restrictions(model, effort),
-                "tier": category,
-                "catalog_order": len(rows),
-            })
-        if preferences:
-            defaults.append({"name": name, "tier": name, "starting": preferences[0],
-                             "alternatives": preferences[1:], "alternative_notes": []})
-    rates = {model_id: model["rates"] for model_id, model in catalog["models"].items() if model["rates"]}
-    return rows, rates, defaults
-
-
 def main():
     parser = argparse.ArgumentParser(
         allow_abbrev=False,
@@ -876,8 +825,6 @@ def main():
                       help="task.work (default: standard; see choice meanings below)")
     task.add_argument("--review", choices=REVIEW_CHOICES,
                       help="task.review; omit for no review")
-    task.add_argument("--selected-tier", choices=tuple(TIER_ALIASES),
-                      help="deprecated minimum tier alias (Fast, Standard, Premium)")
     task.add_argument("--selected-category", choices=CATEGORIES)
     task.add_argument("--previous-category", choices=CATEGORIES)
     task.add_argument("--failed-model")
@@ -976,7 +923,6 @@ def _apply_flags(request, args):
     task_flags = {
         "work": args.work,
         "review": args.review,
-        "selected_tier": args.selected_tier,
         "prior_important_miss": args.prior_important_miss,
     }
     task_flags.update({key: getattr(args, key) for key in (

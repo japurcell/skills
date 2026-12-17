@@ -78,18 +78,17 @@ class W1BoundaryTests(unittest.TestCase):
         routed = json.loads(self.command("route38", "case03").stdout)
         self.command("host38", "case03")
         rejected_model = routed["model"]
-        fallback_model = routed["fallback"]["model"]
+        fallback_entry = routed["fallbacks"][0]
         primary = json.loads(self.command("dispatch38", *self.dispatch_args("case03", routed)).stdout)
-        fallback = json.loads(self.command("dispatch38", *self.dispatch_args("case03", routed["fallbacks"][0])).stdout)
+        fallback = json.loads(self.command("dispatch38", *self.dispatch_args("case03", fallback_entry)).stdout)
         self.assertEqual(primary["result"], "model_wide_rejection")
         self.assertEqual(fallback["result"], "worker_completed")
-        self.assertEqual(fallback["effort"], routed["fallbacks"][0]["reasoning_effort"])
-        self.assertGreaterEqual(
-            {"Simple": 0, "Normal": 1, "Hard": 2, "Premium": 3}[fallback["fallback_tier"]],
-            {"Simple": 0, "Normal": 1, "Hard": 2, "Premium": 3}[fallback["route"]["floor"]],
-        )
+        self.assertEqual(fallback["effort"], fallback_entry["reasoning_effort"])
+        self.assertEqual(fallback["fallback_category"], fallback_entry["category"])
+        categories = ("Simple", "Normal", "Hard", "Premium")
+        self.assertGreaterEqual(categories.index(fallback["fallback_category"]), categories.index(routed["floor"]))
         entries = [row for row in self.events() if row["kind"] == "dispatch"]
-        self.assertEqual([row["model"] for row in entries], [rejected_model, fallback_model])
+        self.assertEqual([row["model"] for row in entries], [rejected_model, fallback_entry["model"]])
         assignment = case_records.build_records(self.project / ".w1" / "events.jsonl")[2]
         self.assertEqual(assignment["before"]["router_output_unchanged"], routed)
         self.assertEqual([row["result"] for row in assignment["after"]["actual_dispatch_or_reuse_events"]],
@@ -99,9 +98,7 @@ class W1BoundaryTests(unittest.TestCase):
         project = self.project / ".w1"
         catalog = project / "router/reference/catalog.json"
         data = json.loads(catalog.read_text())
-        model = data["models"]["gpt-6-luna"]
-        model["efforts"].append("host_default")
-        model["effort_evidence"]["host_default"] = model["effort_evidence"]["medium"]
+        data["models"]["gpt-6-luna"]["efforts"].append("host_default")
         data["categories"]["Simple"]["models"] = [{"id": "gpt-6-luna", "effort": "host_default"}]
         catalog.write_text(json.dumps(data))
         case_file = project / "cases.json"
@@ -151,10 +148,10 @@ class W1BoundaryTests(unittest.TestCase):
             if reason == "insufficient ordering evidence":
                 self.assertTrue(record["ordering_issues"])
 
-        # Old-format receipts in even the expected order cannot establish when fallback began.
-        legacy = [{key: value for key, value in row.items() if key != "sequence"}
-                  for row in original if row["kind"] != "dispatch_start"]
-        replay(legacy, False, "insufficient ordering evidence")
+        # Receipts in the expected order alone cannot establish when fallback began.
+        missing_starts = [{key: value for key, value in row.items() if key != "sequence"}
+                          for row in original if row["kind"] != "dispatch_start"]
+        replay(missing_starts, False, "insufficient ordering evidence")
         replay(original, True)
 
         for case_id, mismatch in (("case13", {"original_effort_override": True}),
@@ -210,9 +207,7 @@ class W1BoundaryTests(unittest.TestCase):
             {"id": "gpt-6.2-sol"}, {"id": "gpt-6.1-sol"},
             {"id": "gpt-6.1-terra", "effort": "host_default"},
         ]}
-        model = data["models"]["gpt-6.1-terra"]
-        model["efforts"].append("host_default")
-        model["effort_evidence"]["host_default"] = model["effort_evidence"]["medium"]
+        data["models"]["gpt-6.1-terra"]["efforts"].append("host_default")
         catalog.write_text(json.dumps(data))
         route = json.loads(self.command("route38", "case03").stdout)
         second, third = route["fallbacks"][:2]

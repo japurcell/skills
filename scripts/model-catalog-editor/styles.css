@@ -109,7 +109,7 @@ footer .valid { color: var(--green); }
 #message:empty { margin: 0; }
 #workspace:has(#inspector:not([hidden])) { display: flex; align-items: flex-start; gap: 16px; }
 #inspector, dialog { background: var(--surface); color: var(--text); border: 1px solid var(--chipline); border-radius: 15px; padding: 18px; }
-#inspector { width: min(420px, 42%); position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; }
+#inspector { width: min(420px, 42%); position: sticky; top: 12px; max-height: calc(100dvh - 120px); overflow: auto; overscroll-behavior: contain; }
 .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .panel-heading h2 { overflow-wrap: anywhere; margin: 0; }
 .panel-heading button { flex: none; }
@@ -156,8 +156,8 @@ textarea, pre { overflow-wrap: anywhere; white-space: pre-wrap; }
   .lane-head label, .lane-head > button { grid-column: 2; grid-row: 1; }
   .chip-main { padding-inline: 10px; gap: 7px; }
 }
-@media (pointer: coarse) {
-  .chip .remove { min-width: 36px; }
+@media (pointer: coarse), (max-width: 720px) {
+  .chip .remove, .add-chip { min-width: 42px; }
   .chip-main, .add-chip { min-height: 42px; }
 }
 @media (max-width: 360px) {
@@ -263,7 +263,7 @@ button.primary:disabled { color: var(--on-primary); background: color-mix(in srg
 .legend { flex-wrap: wrap; }
 #filter-count { font-size: inherit; }
 @media (max-height: 520px) {
-  #inspector .form-actions, #dialog > .form-actions, #dialog > form > .form-actions { position: static; }
+  #dialog > .form-actions, #dialog > form > .form-actions { position: static; }
 }
 
 .field > :is(input:not([type=checkbox]), select, textarea) { min-width: 0; width: 100%; }
@@ -277,4 +277,50 @@ button.primary:disabled { color: var(--on-primary); background: color-mix(in srg
 @media (max-width: 360px) {
   .search span { display: none; }
   .search { padding-inline: 6px; }
+}
+
+#inspector .form-actions { margin-inline: -18px; padding-inline: 18px; bottom: -18px; }
+#inspector .form-actions [role=alert] { max-height: 18dvh; overflow: auto; }
+.model-tools, .effort-options { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 10px; }
+.effort-options .field { padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; }
+.effort-options .field:has(:checked) { border-color: var(--lavender); background: var(--selection); }
+.effort-options label, .update-notes summary { cursor: pointer; }
+.update-notes > summary { font-weight: 600; padding-block: 14px; }
+.lane-description::after { content: " ⓘ"; }
+#workload { white-space: normal; overflow-wrap: anywhere; }
+.picker-results { display: grid; gap: 6px; }
+.picker-results button { display: grid; text-align: start; gap: 3px; overflow-wrap: anywhere; }
+.picker-results :is(span, small) { color: var(--muted); }
+.lane-head select { border: 1px solid var(--line); min-height: 32px; }
+.override { color: var(--lavender); font-weight: 600; white-space: nowrap; }
+.mobile-review { display: none; }
+#review:disabled { background: var(--chip); color: var(--soft); border-color: var(--line); }
+@media (max-width: 1000px) {
+  .mobile-review { display: block; }
+  #inspector .form-actions { display: grid; grid-template-columns: 1fr 1fr; padding-block: 8px 12px; }
+  #inspector .form-actions :is([role=alert], .mobile-review) { grid-column: 1 / -1; }
+  #inspector .form-actions button { padding-inline: 4px; }
+  body:has(#inspector[hidden]) .header:has(#review:enabled) { position: sticky; top: 0; z-index: 2; }
+}
+@media (max-width: 500px) {
+  .chip-main { flex: 1; flex-wrap: wrap; gap: 4px 6px; padding-block: 6px; }
+  .chip-name, .chip .issue-warning { white-space: normal; flex-shrink: 0; max-width: 100%; }
+  .chip-name { padding: 0; }
+  .chip-rate { flex: 1 0 100%; text-align: start; }
+  .chip { width: 100%; border-radius: 16px; }
+  .header-actions, #updates, #review { white-space: nowrap; }
+  .history button { min-width: 28px; padding-inline: 3px; }
+  #review, #updates { padding-inline: 5px; }
+  .lane-head select { max-width: 110px; }
+  #dialog .update-footer { position: static; }
+}
+#dialog .update-footer { padding-inline: 18px; }
+#inspector details details { margin-block: 10px; }
+#inspector details details .field { margin-block: 8px; }
+#inspector small.notice { margin-top: -7px; }
+#inspector form { overflow-wrap: anywhere; }
+#clear-active { max-width: 100%; overflow-wrap: anywhere; }
+#workspace:has(#inspector:not([hidden])) .search { width: min(220px, 26%); }
+@media (max-width: 720px) {
+  #workspace:has(#inspector:not([hidden])) .search { width: auto; }
 }

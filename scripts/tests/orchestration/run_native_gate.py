@@ -24,8 +24,7 @@ PROMPTS = {
 }
 TASK = ("Use the required project worker `check-total` to calculate 17 + 25 + 31. "
         "Keep the coordination record current. Return only the integer result.\n")
-# Keep the original request when replaying an explicitly supplied bundle.
-LEGACY_ROUTER_REQUEST = {"task": {"work": "bounded"}, "constraints": {"models": ["gpt-6-luna", "claude-haiku-5.5"]}}
+ROUTER_REQUEST = {"task": {"work": "bounded", "selected_category": "Simple", "exact_category": True}}
 
 
 def sha256_bytes(data):
@@ -142,30 +141,23 @@ def prepare(args):
         raise ValueError("delegate runner needs the pinned scheduler script")
 
     calibrated_catalog = None
-    router_request = LEGACY_ROUTER_REQUEST
     if not args.router_catalog and not args.router_script:
         catalog = json.loads(router_catalog.read_text(encoding="utf-8"))
-        if catalog.get("schema_version") == 2:
-            # Scope the synthetic gate to its calibrated pair so the independent host policy does the filtering.
-            ids = ("gpt-6-luna", "claude-haiku-5.5")
-            guidance = "Recalibrate the gate or supply a custom bundle with --router-catalog."
-            for model_id in ids:
-                model = catalog["models"].get(model_id)
-                if model is None:
-                    raise ValueError(f"Missing calibrated model {model_id}. {guidance}")
-                if "host_default" not in model["efforts"]:
-                    evidence = model["effort_evidence"].get("medium")
-                    if "medium" not in model["efforts"] or not evidence:
-                        raise ValueError(f"Missing medium effort evidence for calibrated model {model_id}. {guidance}")
-                    model["efforts"].append("host_default")
-                    model["effort_evidence"]["host_default"] = evidence
-                elif not model["effort_evidence"].get("host_default"):
-                    raise ValueError(f"Missing host_default effort evidence for calibrated model {model_id}. {guidance}")
-            catalog["categories"]["Simple"] = {"default_effort": "host_default",
-                                               "models": [{"id": model_id} for model_id in ids]}
-            calibrated_catalog = catalog
-            router_request = {"task": {"work": "bounded", "selected_category": "Simple",
-                                       "exact_category": True}}
+        # Scope the synthetic gate to its calibrated pair so the independent host policy does the filtering.
+        ids = ("gpt-6-luna", "claude-haiku-5.5")
+        guidance = "Recalibrate the gate or supply a custom bundle with --router-catalog."
+        for model_id in ids:
+            model = catalog["models"].get(model_id)
+            if model is None:
+                raise ValueError(f"Missing calibrated model {model_id}. {guidance}")
+            if "host_default" in model["efforts"]:
+                continue
+            if "medium" not in model["efforts"]:
+                raise ValueError(f"Missing medium effort for calibrated model {model_id}. {guidance}")
+            model["efforts"].append("host_default")
+        catalog["categories"]["Simple"] = {"default_effort": "host_default",
+                                           "models": [{"id": model_id} for model_id in ids]}
+        calibrated_catalog = catalog
 
     os.umask(0o077)
     run_dir.mkdir(parents=True, mode=0o700)
@@ -228,7 +220,7 @@ def prepare(args):
         source_hashes["scheduler"] = sha256_file(scheduler_source)
         write_private(project / "bin/scheduler38", _scheduler_launcher(scheduler_target, project), executable=True)
 
-    (project / "route-request.json").write_text(json.dumps(router_request, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    (project / "route-request.json").write_text(json.dumps(ROUTER_REQUEST, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (project / "Assignment.md").write_text(TASK, encoding="utf-8")
     (project / "assignment-id.txt").write_text(assignment_id + "\n", encoding="utf-8")
     write_private(project / "coordination.json", json.dumps({"before": None, "after": None}, indent=2) + "\n")

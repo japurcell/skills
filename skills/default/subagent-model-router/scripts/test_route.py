@@ -32,7 +32,7 @@ def pin_test_catalog(catalog):
         catalog["models"][model_id] = {
             "display_name": name, "provider": "OpenAI", "family": family, "availability": "GA",
             "eligibility": eligibility, "effort_eligibility": {}, "efforts": list(efforts),
-            "effort_evidence": dict.fromkeys(efforts, "legacy_routing"), "routing_policy": "automatic",
+            "routing_policy": "automatic",
             "rates": [row.copy() for row in FIXED_RATES[model_id]], "verification": {},
         }
     categories = {
@@ -86,6 +86,13 @@ FIXED_RATES = {
         {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0},
     ],
 }
+
+
+def load_fixture_router():
+    spec = spec_from_file_location("router", fixture_route)
+    router = module_from_spec(spec)
+    spec.loader.exec_module(router)
+    return router
 
 
 def run_cli(*arguments, input_text=None, script=None):
@@ -170,9 +177,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertEqual(json.loads(checked.stdout), {"valid": True, "errors": []})
 
     def test_effective_restrictions_match_dispatch_eligibility(self):
-        spec = spec_from_file_location("router", fixture_route)
-        router = module_from_spec(spec)
-        spec.loader.exec_module(router)
+        router = load_fixture_router()
         today = date(2026, 12, 16)
         catalog = router._valid_catalog(today)
         model_id = "gpt-6.2-sol"
@@ -249,9 +254,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertNotIn("additional_retirement_cutoffs", coincident["catalog_restrictions"])
 
     def test_cutoffs_apply_to_automatic_routes_and_exact_pins(self):
-        spec = spec_from_file_location("router", fixture_route)
-        router = module_from_spec(spec)
-        spec.loader.exec_module(router)
+        router = load_fixture_router()
         today = date(2026, 12, 16)
         catalog = router._valid_catalog(today)
         for model_id, qualified_plan in (
@@ -296,9 +299,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertFalse(router.decide(catalog, request, today)["route_available"])
 
     def test_rejection_collector_explains_skipped_chips_on_success(self):
-        spec = spec_from_file_location("router", fixture_route)
-        router = module_from_spec(spec)
-        spec.loader.exec_module(router)
+        router = load_fixture_router()
         today = date.today()
         catalog = router._valid_catalog(today)
         catalog["categories"]["Normal"]["models"] = [
@@ -317,7 +318,7 @@ class RouterCliTests(unittest.TestCase):
                          ("gpt-6.2-sol", "Hard", "high"))
         self.assertIn({
             "model": "gpt-6.2-sol", "codes": ["failed_effort"], "category": "Normal",
-            "tiers": ["Normal"], "efforts": ["medium"],
+            "efforts": ["medium"],
         }, evidence)
         self.assertTrue(any(item["codes"] == ["outside_allowlist"] for item in evidence))
         request["task"]["exact_category"] = True
@@ -334,14 +335,14 @@ class RouterCliTests(unittest.TestCase):
             with self.subTest(effort=effort):
                 actual = decision({"task": {"review": "security"}, "constraints": exact_model("gpt-6-luna", effort)})
                 self.assertTrue(actual["route_available"])
-                self.assertEqual((actual["model"], actual["floor"], actual["tier"], actual["reasoning_effort"]),
+                self.assertEqual((actual["model"], actual["floor"], actual["category"], actual["reasoning_effort"]),
                                  ("gpt-6-luna", "Hard", "Normal", effective))
                 self.assertIn("Hard", actual["reason"])
                 self.assertIn("Normal", actual["reason"])
                 self.assertEqual(actual["fallbacks"], [])
         authorized = decision({"task": {"selected_category": "Premium", "premium_authorized": True},
                                "constraints": exact_model("gpt-6.2-astra")})
-        self.assertEqual((authorized["floor"], authorized["tier"], authorized["model"]),
+        self.assertEqual((authorized["floor"], authorized["category"], authorized["model"]),
                          ("Normal", "Premium", "gpt-6.2-astra"))
 
     def test_family_tags_respect_policy_and_stay_within_membership(self):
@@ -365,7 +366,7 @@ class RouterCliTests(unittest.TestCase):
         bounded = decision({"task": {"work": "bounded"},
                             "constraints": {"models": members, "model_source": "family"}})
         self.assertIn(bounded["model"], members)
-        self.assertIn(bounded["fallback"]["model"], members)
+        self.assertIn(bounded["fallbacks"][0]["model"], members)
 
     def test_exact_does_not_override_policy_or_effort(self):
         for model, effort, expected_code in (
@@ -445,7 +446,6 @@ class RouterCliTests(unittest.TestCase):
         with copied_catalog() as (route, path, data):
             model = data["models"]["gpt-6-luna"]
             model["efforts"].append("host_default")
-            model["effort_evidence"]["host_default"] = model["effort_evidence"]["medium"]
             data["categories"]["Simple"]["models"] = [{"id": "gpt-6-luna", "effort": "host_default"}]
             path.write_text(json.dumps(data))
             output = json.loads(run_cli("--work", "bounded", script=route).stdout)
@@ -466,20 +466,16 @@ class RouterCliTests(unittest.TestCase):
                 result = decision({"constraints": {"models": [model]}})
                 self.assertFalse(result["route_available"])
                 self.assertIsNone(result["model"])
-                self.assertEqual(result["fallback"], "none")
+                self.assertEqual(result["fallbacks"], [])
 
-    def test_load_catalog_preserves_filtered_three_value_interface(self):
-        spec = spec_from_file_location("router_for_interface_test", fixture_route)
-        router = module_from_spec(spec)
-        spec.loader.exec_module(router)
-        candidates, rates, defaults = router.load_catalog([])
-        self.assertTrue(candidates)
-        self.assertIsInstance(rates, dict)
-        self.assertIsInstance(defaults, list)
-        self.assertFalse(any("argon" in row["model"] or "astra" in row["model"]
-                             or "fable" in row["model"] for row in candidates))
-        explicit, _, _ = router.load_catalog(["gpt-6.2-astra"])
-        self.assertTrue(any(row["model"] == "gpt-6.2-astra" for row in explicit))
+    def test_automatic_chain_filters_restricted_models(self):
+        result = decision({"task": {"work": "bounded"}})
+        candidates = [result, *result["fallbacks"]]
+        self.assertGreater(len(candidates), 1)
+        for row in candidates:
+            self.assertNotRegex(row["model"], "argon|astra|fable")
+        explicit = decision({"constraints": {"models": ["gpt-6.2-astra"], "model_source": "exact"}})
+        self.assertEqual(explicit["model"], "gpt-6.2-astra")
 
     def test_costly_families_require_user_named_models(self):
         task = {"work": "coding", "selected_category": "Premium", "premium_authorized": True}
@@ -511,10 +507,10 @@ class RouterCliTests(unittest.TestCase):
                 self.assertFalse(output["route_available"])
                 self.assertEqual(output["floor"], "Hard")
                 self.assertIsNone(output["model"])
-                self.assertIsNone(output["tier"])
+                self.assertIsNone(output["category"])
                 self.assertIn("No catalog configuration", output["reason"])
                 self.assertEqual(output["diagnostics"], {"effective_minimum": "Hard", "rejections": [
-                    {"model": model, "codes": [code], "category": None, "tiers": [], "efforts": []}
+                    {"model": model, "codes": [code], "category": None, "efforts": []}
                 ]})
         control = json.loads(run_cli("--work", "bounded", "--model", "gpt-6-luna").stdout)
         self.assertTrue(control["route_available"])
@@ -531,7 +527,7 @@ class RouterCliTests(unittest.TestCase):
             ("gpt-6.2-sol", ["effort_mismatch"]), ("gpt-6-luna", ["below_minimum"]),
             ("abc-nonexistent", ["not_in_catalog"]),
         ])
-        self.assertEqual(rejections[0]["tiers"], ["Hard"])
+        self.assertEqual(rejections[0]["category"], "Hard")
         self.assertEqual(rejections[0]["efforts"], ["medium", "high"])
 
     def test_policy_exclusions_and_explicit_only_allowlist_diagnostics(self):
@@ -611,7 +607,7 @@ class RouterCliTests(unittest.TestCase):
                                "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
                                "usage": {"input_tokens": 1000, "output_tokens": 1000}}, script=route)
         self.assertEqual(result["model"], "gpt-6.2-sol")
-        self.assertEqual(result["fallback"]["model"], "gpt-6.1-sol")
+        self.assertEqual(result["fallbacks"][0]["model"], "gpt-6.1-sol")
 
     def test_minimal_planning_request_has_primary_and_alternative(self):
         with copied_catalog() as (route, path, catalog):
@@ -620,7 +616,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertTrue(result["route_available"])
         self.assertEqual((result["floor"], result["model"], result["reasoning_effort"]),
                          ("Hard", "gpt-6.2-sol", "high"))
-        self.assertEqual(result["fallback"]["model"], "claude-opus-5.5")
+        self.assertEqual(result["fallbacks"][0]["model"], "claude-opus-5.5")
         self.assertFalse(result["availability_verified"])
         self.assertFalse(result["cost_minimum_verified"])
         self.assertIsNone(result["estimated_cost_usd"])
@@ -629,7 +625,7 @@ class RouterCliTests(unittest.TestCase):
         alternative = decision({"task": {"work": "execplan"}, "constraints": {"models": ["gpt-6-sol"]}})
         self.assertEqual((alternative["model"], alternative["reasoning_effort"]), ("gpt-6-sol", "high"))
         override = decision({"task": {"work": "planning"}, "constraints": exact_model("gpt-6.1-terra")})
-        self.assertEqual((override["floor"], override["tier"], override["model"]),
+        self.assertEqual((override["floor"], override["category"], override["model"]),
                          ("Hard", "Normal", "gpt-6.1-terra"))
         blocked = decision({"task": {"work": "planning"},
                             "constraints": {"models": ["gpt-6.1-terra", "gpt-6-astra"]}})
@@ -644,7 +640,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertEqual(security["floor"], "Hard")
         mechanical = decision({"task": {"review": "mechanical"}})
         self.assertEqual(mechanical["floor"], "Simple")
-        previous = decision({"task": {"work": "bounded", "selected_tier": "Standard",
+        previous = decision({"task": {"work": "bounded", "selected_category": "Normal",
                                       "failure": {"reasoning_gap": True}}})
         self.assertEqual(previous["effective_minimum"], "Hard")
         context = decision({"task": {"work": "bounded", "failure": {"context_does_not_fit": True}}})
@@ -739,7 +735,7 @@ class RouterCliTests(unittest.TestCase):
     def test_invalid_task_and_usage_diagnostics(self):
         for value in ({"task": {"risks": {"security_sensitive": "true"}}},
                       {"task": {"risks": {"security_sensitiv": True}}},
-                      {"task": {"selected_tier": {"tier": "Premium"}}},
+                      {"task": {"selected_category": {"category": "Premium"}}},
                       {"usage": {"input_tokens": -1}}):
             result = run_route(value)
             self.assertEqual(result.returncode, 2)
@@ -812,7 +808,7 @@ class RouterCliTests(unittest.TestCase):
                          "--effort", "medium", input_text=json.dumps(request))
         self.assertEqual(result.returncode, 0, result.stderr)
         output = json.loads(result.stdout)
-        self.assertEqual(output["tier"], "Normal")
+        self.assertEqual(output["category"], "Normal")
         self.assertIn(output["model"], ("gpt-6.1-terra", "gpt-6-astra"))
         self.assertEqual(output["reasoning_effort"], "medium")
 
@@ -891,14 +887,14 @@ class RouterCliTests(unittest.TestCase):
             shutil.copy2(PUBLISHED_ROUTE, script)
             result = run_cli("--help", script=script)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for text in ("--work", "--review", "--selected-tier", "--risk", "--no-risk",
+        for text in ("--work", "--review", "--risk", "--no-risk",
                      "--failure", "--no-failure", "--prior-important-miss",
                      "--model", "--effort", "--input-tokens", "--cached-input-tokens",
                      "--cache-write-tokens", "--output-tokens", "--cache-reuse-confirmed",
                      "JSON request", "--selected-category", "--previous-category",
                      "--exact-category", "--premium-authorized", "--judgment",
                      "--reasoning", "--uncertainty", "--consequences", "--failed-model",
-                     "--failed-effort", "deprecated minimum tier alias"):
+                     "--failed-effort"):
             self.assertIn(text, result.stdout)
 
 

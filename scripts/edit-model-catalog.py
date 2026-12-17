@@ -55,7 +55,7 @@ def load_router():
 
 
 def state_directory():
-    checkout = hashlib.sha256(os.fsencode(SCRIPTS.parent)).hexdigest()
+    checkout = revision(os.fsencode(SCRIPTS.parent))
     if sys.platform == "darwin":
         home = Path.home() / "Library/Application Support"
     elif os.name == "nt":
@@ -147,10 +147,6 @@ def check_fields(body, required, optional=()):
         raise RequestError(400, "Unexpected or missing request fields.")
 
 
-def invalid(issues):
-    return any(issue["severity"] == "error" for issue in issues)
-
-
 class Editor:
     def __init__(self, router, state, offline):
         self.router = router
@@ -213,7 +209,7 @@ class Editor:
                 check_fields(body, {"action", "base", "draft"})
                 base, base_issues = self.inspect(encode(body["base"]), today)
                 draft, draft_issues = self.inspect(encode(body["draft"]), today)
-                if invalid([*base_issues, *draft_issues]):
+                if self.router._invalid([*base_issues, *draft_issues]):
                     raise RequestError(422, "Correct catalog errors before comparing official updates.")
             else:
                 raise RequestError(400, "Unknown update action.")
@@ -246,13 +242,13 @@ class Editor:
     def catalog_response(self, raw, today):
         catalog, issues = self.inspect(raw, today)
         return {"catalog": catalog, "revision": revision(raw), "issues": issues,
-                "rubric": self.router.rubric(), "read_only": invalid(issues),
+                "rubric": self.router.rubric(), "read_only": self.router._invalid(issues),
                 "failure_options": self.router.FAILURE_CHOICES}
 
     def draft_review(self, catalog, parsed_issues, today):
         issues = list(parsed_issues)
-        if invalid(issues):
-            return issues, {}, {}
+        if self.router._invalid(issues):
+            return issues, {}
         routes = {}
         for name in self.router.CATEGORIES:
             task = {"selected_category": name, "premium_authorized": name == "Premium"}
@@ -268,9 +264,7 @@ class Editor:
         if not routes["Hard"]:
             issues.append({"severity": "error", "code": "no_automatic_hard_path", "path": "categories.Hard",
                            "message": "Hard needs at least one usable automatic model."})
-        policies = {}
         for model_id, model in catalog["models"].items():
-            policies[model_id] = self.router._policy(catalog, model_id, model)
             path = f"models.{model_id}.rates"
             verified = model["verification"].get("pricing")
             quote = self.router.quote(model, DEFAULT_PREFERENCES["workload"], today)["rate"]
@@ -278,7 +272,7 @@ class Editor:
                 issues.append({"severity": "warning", "code": "missing_rates", "path": path,
                                "message": "Current input or output rates are unknown."})
             if verified is None or (today - date.fromisoformat(verified)).days >= MAINTENANCE_DAYS:
-                issues.append({"severity": "warning", "code": "stale_rates", "path": path,
+                issues.append({"severity": "warning", "code": "stale_rates", "path": f"models.{model_id}.verification.pricing",
                                "message": (f"Pricing last verified {verified}." if verified
                                            else "Pricing has no verification date.")})
             cutoff = model["eligibility"].get("retired_for_most_users_on")
@@ -286,7 +280,7 @@ class Editor:
                 issues.append({"severity": "warning", "code": "retirement_window",
                                "path": f"models.{model_id}.eligibility.retired_for_most_users_on",
                                "message": f"Retirement for most users: {cutoff}."})
-        return issues, routes, policies
+        return issues, routes
 
     def preview(self, body, today):
         check_fields(body, {"draft"}, ("request", "usage"))
@@ -299,12 +293,22 @@ class Editor:
             request = {**request, "usage": body["usage"]}
         self.router._validate_request(request)
         catalog, issues = self.inspect(encode(body["draft"]), today)
-        issues, routes, policies = self.draft_review(catalog, issues, today)
-        if not routes:
-            return {"issues": issues, "prices": {}, "decision": None, "date": today.isoformat()}
+        issues, routes = self.draft_review(catalog, issues, today)
+        # An unrelated validation error must not make a restricted model look automatic.
+        policies = {}
+        if not any(issue["path"] in {"", "schema_version", "models"} or
+                   issue["path"].split(".")[0] == "family_policies" for issue in issues):
+            policies = {key: self.router._policy(catalog, key, model)
+                        for key, model in catalog["models"].items()
+                        if isinstance(model, dict) and model.get("routing_policy") in self.router.POLICIES}
+        result = {"issues": issues, "prices": {}, "policies": policies, "decision": None, "date": today.isoformat()}
+        if not routes and any(issue["path"].split(".")[0] != "categories" for issue in issues):
+            return result
         usage = request.get("usage", {})
-        prices = {key: self.router.quote(model, usage, today)
-                  for key, model in catalog["models"].items()}
+        result["prices"] = {key: self.router.quote(model, usage, today)
+                            for key, model in catalog["models"].items()}
+        if not routes:
+            return result
         rejections = []
         decision = (self.router.decide(catalog, request, today, rejection_collector=rejections)
                     if "request" in body else None)
@@ -315,8 +319,7 @@ class Editor:
             cost = entry["estimated_cost_usd"]
             if model_id and policies[model_id] == "automatic" and cost is not None and not entry["catalog_restrictions"]:
                 comparable[model_id] = cost
-        return {"issues": issues, "prices": prices, "decision": decision, "date": today.isoformat(),
-                "routes": routes, "policies": policies, "comparable": comparable, "rejections": rejections}
+        return {**result, "decision": decision, "routes": routes, "comparable": comparable, "rejections": rejections}
 
     def save(self, body, today):
         check_fields(body, {"draft", "revision"})
@@ -327,8 +330,8 @@ class Editor:
         if len(new_raw) > MAX_BODY:
             raise RequestError(413, "The formatted catalog exceeds the size limit.")
         result = self.catalog_response(new_raw, today)
-        issues, _, _ = self.draft_review(result["catalog"], result["issues"], today)
-        if invalid(issues):
+        issues, _ = self.draft_review(result["catalog"], result["issues"], today)
+        if self.router._invalid(issues):
             raise RequestError(422, "Correct the catalog errors before saving.", issues=issues)
         result["issues"] = issues
 

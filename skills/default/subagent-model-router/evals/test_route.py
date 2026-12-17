@@ -51,9 +51,19 @@ class TestCatalogCLI(unittest.TestCase):
         self.assertIn(detail, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_operator_selected_effort_routes_from_saved_catalog(self):
+        model_id = "gpt-6.2-sol"
+        self.data["models"][model_id]["efforts"].append("xhigh")
+        self.hard[0]["effort"] = "xhigh"
+        self.write_catalog()
+        result = self.run_cli("--work", "planning")
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        route = json.loads(result.stdout)
+        self.assertEqual((route["model"], route["reasoning_effort"]), (model_id, "xhigh"))
+
     def test_shipped_catalog(self):
         result = self.run_cli("--validate-catalog")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         self.assertEqual(result.stderr, "")
         self.assertEqual(json.loads(result.stdout), {"valid": True, "errors": []})
 
@@ -89,7 +99,7 @@ class TestCatalogCLI(unittest.TestCase):
                 self.hard[:] = [{"id": model, "effort": "medium"}]
                 self.write_catalog()
                 result = self.run_cli("--work", "planning", "--model", model)
-                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
                 output = json.loads(result.stdout)
                 self.assertFalse(output["route_available"])
                 self.assertIn("policy_excluded", output["diagnostics"]["rejections"][0]["codes"])

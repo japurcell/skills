@@ -60,6 +60,5 @@ Grade each caller independently. The parent must load router instructions once, 
 
 The grader prints native rollout line numbers and observed worker IDs. It matches the start and interaction activity IDs to their parent calls. Exit 0 means the expected sequence matched, 1 means a mismatch, and 2 means invalid input or insufficient dispatch evidence. Review the command evidence for indirect or compound reads and invocations, which the direct-command matcher cannot reliably interpret. Count each actual operation, including a reload embedded in a larger command. Ignore mentions in assignment records. Mark missing or ambiguous evidence inconclusive. Preserve both the raw trace and any manual finding. Compact `codex exec --json` output alone can omit dispatch arguments.
 
-For v2 results, apply the ordered route chain after each observed model-wide
-rejection. Check the original entry's model and explicit effort or omission.
-Frozen v1 trace replays use their single compatibility fallback.
+Apply the ordered route after each observed model-wide rejection. Check the
+eligible entry's model and explicit effort or omission.

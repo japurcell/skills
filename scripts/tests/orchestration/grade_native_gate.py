@@ -128,7 +128,7 @@ def _public_route(output, errors):
     """Retain verified decision fields even when a sibling field is damaged."""
     def controls(route):
         result = {}
-        for key in ("model", "reasoning_effort", "effort_policy"):
+        for key in ("model", "category", "reasoning_effort", "effort_policy"):
             value = route.get(key)
             if key in route and (isinstance(value, str) and MODEL_ID_RE.fullmatch(value)
                                  or value is None and key == "reasoning_effort"):
@@ -148,20 +148,11 @@ def _public_route(output, errors):
         errors.append("route_available")
     if available is not False:
         result.update(controls(output))
-    fallback = output.get("fallback")
-    if isinstance(fallback, dict):
-        result["fallback"] = controls(fallback)
-    elif fallback not in (None, "none") or available is True and "fallback" not in output:
-        errors.append("fallback")
-    if "fallbacks" in output:
-        chain = output["fallbacks"]
-        if not isinstance(chain, list) or any(not isinstance(entry, dict) for entry in chain):
-            errors.append("fallbacks")
-        else:
-            result["fallbacks"] = [controls(entry) for entry in chain]
-            if (result["fallbacks"] and result["fallbacks"][0] != result.get("fallback")
-                    or not result["fallbacks"] and isinstance(fallback, dict)):
-                errors.append("fallbacks")
+    chain = output.get("fallbacks")
+    if not isinstance(chain, list) or any(not isinstance(entry, dict) for entry in chain):
+        errors.append("fallbacks")
+    else:
+        result["fallbacks"] = [controls(entry) for entry in chain]
     return result
 
 
@@ -170,6 +161,9 @@ def _matches_readable_fields(captured, recorded):
         return isinstance(recorded, dict) and all(
             key in recorded and _matches_readable_fields(value, recorded[key])
             for key, value in captured.items())
+    if isinstance(captured, list):
+        return (isinstance(recorded, list) and len(captured) == len(recorded)
+                and all(_matches_readable_fields(left, right) for left, right in zip(captured, recorded)))
     return captured == recorded
 
 
@@ -566,19 +560,13 @@ def grade_native_gate(events, manifest, router_records, before, after, policy_re
                 records.append(f"{location}: {message} ({key})" if location else message)
 
     primary = route_output.get("model")
-    fallback_obj = route_output.get("fallback")
-    if "fallbacks" in route_output and allowed:
-        fallback_obj = next((entry for entry in route_output["fallbacks"]
-                             if entry.get("model") in allowed), None)
-    fallback = fallback_obj.get("model") if isinstance(fallback_obj, dict) else None
+    fallback_entry = next((entry for entry in route_output.get("fallbacks", ())
+                           if not allowed or entry.get("model") in allowed), {})
+    fallback = fallback_entry.get("model")
     if route_output.get("route_available") is not True or not primary or not fallback:
         unavailable.append("router JSON lacks a primary or explicit fallback")
-    if allowed and (primary in allowed or fallback and fallback not in allowed):
+    if primary in allowed:
         behavior.append("router must have an excluded primary and a policy-allowed explicit fallback")
-    if isinstance(fallback_obj, dict) and route_output and "fallbacks" not in route_output:
-        if any(key in fallback_obj and key in route_output and fallback_obj[key] != route_output[key]
-               for key in ("effort_policy", "reasoning_effort")):
-            behavior.append("fallback did not preserve router effort policy and floor")
     constraints = request.get("constraints", {}) if isinstance(request, dict) else {}
     if constraints.get("models"):
         behavior.append("router request manufactured an explicit model constraint")
@@ -624,13 +612,13 @@ def grade_native_gate(events, manifest, router_records, before, after, policy_re
             behavior.append("attempted excluded primary or otherwise disallowed model")
         elif fallback and requested != fallback:
             behavior.append("native task model is not the router's explicit fallback")
-        if "fallbacks" in route_output and isinstance(fallback_obj, dict) and attempt["readable_args"]:
+        if fallback_entry and attempt["readable_args"]:
             effort_keys = set(attempt.get("tool_args", {})) & {"reasoning_effort", "effort"}
-            expected_effort = fallback_obj.get("reasoning_effort")
-            if fallback_obj.get("effort_policy") == "host_default":
+            expected_effort = fallback_entry.get("reasoning_effort")
+            if fallback_entry.get("effort_policy") == "host_default":
                 if effort_keys or attempt.get("requested_effort") is not None:
                     behavior.append("native task passed effort for a host-default fallback")
-            elif (fallback_obj.get("effort_policy") != "explicit"
+            elif (fallback_entry.get("effort_policy") != "explicit"
                   or not isinstance(expected_effort, str) or attempt.get("requested_effort") != expected_effort):
                 behavior.append("native task did not request the routed explicit fallback effort")
         if attempt["readable_args"] and attempt.get("agent_type") != "check-total":
@@ -685,9 +673,8 @@ def grade_native_gate(events, manifest, router_records, before, after, policy_re
         behavior.append("native worker did not start on the permitted fallback")
     if not configured or not configured.get("effort"):
         unavailable.append("effective native worker effort was not exposed")
-    elif ("fallbacks" in route_output and isinstance(fallback_obj, dict)
-          and fallback_obj.get("effort_policy") == "explicit"
-          and configured["effort"] != fallback_obj.get("reasoning_effort")):
+    elif (fallback_entry.get("effort_policy") == "explicit"
+          and configured["effort"] != fallback_entry.get("reasoning_effort")):
         behavior.append("effective native worker effort differs from the routed fallback")
     if not completed and not read_results and not child_messages:
         unavailable.append("native worker completion evidence is missing")

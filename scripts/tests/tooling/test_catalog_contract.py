@@ -17,7 +17,7 @@ FIXTURE = Path(__file__).with_name("model_routing") / "cases.json"
 PUBLISHED = ROOT / "skills/default/subagent-model-router"
 
 # Keep the real CLI entry point and argv. Freeze the clock in its subprocess
-# because legacy pricing reads date.today() directly.
+# because catalog pricing reads date.today() directly.
 FROZEN_CLI = """
 from datetime import date as RealDate
 import datetime
@@ -113,14 +113,6 @@ def require(label, actual, expected):
 
 # USD per million tokens for historical pricing assertions.
 FIXED_RATES = {
-    "claude-haiku-5.5": [
-        {"condition": "≤100K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
-        {"condition": ">100K", "input": 0.5, "cached_input": 0.05, "cache_write": 0.625, "output": 2.5},
-    ],
-    "gpt-5.6-luna": [
-        {"condition": "≤200K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 1.2},
-        {"condition": ">200K", "input": 0.4, "cached_input": 0.04, "cache_write": 0.5, "output": 1.8},
-    ],
     "mai-code-2-flash": [
         {"condition": "promotional before 2027-05-17", "input": 0.05, "cached_input": 0.005, "cache_write": None, "output": 0.25},
         {"condition": "default", "input": 0.1, "cached_input": 0.01, "cache_write": None, "output": 0.5},
@@ -140,8 +132,9 @@ def fixture_bundle(bundle, cwd):
     catalog = json.loads(path.read_bytes())
     for model, rates in FIXED_RATES.items():
         catalog["models"][model]["rates"] = rates
-    pin_catalog = run_path(str(bundle / "scripts/test_route.py"))["pin_test_catalog"]
-    pin_catalog(catalog)
+    fixtures = run_path(str(bundle / "scripts/test_route.py"))
+    fixtures["set_fixed_rates"](catalog, "claude-haiku-5.5", "gpt-5.6-luna")
+    fixtures["pin_test_catalog"](catalog)
     (target / "reference/catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
     return target
 
@@ -174,9 +167,9 @@ def candidate_controls(bundle, cwd, route_fixture):
         request(f"rubric {values}", {"floor": expected, "category": expected, "classification.observations": values},
                 task={"dimensions": values})
 
-    request("alias and flags", {"floor": "Simple", "category": "Normal"},
+    request("category and flags", {"floor": "Simple", "category": "Normal"},
             task={"work": "bounded", "risks": {"high_stakes": True}},
-            flags=("--selected-tier", "Standard", "--no-risk", "high_stakes"))
+            flags=("--selected-category", "Normal", "--no-risk", "high_stakes"))
     request("selected minimum", {"floor": "Simple", "category": "Hard"},
             task={"work": "bounded", "selected_category": "Hard"})
     request("real risk", blocked("below_minimum"),
@@ -308,7 +301,6 @@ def candidate_controls(bundle, cwd, route_fixture):
     ]
     model = edited["models"]["gpt-6-luna"]
     model["efforts"].append("host_default")
-    model["effort_evidence"]["host_default"] = "legacy_routing"
     edited["categories"]["Simple"]["models"] = [{"id": "gpt-6-luna", "effort": "host_default"}]
     save(edited)
     request("independent Normal order", {"model": "gpt-6-luna", "reasoning_effort": "medium"}, target=draft)
@@ -324,7 +316,7 @@ def candidate_controls(bundle, cwd, route_fixture):
         (["--input", "-"], '{"usage":{"input_tokens":NaN}}', "invalid json constant"),
         (["--input", "-"], '{"usage":{"input_tokens":1e999}}', "non-finite"),
         (["--input", "-"], '{"task":{"dimensions":{"judgment":"mechanical"}}}', "task.dimensions.reasoning"),
-        (["--input", "-"], '{"task":{"selected_tier":"Fast","selected_category":"Normal"}}', "conflicts"),
+        (["--input", "-"], '{"task":{"exact_category":true}}', "requires a selected category"),
         (["--input", "-"], '{"constraints":{"models":["a","a"],"model_source":"exact"}}', "exactly one"),
         (["--work", "bounded", "--input-tokens", "-1"], None, "non-negative"),
         (["--input", "missing.json"], None, "cannot read"),
@@ -344,7 +336,7 @@ def candidate_controls(bundle, cwd, route_fixture):
     require("duplicate catalog key diagnostic", "duplicate" in invalid.stderr.lower(), True)
     draft_file.unlink()
     help_only = invoke(draft, ["--help"], cwd, day)
-    require("standalone help", (help_only.returncode, help_only.stderr, "deprecated" in help_only.stdout.lower()),
+    require("standalone help", (help_only.returncode, help_only.stderr, "--selected-category" in help_only.stdout),
             (0, "", True))
     print("candidate: routing and CLI controls passed")
 

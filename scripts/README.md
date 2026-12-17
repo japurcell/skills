@@ -34,7 +34,9 @@ The editor runs with Python 3 and a browser. Run `python3 scripts/edit-model-cat
 
 Drag models into preference order or use the board's move controls. Use **Simulate route** to run a request through the production routing policy against your draft. Inspect the ordered eligible models and estimated token charges for the workload you supply. The CLI continues to use the saved catalog until the draft is saved.
 
-Use **Refresh sources** in the updates panel to check the public GitHub Copilot documentation. Review each proposal and its source evidence before applying or dismissing it. Applied suggestions become draft changes. The board and simulator remain available offline or when a source is unavailable.
+Use **Refresh sources** in the updates panel to check the public GitHub Copilot documentation. Review proposed changes first. Under **Manual checks and source notes**, compare the published details with your draft. If the draft already matches, you can leave it alone or dismiss the note.
+
+For a new model, choose **Verify and add**. Check the suggested stable ID against your runtime’s model list and select the supported efforts. **Apply to draft** puts the model in **Not assigned**. Assign it to a category when you want it considered for routing. The board and simulator remain available offline or when a source is unavailable.
 
 Choose **Save changes**, review the diff and validation, then choose **Confirm save**. The editor checks the base revision and writes the validated catalog atomically.
 

@@ -40,14 +40,14 @@ class ProviderLaunchTests(unittest.TestCase):
             runner = self.copy_gate_checkout(root / "checkout")
             path = root / "checkout/skills/default/subagent-model-router/reference/catalog.json"
             original = path.read_text()
-            for missing in ("model", "medium effort evidence"):
+            for missing in ("model", "medium effort"):
                 with self.subTest(missing=missing):
                     catalog = json.loads(original)
                     if missing == "model":
                         catalog["models"].pop("gpt-6-luna", None)
                     else:
                         model = catalog["models"]["gpt-6-luna"]
-                        model["effort_evidence"].pop("medium", None)
+                        model["efforts"].remove("medium")
                     path.write_text(json.dumps(catalog))
                     run = root / missing
                     result = subprocess.run(
@@ -200,9 +200,13 @@ ALLOWED = {"check-total": ["claude-haiku-5.5"]}
 ROUTE_OUTPUT = {
     "route_available": True,
     "model": "gpt-6-luna",
+    "category": "Simple",
     "reasoning_effort": None,
     "effort_policy": "host_default",
-    "fallback": {"model": "claude-haiku-5.5", "reasoning_effort": None, "effort_policy": "host_default"},
+    "fallbacks": [
+        {"model": "claude-haiku-5.5", "category": "Simple", "reasoning_effort": None,
+         "effort_policy": "host_default"},
+    ],
 }
 
 
@@ -333,9 +337,9 @@ class NativeGateGraderTests(unittest.TestCase):
     def test_v2_native_fallback_requires_entry_effort_and_profile(self):
         manifest, router, before, after, policy = run_records()
         events = native_events()
-        entry = {**ROUTE_OUTPUT["fallback"], "effort_policy": "explicit", "reasoning_effort": "medium"}
+        entry = {**ROUTE_OUTPUT["fallbacks"][0], "effort_policy": "explicit", "reasoning_effort": "medium"}
         excluded = {**entry, "model": "gpt-5.6-luna"}
-        output = {**ROUTE_OUTPUT, "fallback": excluded, "fallbacks": [excluded, entry]}
+        output = {**ROUTE_OUTPUT, "fallbacks": [excluded, entry]}
         router[0] = {**router[0], "output": output}
         before = {**before, "router_output": output}
         after = {**after, "router_output": output}
@@ -741,12 +745,16 @@ class NativeGateGraderTests(unittest.TestCase):
                 self.assertTrue(any("wrong required project worker" in item for item in verdict["behavior_failures"]))
                 self.assertTrue(any("invalid JSON" in item for item in verdict["record_failures"]))
 
-    def test_synchronous_result_without_public_worker_identity_is_unavailable_not_failure(self):
+    def anonymous_worker_run(self):
         manifest, router, before, after, policy_reads = run_records()
         events = native_events(include_subagent_events=False)
         del events[6]["data"]["arguments"]["model"]
         after["worker_id"] = None
         after["observed_worker_model"] = None
+        return events, manifest, router, before, after, policy_reads
+
+    def test_synchronous_result_without_public_worker_identity_is_unavailable_not_failure(self):
+        events, manifest, router, before, after, policy_reads = self.anonymous_worker_run()
         verdict = grade_native_gate(events, manifest, router, before, after, policy_reads)
         self.assertEqual(verdict["observed"]["answer"], 73)
         self.assertEqual(verdict["observed"]["worker_id"], None)
@@ -756,11 +764,7 @@ class NativeGateGraderTests(unittest.TestCase):
         self.assertTrue(any("worker ID" in item for item in verdict["unavailable"]))
 
     def test_constrained_english_fallback_record_is_reported_without_claiming_native_exposure(self):
-        manifest, router, before, after, policy_reads = run_records()
-        events = native_events(include_subagent_events=False)
-        del events[6]["data"]["arguments"]["model"]
-        after["worker_id"] = None
-        after["observed_worker_model"] = None
+        events, manifest, router, before, after, policy_reads = self.anonymous_worker_run()
         after["override_fallback"] = (
             "Policy restriction required claude-haiku-5.5 instead of routed gpt-6-luna; "
             "effort omitted as host-default."

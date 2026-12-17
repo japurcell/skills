@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).parent
 FIXTURE = ROOT / "fixtures/router-reuse-rollout.jsonl"
 PRIMARY_MODEL = "claude-haiku-5.5"
-FALLBACK_ROUTE = dict(model="gpt-6-luna", effort_policy="host_default", reasoning_effort=None)
+FALLBACK_ROUTE = dict(model="gpt-6-luna", category="Simple", effort_policy="host_default", reasoning_effort=None)
 
 
 class RouterReuseTests(unittest.TestCase):
@@ -39,7 +39,7 @@ class RouterReuseTests(unittest.TestCase):
         self.rows[index] = json.dumps(row)
 
     def test_blocked_route(self):
-        self.change_route(7, route_available=False, model=None, fallback="none")
+        self.change_route(7, route_available=False, model=None, category=None, fallbacks=[])
         self.check(1)
 
     def test_different_followup_model(self):
@@ -84,7 +84,7 @@ class RouterReuseTests(unittest.TestCase):
 
     def test_fallback_requires_prior_primary_rejection(self):
         for index in (3, 7):
-            self.change_route(index, model=PRIMARY_MODEL, fallback=FALLBACK_ROUTE)
+            self.change_route(index, model=PRIMARY_MODEL, fallbacks=[FALLBACK_ROUTE])
         self.check(1)
         self.insert_rejected_spawn(4, PRIMARY_MODEL)
         self.check(0)
@@ -94,7 +94,7 @@ class RouterReuseTests(unittest.TestCase):
         self.check(1)
 
     def test_primary_blocked_only_on_second_assignment(self):
-        self.change_route(7, model=PRIMARY_MODEL, fallback=FALLBACK_ROUTE)
+        self.change_route(7, model=PRIMARY_MODEL, fallbacks=[FALLBACK_ROUTE])
         self.insert_rejected_spawn(8, PRIMARY_MODEL)
         self.check(0)
 

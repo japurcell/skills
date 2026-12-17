@@ -79,6 +79,12 @@ class EditorTest(unittest.TestCase):
         self.catalog = self.checkout / CATALOG
         self.original = self.catalog.read_bytes()
 
+    def load_editor(self):
+        spec = importlib.util.spec_from_file_location("test_editor", self.checkout / LAUNCHER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
     def install_routing_fixture(self, **categories):
         catalog = json.loads(self.original)
         for category, memberships in categories.items():
@@ -94,7 +100,6 @@ class EditorTest(unittest.TestCase):
                     "eligibility": {},
                     "effort_eligibility": {},
                     "efforts": ["medium", "high"],
-                    "effort_evidence": {"medium": "legacy_routing", "high": "legacy_routing"},
                     "routing_policy": "automatic",
                     "rates": [],
                     "verification": {},
@@ -150,7 +155,6 @@ class EditorTest(unittest.TestCase):
             "eligibility": {},
             "effort_eligibility": {},
             "efforts": [],
-            "effort_evidence": {},
             "routing_policy": "automatic",
             "rates": [{"condition": "default", "input": 1, "cached_input": 0.1, "cache_write": 0.5, "output": 1}],
             "verification": {},
@@ -171,9 +175,7 @@ All prices are **per 1 million tokens**.
 | --- | --- | --- | --- | --- | --- | --- |
 | Editor Update Model | GA | Lightweight | $1.00 | $0.10 | $0.50 | $2.00 |
 """
-        spec = importlib.util.spec_from_file_location("test_update_editor", self.checkout / LAUNCHER)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = self.load_editor()
         editor = module.Editor(module.load_router(), self.checkout / "state", True)
         editor.discovery.write_local(editor.update_cache / "pricing.json", {
             "markdown": pricing, "content_hash": digest(pricing.encode()),
@@ -214,9 +216,7 @@ All prices are **per 1 million tokens**.
     def test_dismiss_and_revisit_lock_the_entire_read_modify_write(self):
         from datetime import date
 
-        spec = importlib.util.spec_from_file_location("test_update_lock", self.checkout / LAUNCHER)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = self.load_editor()
         editor = module.Editor(module.load_router(), self.checkout / "state", True)
         path = editor.update_cache / "dismissed.json"
         events = []
@@ -392,7 +392,7 @@ All prices are **per 1 million tokens**.
                                 and entry["reasoning_effort"] == "high"
                                 for entry in [decision, *decision["fallbacks"]]))
             self.assertIn({"model": model, "codes": ["failed_effort"], "category": "Normal",
-                           "tiers": ["Normal"], "efforts": ["medium"]}, preview["rejections"])
+                           "efforts": ["medium"]}, preview["rejections"])
             cli = subprocess.run([sys.executable, str(self.checkout / ROUTER / "scripts/route.py"),
                                   "--input", "-"], input=json.dumps(request),
                                  capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
@@ -425,6 +425,26 @@ All prices are **per 1 million tokens**.
             input=source, text=True, capture_output=True, timeout=10,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_pending_validation_keeps_only_unchanged_policy_inputs(self):
+        self.run_editor_js(r"""
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+const {reusablePolicies} = await import(pathToFileURL(process.argv[2]));
+const catalog = {family_policies: {"a*": "prohibited"}, models: {
+  a: {routing_policy: "automatic"}, b: {routing_policy: "explicit_only"}
+}};
+const verified = {catalog, policies: {a: "prohibited", b: "explicit_only"}};
+const next = structuredClone(catalog);
+next.models.a.display_name = "Renamed";
+next.models.b.routing_policy = "automatic";
+assert.deepEqual(reusablePolicies(verified, next), {a: "prohibited"});
+delete next.models.a;
+assert.deepEqual(reusablePolicies(verified, next), {});
+next.models = catalog.models;
+next.family_policies = {};
+assert.deepEqual(reusablePolicies(verified, next), {});
+""")
 
     def test_simulator_displays_retirement_cutoffs_with_their_exceptions(self):
         self.run_editor_js(r"""
@@ -518,7 +538,7 @@ model.eligibility = {admin_only: true};
 model.effort_eligibility = {high: {admin_only: true}};
 const retired = edit(original, {type: "retire", id, date: "2026-12-16"});
 const history = retired.retired_models[id];
-for (const key of ["display_name", "provider", "family", "efforts", "effort_evidence",
+for (const key of ["display_name", "provider", "family", "efforts",
                    "effort_eligibility", "eligibility", "routing_policy", "rates", "aliases"]) {
   assert.deepEqual(history[key], model[key], key);
 }
@@ -553,6 +573,29 @@ assert(original.models[id]);
             _, _, preview = post(url, token, "preview", {"draft": draft})
             self.assertEqual(preview["routes"]["Hard"][0]["model"], first["id"])
             self.assertEqual(post(url, token, "save", payload)[0], 200)
+
+    def test_invalid_assignment_preserves_policy_and_price_display(self):
+        self.install_routing_fixture(Hard=[("editor-test-hard", "high")])
+        with self.launch() as url:
+            token, initial = get_catalog(url)
+            draft = initial["catalog"]
+            draft["family_policies"]["editor-test-*"] = "prohibited"
+            draft["categories"]["Hard"]["models"][0]["effort"] = "ultra"
+            _, _, preview = post(url, token, "preview", {"draft": draft})
+            self.assertIn("unsupported_effort", [issue["code"] for issue in preview["issues"]])
+            self.assertIsNone(preview["decision"])
+            self.assertEqual(preview["policies"]["editor-test-hard"], "prohibited")
+            self.assertEqual(set(preview["prices"]), set(draft["models"]))
+
+            draft["categories"]["Hard"]["models"][0]["effort"] = "high"
+            draft["models"]["editor-test-hard"]["rates"] = [
+                {"condition": "invalid", "input": 1, "cached_input": None, "cache_write": None, "output": 2}
+            ]
+            _, _, preview = post(url, token, "preview", {"draft": draft, "request": {}})
+            self.assertTrue(any(".rates" in issue["path"] for issue in preview["issues"]))
+            self.assertIsNone(preview["decision"])
+            self.assertEqual(preview["policies"]["editor-test-hard"], "prohibited")
+            self.assertEqual(post(url, token, "save", {"draft": draft, "revision": initial["revision"]})[0], 422)
 
     def test_two_tabs_stale_save_outside_edit_and_identical_retry(self):
         self.catalog.chmod(0o640)
@@ -654,9 +697,7 @@ assert(original.models[id]);
             self.assertNotIn(token, next(self.home.rglob("preferences.json")).read_text())
 
     def test_atomic_interruption_and_uncertain_post_replace_state(self):
-        spec = importlib.util.spec_from_file_location("test_editor", self.checkout / LAUNCHER)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        module = self.load_editor()
         editor = module.Editor(module.load_router(), self.home / "state", True)
         catalog, _ = editor.inspect(self.original, module.date.today())
         next(iter(catalog["models"].values()))["display_name"] = "Replacement"

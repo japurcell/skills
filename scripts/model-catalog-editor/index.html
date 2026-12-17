@@ -31,10 +31,10 @@
           <button data-mode="estimate" aria-pressed="false">Estimate</button>
           <button data-mode="relative" aria-pressed="false">Relative</button>
         </div>
-        <button id="simulate" disabled><span aria-hidden="true">▷</span> Simulate<span class="wide"> route</span></button>
+        <button id="simulate" disabled><span aria-hidden="true">▷</span> <span id="simulate-label">Simulate</span><span class="wide"> route</span></button>
       </div>
       <div id="filters" class="filters" hidden></div>
-      <div class="legend" id="legend" hidden><span class="wide">Drag to move. Alt + ← / → reorders. <kbd id="copy-key">⌥</kbd> drag to copy. Click to edit.</span><span>★ Primary <span class="dot">·</span> <span id="price-legend">Input / output per 1M tokens · USD</span></span><button id="workload" hidden>Workload</button></div>
+      <div class="legend" id="legend" hidden><span class="wide">Drag to move. Alt + ← / → reorders. <kbd id="copy-key">⌥</kbd> drag to copy. Click to edit.</span><span>★ Primary · ◈ Conditions · <span id="lock-key"></span> Restricted <span class="dot">·</span> <span id="price-legend">Input / output per 1M tokens · USD</span></span><button id="workload" hidden>Workload</button></div>
       <button id="clear-active" hidden>Clear filters</button>
       <button id="retired-matches" hidden></button>
       <button id="validation-summary" class="issue-error" hidden></button>
