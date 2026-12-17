@@ -67,6 +67,31 @@ class TestCatalogCLI(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(json.loads(result.stdout), {"valid": True, "errors": []})
 
+    def test_historical_routes_ignore_live_additions_and_retirements(self):
+        current = json.loads(self.catalog.read_bytes())
+        added = "new-model"
+        while added in current["models"] or added in current["retired_models"]:
+            added += "-new"
+        # Replace the entire active list, including every historical pricing control.
+        for key, record in current["models"].items():
+            current["retired_models"][key] = {"display_name": record["display_name"]}
+        current["models"] = {added: {
+            "display_name": added, "provider": "Example", "family": "new",
+            "availability": "GA", "routing_policy": "automatic", "eligibility": {},
+            "effort_eligibility": {}, "efforts": ["high"], "rates": [], "verification": {},
+        }}
+        for category in current["categories"].values():
+            category["models"] = [{"id": added, "effort": "high"}]
+        self.catalog.write_text(json.dumps(current))
+        self.assertEqual(json.loads(self.run_cli("--work", "planning").stdout)["model"], added)
+        run_path(str(SKILL / "scripts/test_route.py"))["pin_test_catalog"](current)
+        self.catalog.write_text(json.dumps(current))
+        result = self.run_cli("--work", "planning")
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertEqual(json.loads(result.stdout)["model"], "gpt-6.2-sol")
+        self.assertIn("gemini-3.8-flash", current["models"])
+        self.assertNotIn(added, current["models"])
+
     def test_retirement_exception_requires_cutoff_in_same_scope(self):
         model = self.data["models"]["gpt-6.2-sol"]
         model["eligibility"]["retired_for_most_users_on"] = "2026-12-16"

@@ -201,6 +201,7 @@ All prices are **per 1 million tokens**.
             shutil.copy2(editor.update_cache / "pricing.json", state / "pricing.json")
             status, _, result = post(url, token, "updates", arguments)
             self.assertEqual(status, 200)
+            self.assertEqual(result["profiles"][model_id]["pricing_class"], "Lightweight")
             update = next(item for item in result["suggestions"] if item["model_id"] == model_id)
             self.assertTrue(update["preselected"])
             action = {"fingerprints": [update["fingerprint"]]}
@@ -518,6 +519,33 @@ assert.deepEqual(reconcile(catalog, {...retired, local: true}, {...retired, disk
 const separate = {...retired, retired_models: {...retired.retired_models, other: {display_name: "Other"}}};
 assert.deepEqual(reconcile(separate, {...catalog, retired_models: {other: separate.retired_models.other}},
   {...renamed, retired_models: retired.retired_models}, assert.fail).models, {a: {}, b: {}});
+""")
+
+    def test_assignment_declares_explicit_effort_without_changing_other_assignments(self):
+        self.run_editor_js(r"""
+import assert from "node:assert/strict";
+import {pathToFileURL} from "node:url";
+const {edit} = await import(pathToFileURL(process.argv[2]));
+const id = "luna";
+const original = {models: {luna: {efforts: ["medium"]}}, categories: {
+  Hard: {default_effort: "high", models: []},
+  Normal: {default_effort: "medium", models: [{id: "first"}, {id}]},
+  Simple: {default_effort: "medium", models: [{id}]}
+}};
+for (const effort of ["low", "high", "xhigh", "max", "ultra", "host_default"]) {
+  const change = {type: "membership", id, lane: "Normal", assigned: true, rank: 2, effort};
+  const result = edit(original, change);
+  assert.deepEqual(result.models.luna.efforts, ["medium", effort]);
+  assert.deepEqual(result.categories.Normal.models, [{id: "first"}, {id, effort}]);
+  assert.deepEqual(result.categories.Simple, original.categories.Simple);
+  assert.deepEqual(edit(result, change), result);
+  assert.deepEqual(edit(original, {...change, assigned: false}).models, original.models);
+  const placed = edit(original, {type: "place", id, lane: "Hard", effort});
+  assert.deepEqual(placed.models.luna.efforts, ["medium", effort]);
+  assert.deepEqual(placed.categories.Hard.models, [{id, effort}]);
+  assert.deepEqual(placed.categories.Simple, original.categories.Simple);
+}
+assert.deepEqual(original.models.luna.efforts, ["medium"]);
 """)
 
     def test_retirement_keeps_restoration_facts_and_drops_live_state(self):

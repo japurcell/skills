@@ -17,35 +17,10 @@ fixture_route = PUBLISHED_ROUTE
 
 
 def pin_test_catalog(catalog):
-    """Set historical routing records and ordered chips on a disposable catalog."""
-    historical = {
-        "gpt-6-luna": ("GPT 6 Luna", "luna", ("medium",), {}),
-        "gpt-6.2-sol": ("GPT 6.2 Sol", "sol", ("medium", "high"), {
-            "plan_any_of": ["copilot-pro-plus", "copilot-max", "copilot-business",
-                            "copilot-enterprise", "annual-copilot-pro-plus"],
-        }),
-    }
-    for key in tuple(catalog["retired_models"]):
-        if key.casefold().replace(" ", "-") in historical:
-            del catalog["retired_models"][key]
-    for model_id, (name, family, efforts, eligibility) in historical.items():
-        catalog["models"][model_id] = {
-            "display_name": name, "provider": "OpenAI", "family": family, "availability": "GA",
-            "eligibility": eligibility, "effort_eligibility": {}, "efforts": list(efforts),
-            "routing_policy": "automatic",
-            "rates": [row.copy() for row in FIXED_RATES[model_id]], "verification": {},
-        }
-    categories = {
-        "Simple": ("medium", ("gpt-6-luna", "claude-haiku-5.5", "gpt-5.6-luna",
-                              "mai-code-2-flash", "mai-code-1.1-flash")),
-        "Normal": ("medium", ("gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-sol",
-                              "gemini-4-neon", "gpt-5.3-codex", "gpt-6-luna")),
-        "Hard": ("high", ("gpt-6.2-sol", "claude-opus-5.5", "gpt-6.1-sol", "gpt-6-sol")),
-        "Premium": ("medium", ("gpt-6.2-astra", "gpt-6-astra", "claude-fable-5.2",
-                               "claude-fable-5.1", "claude-fable-5")),
-    }
-    for category, (effort, models) in categories.items():
-        catalog["categories"][category]["models"] = [{"id": model, "effort": effort} for model in models]
+    """Replace disposable state with the same snapshot used by the CLI contract."""
+    snapshot = json.loads((SKILL / "evals/historical-catalog.json").read_bytes())
+    catalog.clear()
+    catalog.update(snapshot)
 
 
 def setUpModule():
@@ -53,39 +28,6 @@ def setUpModule():
     with ExitStack() as stack:
         fixture_route = stack.enter_context(copied_skill()) / "scripts/route.py"
         unittest.addModuleCleanup(stack.pop_all().close)
-
-# USD per million tokens for historical pricing assertions.
-FIXED_RATES = {
-    "gpt-6-luna": [
-        {"condition": "≤272K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
-        {"condition": ">272K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 0.75},
-    ],
-    "claude-haiku-5.5": [
-        {"condition": "≤100K", "input": 0.1, "cached_input": 0.01, "cache_write": 0.125, "output": 0.5},
-        {"condition": ">100K", "input": 0.5, "cached_input": 0.05, "cache_write": 0.625, "output": 2.5},
-    ],
-    "gpt-5.6-luna": [
-        {"condition": "≤200K", "input": 0.2, "cached_input": 0.02, "cache_write": 0.25, "output": 1.2},
-        {"condition": ">200K", "input": 0.4, "cached_input": 0.04, "cache_write": 0.5, "output": 1.8},
-    ],
-    "claude-sonnet-5.5": [
-        {"condition": "default", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0},
-    ],
-    "gemini-4-neon": [
-        {"condition": "default", "input": 3.0, "cached_input": 0.15, "cache_write": None, "output": 15.0},
-    ],
-    "gpt-5.4-nano": [
-        {"condition": "default", "input": 0.2, "cached_input": 0.02, "cache_write": None, "output": 1.25},
-    ],
-    "gpt-6.1-sol": [
-        {"condition": "≤272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0},
-        {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0},
-    ],
-    "gpt-6.2-sol": [
-        {"condition": "≤272K", "input": 2.0, "cached_input": 0.1, "cache_write": 2.5, "output": 10.0},
-        {"condition": ">272K", "input": 4.0, "cached_input": 0.2, "cache_write": 5.0, "output": 15.0},
-    ],
-}
 
 
 def load_fixture_router():
@@ -127,11 +69,6 @@ def copied_catalog():
     with copied_skill() as skill:
         path = skill / "reference" / "catalog.json"
         yield skill / "scripts" / "route.py", path, json.loads(path.read_text())
-
-
-def set_fixed_rates(catalog, *models):
-    for model in models:
-        catalog["models"][model]["rates"] = [row.copy() for row in FIXED_RATES[model]]
 
 
 def set_category_order(path, catalog, category, models, effort=None):
@@ -601,7 +538,6 @@ class RouterCliTests(unittest.TestCase):
 
     def test_equal_price_preserves_chip_order(self):
         with copied_catalog() as (route, path, catalog):
-            set_fixed_rates(catalog, "gpt-6.2-sol", "gpt-6.1-sol")
             set_category_order(path, catalog, "Hard", ["gpt-6.2-sol", "gpt-6.1-sol"], "high")
             result = decision({"task": {"risks": {"high_stakes": True}},
                                "constraints": {"models": ["gpt-6.1-sol", "gpt-6.2-sol"]},
@@ -659,7 +595,6 @@ class RouterCliTests(unittest.TestCase):
                    "constraints": {"models": ["claude-haiku-5.5", "gpt-5.6-luna"]},
                    "usage": {"input_tokens": 150000, "output_tokens": 2000}}
         with copied_catalog() as (route, path, catalog):
-            set_fixed_rates(catalog, *request["constraints"]["models"])
             set_category_order(path, catalog, "Simple", request["constraints"]["models"])
             result = decision(request, script=route)
             request["constraints"]["models"] = ["claude-haiku-5.5"]
@@ -670,9 +605,7 @@ class RouterCliTests(unittest.TestCase):
         self.assertFalse(result["cost_minimum_verified"])
 
     def test_cache_rates_and_write_threshold(self):
-        with copied_catalog() as (route, path, catalog):
-            set_fixed_rates(catalog, "claude-haiku-5.5", "claude-sonnet-5.5")
-            path.write_text(json.dumps(catalog))
+        with copied_catalog() as (route, _, _):
             request = {"task": {"work": "bounded"}, "constraints": {"models": ["claude-haiku-5.5"]},
                        "usage": {"input_tokens": 100000, "cache_write_tokens": 1, "output_tokens": 0}}
             self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.050000625)
@@ -684,9 +617,7 @@ class RouterCliTests(unittest.TestCase):
             self.assertEqual(decision(request, script=route)["estimated_cost_usd"], 0.21)
 
     def test_unknown_price_and_unprovided_estimates_do_not_imply_free(self):
-        with copied_catalog() as (route, path, catalog):
-            set_fixed_rates(catalog, "gpt-5.4-nano")
-            path.write_text(json.dumps(catalog))
+        with copied_catalog() as (route, _, _):
             request = {"constraints": exact_model("gpt-5.4-nano"), "task": {"work": "bounded"},
                        "usage": {"input_tokens": 1000, "cache_write_tokens": 1000, "output_tokens": 0}}
             result = decision(request, script=route)
@@ -699,7 +630,6 @@ class RouterCliTests(unittest.TestCase):
 
     def test_promotion_expiry_boundaries(self):
         with copied_catalog() as (route, path, data):
-            set_fixed_rates(data, "gemini-4-neon")
             request = {"task": {"work": "standard"}, "constraints": {"models": ["gemini-4-neon"]},
                        "usage": {"input_tokens": 1000, "output_tokens": 1000}}
             data["models"]["gemini-4-neon"]["rates"][0]["condition"] = f"promotional before {date.today().isoformat()}"

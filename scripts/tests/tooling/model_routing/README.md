@@ -1,5 +1,7 @@
 # Routing benchmark
 
+The [CLI contract](../test_catalog_contract.py) validates the live catalog before running the current router against the [historical catalog](../../../../skills/default/subagent-model-router/evals/historical-catalog.json). The snapshot preserves the effective inputs used by the December 16, 2026 cases, including order, eligibility, retirement history and price boundaries. The router tests and orchestration fixtures share it. Keep it fixed when adding or retiring models in the editor. Change it only when deliberately revising the historical cases and their expected results.
+
 Run the offline suite from the repository root.
 
 ```sh

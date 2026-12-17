@@ -48,6 +48,13 @@ function restorationFacts(record) {
     effort_eligibility, eligibility, routing_policy, rates, aliases}).filter(([, value]) => value !== undefined));
 }
 
+function assignmentChip(draft, id, effort) {
+  if (!effort) return {id};
+  const supported = draft.models[id].efforts;
+  if (!supported.includes(effort)) supported.push(effort);
+  return {id, effort};
+}
+
 function applyAction(draft, action) {
   const {type, id, lane} = action;
   switch (type) {
@@ -72,7 +79,8 @@ function applyAction(draft, action) {
       removeMembership(draft, lane, id);
       const destination = draft.categories[lane].models;
       const anchor = destination.findIndex(chip => chip.id === action.anchor);
-      destination.splice(anchor < 0 ? destination.length : anchor + Number(action.after), 0, existing ?? (action.effort ? {id, effort: action.effort} : {id}));
+      destination.splice(anchor < 0 ? destination.length : anchor + Number(action.after), 0,
+        existing ?? assignmentChip(draft, id, action.effort));
       break;
     }
     case "membership": {
@@ -83,8 +91,7 @@ function applyAction(draft, action) {
         break;
       }
       if (existing >= 0) destination.splice(existing, 1);
-      const chip = action.effort ? {id, effort: action.effort} : {id};
-      destination.splice(Math.max(0, action.rank - 1), 0, chip);
+      destination.splice(Math.max(0, action.rank - 1), 0, assignmentChip(draft, id, action.effort));
       break;
     }
     case "model": {
@@ -392,6 +399,69 @@ function priceDetails(id, link = false) {
   ];
 }
 
+function profileFor(id) {
+  const profiles = discovery?.profiles;
+  return profiles && own(profiles, id) ? profiles[id] : null;
+}
+
+const FEATURE_NAMES = {
+  "1 million token context window": "1M token context",
+  "configurable reasoning": "Configurable reasoning",
+  "github.com": "GitHub.com", "copilot cli": "Copilot CLI", "visual studio code": "VS Code",
+  "visual studio": "Visual Studio", "jetbrains ides": "JetBrains IDEs", xcode: "Xcode",
+};
+
+function featureName(key) {
+  return FEATURE_NAMES[key] ?? key.replace(/\b\w/g, char => char.toUpperCase());
+}
+
+function featureSummary(profile) {
+  return Object.entries(profile?.capabilities ?? {}).map(([key, value]) =>
+    ["Supported", "Included"].includes(value) ? featureName(key) : `${featureName(key)} (${value})`).join(" · ");
+}
+
+function profileSummary(profile) {
+  if (!profile) return "";
+  const cached = profile.sources.some(key => discovery.sources[key]?.stale);
+  const text = profile.task || profile.strength || featureSummary(profile);
+  return text && cached ? `Cached · ${text}` : text;
+}
+
+function profilePanel(profile, id, expanded = false) {
+  const panel = el("section", {class: "model-profile field full", "data-profile": id});
+  if (!profile) {
+    panel.textContent = discovery ? "No matching capability details in the available sources." : "Checking model capabilities…";
+    return panel;
+  }
+  const features = featureSummary(profile);
+  function access(label, values) {
+    if (!values) return null;
+    const groups = new Map();
+    for (const [key, value] of Object.entries(values)) {
+      if (!groups.has(value)) groups.set(value, []);
+      groups.get(value).push(featureName(key));
+    }
+    return el("div", {class: "profile-access"}, el("strong", {}, label),
+      Array.from(groups, ([value, names]) => el("div", {}, `${value} · ${names.join(", ")}`)));
+  }
+  const sources = profile.sources.map(key => {
+    const source = discovery.sources[key];
+    return el("div", {}, el("a", {href: source.url, target: "_blank", rel: "noopener noreferrer"}, SOURCE_LABELS[key]),
+      source.verified_at ? ` · ${source.verified_at.slice(0, 10)}` : "", source.stale ? " · Cached" : "");
+  });
+  panel.append(el("strong", {}, "Copilot capabilities"));
+  if (profile.sources.some(key => discovery.sources[key].stale)) panel.append(el("small", {}, "Cached information · Refresh sources in Updates"));
+  if (profile.task) panel.append(el("div", {}, profile.task));
+  if (profile.strength && profile.strength !== profile.task) panel.append(el("div", {class: "notice"}, profile.strength));
+  if (features) panel.append(el("div", {class: "profile-features"}, features));
+  panel.append(el("details", {class: "profile-details", open: expanded ? "" : null}, el("summary", {}, "Availability, limits and sources"),
+    profile.pricing_class ? el("p", {}, `Copilot pricing class · ${profile.pricing_class}`) : null,
+    access("Clients", profile.surfaces), access("Plans", profile.plans),
+    profile.notes.map(note => el("p", {}, note.replace(/\[([^\]]+)\]\([^)]+\)/g, "$1"))),
+    el("div", {class: "profile-sources"}, sources)));
+  return panel;
+}
+
 let priceTooltip;
 let tooltipTrigger;
 
@@ -408,8 +478,20 @@ function showPriceDetail(trigger, id, marker) {
   tooltipTrigger = trigger;
   trigger.setAttribute("aria-describedby", priceTooltip.id);
   priceTooltip.replaceChildren(el("strong", {}, draft.models[id].display_name),
+    el("div", {class: "hover-profile", "data-model": id}),
     ...[marker ? el("small", {}, marker) : null, ...priceDetails(id)].filter(Boolean));
   priceTooltip.hidden = false;
+  refreshHoverProfile();
+}
+
+function refreshHoverProfile() {
+  if (!tooltipTrigger) return;
+  const panel = priceTooltip.querySelector(".hover-profile");
+  const profile = profileFor(panel.dataset.model);
+  const features = featureSummary(profile);
+  const summary = profileSummary(profile);
+  panel.replaceChildren(summary || (discovery ? "No matched capability data" : "Checking capabilities…"));
+  if (features && (profile.task || profile.strength)) panel.append(el("div", {class: "profile-features"}, features));
   positionPriceDetail();
 }
 
@@ -445,14 +527,20 @@ function suggestions(control, values) {
   return el("datalist", {id}, [...new Set(values)].sort().map(value => el("option", {value})));
 }
 
-function rateEditor(initial) {
+function rateEditor(initial, verified) {
   const rows = el("div", {class: "rate-editor"});
+  const originalDate = verified?.value;
+  const normalizeCondition = value => value.trim().replace(/^<=/, "≤");
+  function ratesChanged() {
+    if (verified) verified.value = equal(read(), initial) ? originalDate : "";
+  }
+  rows.addEventListener("input", ratesChanged);
   function add(row = {}) {
     const condition = input("condition", row.condition ?? "default");
     condition.required = true;
     condition.setAttribute("list", "rate-conditions");
     condition.addEventListener("change", () => {
-      condition.value = condition.value.trim().replace(/^<=/, "≤");
+      condition.value = normalizeCondition(condition.value);
     });
     const controls = Object.entries(RATE_FIELDS).map(([key, label]) => {
       const control = input(key, row[key], "number");
@@ -465,27 +553,35 @@ function rateEditor(initial) {
       controls.map(({label, control}) => field(label, control)));
     entry.append(button("Remove price row", () => {
       entry.remove();
+      ratesChanged();
       updateStatus();
       addButton.focus();
     }, {class: "field full"}));
     rows.append(entry);
     return condition;
   }
-  const addButton = button("Add price row", () => add().focus());
+  const addButton = button("Add price row", () => {
+    add().focus();
+    ratesChanged();
+  });
   initial.forEach(add);
-  return {
-    node: el("fieldset", {}, el("legend", {}, "Rates and thresholds"),
-      el("p", {class: "notice"}, "USD per million tokens. Use default, ≤100K, >100K, or promotional through/before YYYY-MM-DD. Leave unknown rates blank."),
-      el("datalist", {id: "rate-conditions"}, ["default", "≤100K", ">100K", "≤200K", ">200K", "≤272K", ">272K"]
-        .map(value => el("option", {value}))), rows, addButton),
-    read: () => [...rows.children].map(entry => {
+  function read() {
+    return [...rows.children].map(entry => {
       const row = {};
       for (const control of entry.querySelectorAll("input")) {
-        row[control.name] = control.name === "condition" ? control.value.trim() :
+        row[control.name] = control.name === "condition" ? normalizeCondition(control.value) :
           control.value === "" ? null : control.valueAsNumber;
       }
       return row;
-    }),
+    });
+  }
+  return {
+    node: el("fieldset", {}, el("legend", {}, "Rates and thresholds"),
+      el("p", {class: "notice"}, "USD per million tokens. Use default, ≤100K, >100K, or promotional through/before YYYY-MM-DD. Leave unknown rates blank."),
+      verified ? el("p", {class: "notice"}, "Editing rates clears the pricing date. Set it again under Source verification after checking the new rates.") : null,
+      el("datalist", {id: "rate-conditions"}, ["default", "≤100K", ">100K", "≤200K", ">200K", "≤272K", ">272K"]
+        .map(value => el("option", {value}))), rows, addButton),
+    read,
   };
 }
 
@@ -665,14 +761,15 @@ function move(action) {
     const level = draft.categories[lane].default_effort;
     const supported = draft.models[id].efforts;
     if (!supported.includes(level)) {
+      const choices = keys => el("div", {class: "effort-options"},
+        keys.map(key => button(EFFORTS[key], () => { closeDialog(false); apply(key); })));
       showDialog(`Choose an effort for ${name}`, [
-        el("p", {}, `${lane} defaults to ${EFFORTS[level]}. Choose an override for this assignment.`),
-        el("div", {class: "form-actions"}, button("Cancel", () => closeDialog()),
-          supported.map(key => button(EFFORTS[key], () => { closeDialog(false); apply(key); })),
-          !supported.length ? button("Set supported efforts", () => {
-            closeDialog(false);
-            openInspector({id, lane, issueField: "efforts.host_default"});
-          }) : null),
+        el("p", {}, `${lane} defaults to ${EFFORTS[level]}. Select an effort for this assignment.`),
+        supported.length ? el("div", {}, el("strong", {}, "Already supported"), choices(supported)) : null,
+        el("strong", {}, "Add a supported level"),
+        el("p", {class: "notice"}, "Choose only a level your runtime accepts. It will be added to the model and used here."),
+        choices(Object.keys(EFFORTS).filter(key => !supported.includes(key))),
+        el("div", {class: "form-actions"}, button("Cancel", () => closeDialog())),
       ]);
       return;
     }
@@ -701,22 +798,27 @@ function openPicker(lane) {
   choices.sort(([a, left], [b, right]) => Number(Boolean(memberships(draft, a).length)) -
     Number(Boolean(memberships(draft, b).length)) || left.display_name.localeCompare(right.display_name));
   const level = draft.categories[lane].default_effort;
-  const picker = el("input", {type: "search", placeholder: "Name, ID or provider", oninput: renderChoices});
+  const picker = el("input", {type: "search", placeholder: "Name, ID, provider or task", oninput: renderChoices});
   const results = el("div", {class: "picker-results"});
   function renderChoices() {
     const term = picker.value.trim().toLowerCase();
-    const matches = choices.filter(([id, model]) => [id, model.display_name, model.provider]
-      .some(value => value.toLowerCase().includes(term)));
+    const matches = choices.filter(([id, model]) => {
+      const profile = profileFor(id);
+      return [id, model.display_name, model.provider, profile?.task, profile?.strength, featureSummary(profile)]
+        .some(value => value?.toLowerCase().includes(term));
+    });
     results.replaceChildren(...matches.map(([id, model]) => {
       const policy = POLICY_LABELS[effectivePolicy(id)];
       const info = [model.availability, policy, memberships(draft, id).join(", ") || "Not assigned",
         model.efforts.includes(level) ? EFFORTS[level] : "Choose effort"];
+      const summary = profileSummary(profileFor(id));
       return button(model.display_name, () => {
         closeDialog(false);
         move({id, lane, copy: true});
-      }, {}, [el("strong", {}, model.display_name), el("small", {}, id), el("span", {}, info.join(" · "))]);
+      }, {}, [el("strong", {}, model.display_name), el("small", {}, id),
+        summary ? el("span", {class: "profile-task"}, summary) : null, el("span", {}, info.join(" · "))]);
     }));
-    if (!matches.length) results.append(el("p", {role: "status"}, "No matching models available. Try another name."));
+    if (!matches.length) results.append(el("p", {role: "status"}, "No matching models available. Try another name or task."));
   }
   renderChoices();
   picker.addEventListener("keydown", event => {
@@ -728,6 +830,7 @@ function openPicker(lane) {
   const form = el("div", {}, field("Choose a model", picker),
     el("p", {class: "notice"}, `Select to assign. Unassigned models appear first. Default effort: ${EFFORTS[level]}.`), results);
   showDialog(`Add model to ${lane}`, choices.length ? [form] : [el("p", {}, "Every active model is already assigned to this category.")]);
+  picker.addEventListener("profilesready", renderChoices);
   if (choices.length) picker.focus();
 }
 
@@ -941,7 +1044,8 @@ function openInspector(options = {}) {
   const blank = {
     display_name: suggested?.name ?? "", provider: suggested?.provider ?? "", family: suggestion.family ?? "", availability: suggested?.["release status"] || "unknown",
     routing_policy: suggested ? "explicit_only" : "automatic", eligibility: {}, effort_eligibility: {},
-    verification: {}, efforts: [], rates: [],
+    verification: suggested?.rates ? {pricing: proposal.pricing_verified} : {},
+    efforts: [], rates: suggested?.rates ?? [],
   };
   const restoreKey = restore ? id : undefined;
   const retired = restore ? draft.retired_models[id] : undefined;
@@ -973,14 +1077,33 @@ function openInspector(options = {}) {
   const availability = input("availability", model.availability);
   const routing = select("Routing policy", POLICIES, model.routing_policy, {name: "routing_policy"});
   const retirement = input("retirement", model.eligibility.retired_for_most_users_on, "date");
-  const rates = rateEditor(model.rates);
+  const verification = verificationFields(model, options);
+  const rates = rateEditor(model.rates, verification.find(row => row.key === "pricing")?.control);
   const efforts = Object.entries(EFFORTS).map(([effort, label]) => {
     const control = el("input", {type: "checkbox", name: `efforts.${effort}`, checked: model.efforts.includes(effort)});
     return {effort, control, row: field(label, control)};
   });
   const rules = eligibilityEditor(model, efforts);
-  const verification = verificationFields(model, options);
   const assignments = restore || suggested ? [] : assignmentFields(lane, previous);
+  // An override requires its level only while that assignment is active.
+  // Restore the operator's own checkbox choice if they switch levels or cancel the assignment.
+  function syncEfforts() {
+    const required = new Set(assignments.filter(row => row.checked.checked).map(row => row.override.value));
+    for (const row of efforts) {
+      const {control, effort} = row;
+      const locked = required.has(effort);
+      if (locked === control.disabled) continue;
+      if (locked) row.beforeOverride = control.checked;
+      control.disabled = locked;
+      control.checked = locked || row.beforeOverride;
+      control.dispatchEvent(new Event("change"));
+    }
+  }
+  for (const {checked, override} of assignments) {
+    checked.addEventListener("change", syncEfforts);
+    override.addEventListener("change", syncEfforts);
+  }
+  syncEfforts();
   const errorNode = el("p", {class: "issue-error", role: "alert"}, issueMessage);
   const confirmed = el("input", {type: "checkbox", required: "", name: "confirm"});
   const title = restore ? "Restore model" : duplicate ? "Duplicate model" : previous ? model.display_name : "Add model";
@@ -990,6 +1113,10 @@ function openInspector(options = {}) {
     errorNode.textContent = "";
     try {
       const id = stable.value.trim();
+      if (suggested && normalized(provider.value.trim()) !== normalized(suggested.provider)) {
+        provider.focus();
+        throw new Error(`These source details apply to ${suggested.provider}. Use Add model for a different provider.`);
+      }
       if (identityCollision(draft, id, previous ?? restoreKey)) {
         stable.focus();
         throw new Error("A model with this ID already exists.");
@@ -1018,8 +1145,8 @@ function openInspector(options = {}) {
         throw new Error("Enter a retirement date for the plans with exceptions.");
       }
       for (const {category, checked, override} of assignments) {
-        if (!checked.checked) continue;
-        const effective = override.value || draft.categories[category].default_effort;
+        if (!checked.checked || override.value) continue;
+        const effective = draft.categories[category].default_effort;
         if (!record.efforts.includes(effective)) {
           override.focus();
           const choices = record.efforts.map(key => EFFORTS[key]).join(", ");
@@ -1068,7 +1195,8 @@ function openInspector(options = {}) {
     } catch (error) {
       errorNode.textContent = error.message;
     }
-  }}, el("div", {class: "form-grid"},
+  }}, previous ? profilePanel(profileFor(id), id) : null,
+  el("div", {class: "form-grid"},
     !previous && !restore ? field("Display name", name, true) : null,
     field("Stable model ID", stable, true),
     !id && !suggested ? el("small", {class: "field full notice"}, "Suggested from the display name. Enter the exact ID your runtime accepts.") : null,
@@ -1082,8 +1210,9 @@ function openInspector(options = {}) {
     field("Status / availability", availability), field("Routing policy", routing), field("Retirement for most users", retirement, true),
     previous && effectivePolicy(id) !== model.routing_policy ?
       el("p", {class: "notice field full"}, `Effective family policy: ${POLICY_LABELS[effectivePolicy(id)]}`) : null,
-    assignments.length ? el("fieldset", {}, el("legend", {}, "Category assignments and rank"),
+    assignments.length ? el("fieldset", {id: "assignments"}, el("legend", {}, "Category assignments and rank"),
       el("p", {class: "notice"}, "Choose a category and position to move or copy. Position 1 is the configured preference."),
+      el("p", {class: "notice"}, "Choosing an effort adds it to this model’s supported levels. Check that your runtime accepts it."),
       assignments.map(({category, checked, rank, override}) => el("div", {class: "form-grid"},
         field(category, checked, true), field("Position", rank), field("Effort", override),
         button("Move first", () => {
@@ -1094,11 +1223,11 @@ function openInspector(options = {}) {
         }, {class: "plain", "aria-label": `Move first in ${category}`})))) : null,
     el("details", {class: "field full", open: !previous ? "" : null},
       el("summary", {}, "Supported efforts"),
-      el("p", {class: "notice"}, "Select the levels your runtime supports. Host default lets the runtime choose."),
+      el("p", {class: "notice"}, "Host default lets the runtime choose. To clear a locked level, change its category override first."),
       el("div", {class: "effort-options"}, efforts.map(({row}) => row)),
       suggested ? field("I checked the model ID and efforts in my runtime", confirmedIdentity, true) : null),
     rules.node,
-    el("details", {class: "field full", open: model.rates.length && !suggested ? "" : null}, el("summary", {}, "Pricing"), rates.node),
+    el("details", {class: "field full"}, el("summary", {}, "Pricing"), rates.node),
     el("details", {class: "field full", open: restore ? "" : null}, el("summary", {}, "Source verification"),
       verification.map(({row}) => row)),
     duplicate || restore ? field(duplicate ? "I verified the new model’s capabilities and rates" : "I rechecked availability, capabilities, and routing restrictions", confirmed, true) : null,
@@ -1129,10 +1258,14 @@ function openInspector(options = {}) {
   inspector.replaceChildren(el("div", {class: "panel-heading"},
     el("h2", {id: "inspector-title"}, title), button("Close", dismissInspector, {"aria-label": "Close inspector"}, "×")),
     ...(previous ? [el("div", {class: "model-tools"},
+      button("Assignments", () => {
+        $("#assignments").scrollIntoView({block: "start"});
+        assignments[0].checked.focus({preventScroll: true});
+      }),
       button("Duplicate", () => openInspector({id, duplicate: true})), button("Retire", () => retire(id)))] : []),
-    el("p", {class: "notice"}, suggested ? "Check the suggested details, then apply to the draft. The model will stay unassigned." : restore ?
+    ...(!previous ? [el("p", {class: "notice"}, suggested ? "Check the suggested details, then apply to the draft. The model will stay unassigned." : restore ?
       "Verify availability, supported efforts and the model catalog date. This model starts in Not assigned." :
-      "Apply edits to the draft, then use Save changes to write the catalog."),
+      "Apply edits to the draft, then use Save changes to write the catalog.")] : []),
     ...(proposal ? [el("div", {class: "notice"}, reviewEvidence(proposal))] : []),
     ...(id && !restore ? [el("details", {class: "notice"}, el("summary", {}, "Current pricing"),
       el("div", {class: "rate-summary"}, priceDetails(id, true)))] : []), form);
@@ -1143,7 +1276,8 @@ function openInspector(options = {}) {
   updateStatus();
   inspector.scrollTop = 0;
   syncInspectorModal();
-  focusField(issueField ?? (!id && !suggested ? "display_name" : ""));
+  if (previous && !issueField) inspector.querySelector(".panel-heading button").focus({preventScroll: true});
+  else focusField(issueField ?? (!id && !suggested ? "display_name" : ""));
 }
 
 function retire(id) {
@@ -1728,7 +1862,17 @@ async function loadDiscovery({redraw = false, confirm = false} = {}) {
   try {
     const {data} = await api("updates", {action: "compare", base: baseline, draft: snapshot}, controller.signal);
     if (generation !== discoveryGeneration || snapshot !== draft || baseline !== base) return;
+    const profilesChanged = !equal(discovery?.profiles, data.profiles) || !equal(discovery?.sources, data.sources);
     discovery = data;
+    if (profilesChanged) refreshHoverProfile();
+    const panel = $("#inspector [data-profile]");
+    if (profilesChanged && panel && !$("#inspector").hidden && !panel.contains(document.activeElement)) {
+      const id = panel.dataset.profile;
+      panel.replaceWith(profilePanel(profileFor(id), id, panel.querySelector("details")?.open));
+    }
+    if (profilesChanged && $("#dialog").open && !document.activeElement.closest(".picker-results")) {
+      $("#dialog input[type=search]")?.dispatchEvent(new Event("profilesready"));
+    }
     updateError = "";
     paintDiscovery();
     if ((redraw || confirm) && $("#dialog").open && $("#dialog").dataset.panel === "updates") renderUpdates();
@@ -1746,7 +1890,7 @@ async function loadDiscovery({redraw = false, confirm = false} = {}) {
 async function refreshSources(force = true) {
   try {
     const {data} = await api("updates", {action: "refresh", force});
-    if (discovery) discovery = {...discovery, ...data, suggestions: discovery.suggestions};
+    if (discovery) discovery = {...discovery, ...data, profiles: discovery.profiles, suggestions: discovery.suggestions};
     paintDiscovery();
     await loadDiscovery({redraw: force});
   } catch (error) {
@@ -1808,6 +1952,9 @@ function reviewEvidence(item) {
     sourceQualifiers(item));
   if (item.kind === "new model") return el("div", {},
     el("p", {}, `${item.evidence.provider} · ${item.evidence["release status"]} · Suggested placement: Not assigned`),
+    item.profile ? profilePanel(item.profile) : null,
+    el("p", {}, item.pricing_verified ? `Published rates included · Verified ${item.pricing_verified}` :
+      "No verified price match. Check pricing before adding this model."),
     item.evidence.predecessors.length ? el("p", {}, `Suggested successor to ${item.evidence.predecessors.join(", ")}. Existing assignments can be changed separately on the board.`) : null,
     sourceQualifiers(item));
   if (item.kind === "unrecognized price model") return el("p", {}, "Confirm the runtime identity before using these published prices.");
@@ -1888,8 +2035,10 @@ function renderUpdates() {
   const active = existing ? document.activeElement?.getAttribute("aria-label") : null;
   const activeId = existing ? document.activeElement?.id : null;
   const focusKey = existing ? document.activeElement?.closest(".update-card")?.dataset.key : null;
-  const opened = new Set(existing ? [...dialog.querySelectorAll(".update-card:has(details[open])")]
-    .map(card => card.dataset.key) : []);
+  const disclosureKey = details => details.closest(".update-card").dataset.key + ":" + details.className;
+  const opened = new Set(existing ? [...dialog.querySelectorAll(".update-card details[open]")].map(disclosureKey) : []);
+  const focusedSummary = focusKey && document.activeElement.matches("summary") ?
+    disclosureKey(document.activeElement.parentElement) : null;
   const all = draftInvalid() ? [] : discovery?.suggestions ?? [];
   const visibleItems = all.filter(item => showDismissed || !item.dismissed);
   const actionable = visibleItems.filter(item => !item.dismissed && item.action);
@@ -1940,12 +2089,13 @@ function renderUpdates() {
   ]);
   updateSelectionStatus();
   dialog.dataset.panel = "updates";
-  for (const card of dialog.querySelectorAll(".update-card")) {
-    const details = card.querySelector(".update-qualifiers");
-    if (details && opened.has(card.dataset.key)) details.open = true;
+  for (const details of dialog.querySelectorAll(".update-card details")) {
+    const key = disclosureKey(details);
+    details.open = opened.has(key);
+    if (key === focusedSummary) details.querySelector("summary").focus({preventScroll: true});
   }
   dialog.scrollTop = scroll;
-  if (focusKey && !active) dialog.querySelector(`[data-key="${focusKey}"] .review-update`)?.focus({preventScroll: true});
+  if (focusKey && !active && !focusedSummary) dialog.querySelector(`[data-key="${focusKey}"] .review-update`)?.focus({preventScroll: true});
   else if (activeId) document.getElementById(activeId)?.focus({preventScroll: true});
   else if (active) [...dialog.querySelectorAll("[aria-label]")].find(node => node.getAttribute("aria-label") === active)?.focus();
 }

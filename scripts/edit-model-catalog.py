@@ -183,6 +183,7 @@ class Editor:
         dismissal_path = self.update_cache / "dismissed.json"
         action = None
         suggestions = []
+        profiles = {}
         if body is not None:
             action = body.get("action")
             if action == "refresh":
@@ -223,6 +224,7 @@ class Editor:
                 source["stale"] = True
         if action == "compare":
             suggestions = self.discovery.propose(base, draft, sources, today)
+            profiles = self.discovery.model_profiles(draft, suggestions, sources, today)
             dismissed = self.read_dismissals(dismissal_path)
             for suggestion in suggestions:
                 suggestion["dismissed"] = suggestion["fingerprint"] in dismissed
@@ -230,7 +232,7 @@ class Editor:
         public = ("url", "checked_at", "verified_at", "status", "stale", "content_hash", "error")
         return {"offline": self.offline, "checking": checking, "error": self.update_error,
                 "sources": {name: {key: data.get(key) for key in public} for name, data in sources.items()},
-                "suggestions": suggestions}
+                "suggestions": suggestions, "profiles": profiles}
 
     def inspect(self, raw, today):
         try:

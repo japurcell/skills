@@ -51,6 +51,88 @@ def proposal_catalog():
 
 
 class UpdatesTest(unittest.TestCase):
+    def test_capability_limits_and_model_specific_notes_are_scoped(self):
+        models = FIXTURES["model_catalog"].replace("## Models with extended capabilities",
+            "## Models with extended capabilities\n\n> * Reasoning requires a compatible client.")
+        comparison = FIXTURES["comparison"] + "\n### GPT-6 Luna\n\nUse short prompts.\n"
+        facts = {name: {"facts": updates.parse_article(name, text)}
+                 for name, text in (("model_catalog", models), ("comparison", comparison))}
+        source = facts["model_catalog"]["facts"]
+        self.assertIsNone(updates.suspicious(source, source))
+        profiles = updates.model_profiles(proposal_catalog(), [], facts, WHEN.date())
+        self.assertIn("Reasoning requires a compatible client.", profiles["fixture-luna"]["notes"])
+        self.assertIn("Use short prompts.", profiles["fixture-luna"]["notes"])
+        self.assertNotIn("fixture-old-luna", profiles)
+
+    def test_profiles_use_current_sources_without_needing_a_change(self):
+        facts = {key: {"facts": updates.parse_article(key, body), "verified_at": WHEN.isoformat()}
+                 for key, body in FIXTURES.items()}
+        catalog = proposal_catalog()
+        before = deepcopy(catalog)
+        profiles = updates.model_profiles(catalog, [], facts, WHEN.date())
+        luna = profiles["fixture-luna"]
+        self.assertEqual(luna["task"], "Fast help")
+        self.assertEqual(luna["strength"], "Coding | writing")
+        self.assertEqual(luna["capabilities"]["configurable reasoning"], "Included")
+        self.assertEqual(luna["surfaces"]["copilot cli"], "Included")
+        self.assertEqual(luna["plans"]["copilot pro"], "Included")
+        self.assertNotIn("fixture-missing", profiles)
+        self.assertEqual(catalog, before)
+        rows = facts["comparison"]["facts"]["models"]
+        rows.append(deepcopy(rows[0]))
+        self.assertNotIn("strength", updates.model_profiles(catalog, [], facts, WHEN.date())["fixture-luna"])
+        catalog["models"]["fixture-luna"]["aliases"][0]["until"] = "2027-06-01"
+        self.assertNotIn("fixture-luna", updates.model_profiles(catalog, [], facts, date(2027, 6, 1)))
+
+    def test_profile_for_new_model_with_partial_sources(self):
+        comparison = updates.parse_article("comparison", FIXTURES["comparison"])
+        facts = {"comparison": {"facts": comparison, "stale": True, "verified_at": WHEN.isoformat()}}
+        proposed = {"kind": "new model", "name": "GPT-6 Luna", "evidence": {"provider": "OpenAI"}}
+        self.assertEqual(updates.model_profiles({"models": {}}, [proposed], facts, WHEN.date()), {})
+        self.assertEqual(proposed["profile"]["strength"], "Coding | writing")
+        self.assertEqual(proposed["profile"]["sources"], ["comparison"])
+
+    def test_new_model_carries_only_unique_verified_matching_prices(self):
+        catalog = proposal_catalog()
+        prices = updates.parse_article("pricing", FIXTURES["pricing"])["models"][0]
+        prices["name"] = "Next-Luna"
+        facts = {
+            "model_catalog": {"facts": updates.parse_article("model_catalog", FIXTURES["model_catalog"]),
+                              "verified_at": WHEN.isoformat()},
+            "pricing": {"facts": {"models": [prices]}, "verified_at": (WHEN - timedelta(days=1)).isoformat()},
+        }
+
+        def successor(snapshot):
+            return next(item for item in updates.propose(catalog, catalog, snapshot, WHEN.date())
+                        if item["kind"] == "new model" and item["name"] == "Next Luna")
+
+        item = successor(facts)
+        self.assertEqual(item["evidence"]["rates"], prices["rates"])
+        self.assertEqual(item["pricing_verified"], "2027-05-16")
+        self.assertIsNone(item["action"])
+        for change in ({"stale": True}, {"verified_at": None}, {"facts": {"models": [prices, prices]}},
+                       {"facts": {"models": [{**prices, "provider": "Other"}]}},
+                       {"facts": {"models": [{**prices, "qualifiers": ["Special access only"]}]}}):
+            snapshot = {**facts, "pricing": {**facts["pricing"], **change}}
+            self.assertNotIn("rates", successor(snapshot)["evidence"])
+
+    def test_new_draft_can_fill_missing_prices_but_keeps_manual_edits(self):
+        draft = proposal_catalog()
+        base = deepcopy(draft)
+        del base["models"]["fixture-luna"]
+        model = draft["models"]["fixture-luna"]
+        facts = {"pricing": {"facts": updates.parse_article("pricing", FIXTURES["pricing"]),
+                             "verified_at": WHEN.isoformat()}}
+
+        def price():
+            return next(item for item in updates.propose(base, draft, facts, WHEN.date())
+                        if item["kind"] == "price" and item["model_id"] == "fixture-luna")
+
+        self.assertIsNone(price()["action"])
+        model["rates"] = []
+        self.assertEqual(price()["action"]["rates"], facts["pricing"]["facts"]["models"][0]["rates"])
+        self.assertFalse(price()["preselected"])
+
     def test_named_sections_columns_escaped_pipe_and_footnotes(self):
         models = updates.parse_article("model_catalog", FIXTURES["model_catalog"])
         self.assertEqual(models["surfaces"][0]["copilot cli"].strip(), "Included")

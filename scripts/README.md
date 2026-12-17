@@ -36,7 +36,11 @@ Drag models into preference order or use the board's move controls. Use **Simula
 
 Use **Refresh sources** in the updates panel to check the public GitHub Copilot documentation. Review proposed changes first. Under **Manual checks and source notes**, compare the published details with your draft. If the draft already matches, you can leave it alone or dismiss the note.
 
-For a new model, choose **Verify and add**. Check the suggested stable ID against your runtime’s model list and select the supported efforts. **Apply to draft** puts the model in **Not assigned**. Assign it to a category when you want it considered for routing. The board and simulator remain available offline or when a source is unavailable.
+Hover over a model or focus it with the keyboard for a short summary of its recommended task, context window and reasoning support. Open the model for its full **Copilot capabilities**, client and plan availability, limits and dated sources. Choose **Assignments** to jump to category and effort controls. The category picker also searches tasks and strengths. These details come from the source cache and never change routing or assignments.
+
+For a new model, choose **Verify and add**. The editor fills in published rates when it finds a unique, verified match for the model and provider. Check the suggested stable ID against your runtime’s model list and select the supported efforts. **Apply to draft** puts the model in **Not assigned**. Assign it to a category when you want it considered for routing. The board and simulator remain available offline or when a source is unavailable.
+
+Setting an explicit effort for a category adds that level to the model’s supported efforts. Only the selected assignment changes. Check that your runtime accepts the level before saving. To remove a supported level, change any assignments using it first.
 
 Choose **Save changes**, review the diff and validation, then choose **Confirm save**. The editor checks the base revision and writes the validated catalog atomically.
 

@@ -120,6 +120,8 @@ def read_models(sections, notes):
     output["administrative_notes"] = {label: body.strip() for label, body in sections.items()
                                       if label in {"models eligible for default enablement", "model support",
                                                    "fallback and long-term support (lts) models"}}
+    output["administrative_notes"]["capabilities"] = re.findall(
+        r"^>[ \t]*[*-][ \t]+(.+)$", sections["models with extended capabilities"], re.M)
     return output
 
 
@@ -128,6 +130,10 @@ def read_comparison(sections, notes):
     rows = table(sections, section, {"model", "task area", "excels at (primary use case)", "further reading"})
     try:
         pairs = [name_and_notes(row.pop("model"), notes) for row in rows]
+        for name, qualifiers in pairs:
+            details = sections.get(name.casefold(), "").strip()
+            if details:
+                qualifiers.append(details)
     except ValueError as error:
         raise ValueError(f"{section}: {error}") from error
     return {"models": [dict(row, name=name, qualifiers=qualifiers)
@@ -413,6 +419,61 @@ def ranks(catalog, model_id):
             for position, chip in enumerate(lane["models"], 1) if chip["id"] == model_id}
 
 
+def model_profiles(draft, suggestions, facts, today):
+    """Supply read-only context for assignment, independent of update fingerprints."""
+    names = {key: {identity(key)} | dated_names(model, today) for key, model in draft["models"].items()}
+    ambiguous = duplicate_names(name for group in names.values() for name in group)
+    catalog = facts.get("model_catalog", {}).get("facts", {})
+    catalog_notes = catalog.get("administrative_notes", {}).get("capabilities", [])
+    tables = {}
+    for source, groups in (("comparison", ("models",)), ("pricing", ("models",)),
+                           ("model_catalog", ("models", "capabilities", "surfaces", "plans"))):
+        snapshot = facts.get(source, {})
+        for group in groups:
+            rows = snapshot.get("facts", {}).get(group, [])
+            duplicates = duplicate_names(identity(row["name"]) for row in rows)
+            tables[source, group] = {identity(row["name"]): row for row in rows
+                                     if identity(row["name"]) not in duplicates}
+
+    def describe(keys, provider):
+        registry = tables["model_catalog", "models"]
+        if any(identity(registry[key]["provider"]) != identity(provider) for key in keys & registry.keys()):
+            return None
+        profile = {}
+        sources, notes = [], []
+        for (source, group), table in tables.items():
+            matches = keys & table.keys()
+            if len(matches) != 1:
+                continue
+            row = table[next(iter(matches))]
+            if "provider" in row and identity(row["provider"]) != identity(provider):
+                continue
+            if source == "comparison":
+                profile["task"] = row["task area"]
+                profile["strength"] = row["excels at (primary use case)"]
+            elif source == "pricing":
+                classes = {entry.get("category") for entry in row["conditions"]} - {None, ""}
+                if len(classes) != 1:
+                    continue
+                profile["pricing_class"] = classes.pop()
+            elif group != "models":
+                profile[group] = {k: v for k, v in row.items() if k not in ("name", "qualifiers") and v}
+                if group == "capabilities":
+                    notes.extend(catalog_notes)
+            elif not row["qualifiers"]:
+                continue
+            notes.extend(row["qualifiers"])
+            if source not in sources:
+                sources.append(source)
+        return {**profile, "sources": sources, "notes": list(dict.fromkeys(notes))} if sources else None
+
+    for item in suggestions:
+        if item["kind"] == "new model":
+            item["profile"] = describe({identity(item["name"])}, item["evidence"]["provider"])
+    return {key: profile for key, group in names.items()
+            if (profile := describe(group - ambiguous, draft["models"][key]["provider"]))}
+
+
 def deltas(previous, updated):
     result = []
     for key in previous | updated:
@@ -478,7 +539,18 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
                 yield row, name, model_id
 
     catalog = facts.get("model_catalog", {}).get("facts", {})
-    pricing = facts.get("pricing", {}).get("facts", {})
+    pricing = facts.get("pricing", {})
+    price_rows = list(matched_rows("pricing", pricing.get("facts", {}).get("models", [])))
+    new_prices = {name: row for row, name, model_id in price_rows if not model_id}
+    verified = pricing.get("verified_at")
+
+    def price_conflict(model, row):
+        if identity(model["provider"]) != identity(row["provider"]):
+            return "The pricing provider differs from the verified catalog provider."
+        if any("promotional" not in note.casefold() for note in row["qualifiers"]):
+            return "Review the published price qualifier before applying rates."
+        return None
+
     comparison = facts.get("comparison", {}).get("facts", {})
     retirement_names = {identity(row["name"]) for row in catalog.get("retirements", [])}
     for group in ("retirements", "models", "surfaces", "plans", "capabilities"):
@@ -507,7 +579,12 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
                 predecessors = [item["name"] for item in catalog.get("retirements", [])
                                 if identity(item["suggested alternative"]) == name]
                 evidence = {**row, "predecessors": predecessors, "placement": "Not assigned"}
+                price = new_prices.get(name)
+                if price and verified and not pricing.get("stale") and not price_conflict(row, price):
+                    evidence["rates"] = price["rates"]
                 add("model_catalog", "new model", evidence)
+                if "rates" in evidence:
+                    suggestions[-1]["pricing_verified"] = verified[:10]
             elif current and group == "models" and (row["release status"] != current["availability"] or row["qualifiers"]):
                 add("model_catalog", "availability", row, model_id, old=current["availability"],
                     conflict="Availability changed in the draft."
@@ -525,7 +602,7 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
             if not names & (known | retirement_names) and record.get("verification", {}).get("model_catalog"):
                 add("model_catalog", "investigate disappearance", {"name": record["display_name"]}, model_id)
 
-    for row, name, model_id in matched_rows("pricing", pricing.get("models", [])):
+    for row, name, model_id in price_rows:
         current = draft_models.get(model_id)
         if name in retirement_names:
             continue
@@ -539,14 +616,9 @@ def propose(base: dict, draft: dict, facts: dict, today: date) -> list[dict]:
         updated = {rate["condition"]: rate for rate in proposed}
         if previous == updated:
             continue
-        conflict = None
-        if not base_models.get(model_id) or former != base_models[model_id]["rates"]:
+        conflict = price_conflict(current, row)
+        if former != base_models.get(model_id, {}).get("rates", []):
             conflict = "Rates changed in the draft."
-        elif identity(current["provider"]) != identity(row["provider"]):
-            conflict = "The pricing provider differs from the verified catalog provider."
-        elif any("promotional" not in note.casefold() for note in row["qualifiers"]):
-            conflict = "Review the published price qualifier before applying rates."
-        verified = facts["pricing"].get("verified_at")
         action = {"type": "prices", "id": model_id, "rates": proposed, "verified": verified[:10]} if verified else None
         add("pricing", "price", row, model_id, old=former, proposed=proposed,
             action=action, conflict=conflict)

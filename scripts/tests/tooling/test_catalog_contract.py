@@ -7,7 +7,6 @@ from datetime import date
 import itertools
 import json
 from pathlib import Path
-from runpy import run_path
 import subprocess
 import sys
 import tempfile
@@ -111,31 +110,14 @@ def require(label, actual, expected):
         raise ValueError(f"{label}: {actual!r}, expected {expected!r}")
 
 
-# USD per million tokens for historical pricing assertions.
-FIXED_RATES = {
-    "mai-code-2-flash": [
-        {"condition": "promotional before 2027-05-17", "input": 0.05, "cached_input": 0.005, "cache_write": None, "output": 0.25},
-        {"condition": "default", "input": 0.1, "cached_input": 0.01, "cache_write": None, "output": 0.5},
-    ],
-    "gemini-3.8-flash": [
-        {"condition": "promotional through 2026-12-31", "input": 0.75, "cached_input": 0.075, "cache_write": None, "output": 3.75},
-    ],
-}
-
-
 def fixture_bundle(bundle, cwd):
     target = cwd / "fixture"
     (target / "scripts").mkdir(parents=True)
     (target / "reference").mkdir()
     (target / "scripts/route.py").write_bytes((bundle / "scripts/route.py").read_bytes())
-    path = bundle / "reference/catalog.json"
-    catalog = json.loads(path.read_bytes())
-    for model, rates in FIXED_RATES.items():
-        catalog["models"][model]["rates"] = rates
-    fixtures = run_path(str(bundle / "scripts/test_route.py"))
-    fixtures["set_fixed_rates"](catalog, "claude-haiku-5.5", "gpt-5.6-luna")
-    fixtures["pin_test_catalog"](catalog)
-    (target / "reference/catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
+    # Validate the live catalog separately. Historical cases always use the same inputs.
+    snapshot = bundle / "evals/historical-catalog.json"
+    (target / "reference/catalog.json").write_bytes(snapshot.read_bytes())
     return target
 
 
