@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m6",
+  "tested_sha": "341d2267027c2d89d3e7d429e1f2d8d9e713eadb",
+  "task_receipts": {
+    "benchmark": "a0622472899f9fff5efa41c592be991aaa50e9a5",
+    "integrate": "f0ccc9ce037edca41add01433530ac45caba3801"
+  },
+  "checks": [
+    {
+      "id": "catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/subagent-model-router/scripts/route.py",
+        "--validate-catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    },
+    {
+      "id": "benchmark",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_routing_benchmark.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "aggregate",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/test-all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "Suites: 47 passed, 0 failed in 815.9s. Host-specific skips, if any, are shown in suite output.",
+      "log_path": null
+    },
+    {
+      "id": "final-evidence",
+      "runner": "manual",
+      "outcome": "pending",
+      "tested_sha": null,
+      "ref": null,
+      "summary": null
+    },
+    {
+      "id": "review-grader",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "skills/default/code-review/evals/test_grade_benchmark.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "status": "open",
+  "pending_checks": [
+    "final-evidence"
+  ],
+  "failed_checks": [],
+  "recorded_at": "2026-12-17T01:48:37Z"
+}
