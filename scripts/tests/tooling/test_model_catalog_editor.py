@@ -79,6 +79,29 @@ class EditorTest(unittest.TestCase):
         self.catalog = self.checkout / CATALOG
         self.original = self.catalog.read_bytes()
 
+    def install_routing_fixture(self, **categories):
+        catalog = json.loads(self.original)
+        for category, memberships in categories.items():
+            catalog["categories"][category]["models"] = [
+                {"id": model_id, "effort": effort} for model_id, effort in memberships
+            ]
+            for model_id, _ in memberships:
+                catalog["models"][model_id] = {
+                    "display_name": model_id,
+                    "provider": "Test provider",
+                    "family": "editor-test",
+                    "availability": "GA",
+                    "eligibility": {},
+                    "effort_eligibility": {},
+                    "efforts": ["medium", "high"],
+                    "effort_evidence": {"medium": "legacy_routing", "high": "legacy_routing"},
+                    "routing_policy": "automatic",
+                    "rates": [],
+                    "verification": {},
+                }
+        self.catalog.write_text(json.dumps(catalog), encoding="utf-8")
+        self.original = self.catalog.read_bytes()
+
     @contextmanager
     def launch(self):
         args = [sys.executable, str(self.checkout / LAUNCHER), "--no-open", "--offline"]
@@ -221,6 +244,9 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(self.catalog.read_bytes(), self.original)
 
     def test_preview_routes_the_draft_and_save_matches_public_cli(self):
+        self.install_routing_fixture(
+            Simple=[("editor-test-first", "medium"), ("editor-test-second", "medium")],
+        )
         with self.launch() as url:
             token, saved = get_catalog(url)
             self.assertEqual(saved["revision"], digest(self.original))
@@ -250,6 +276,9 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
 
     def test_simulator_quotes_thresholds_and_explains_ineligible_candidates(self):
+        self.install_routing_fixture(
+            Simple=[("editor-test-first", "medium"), ("editor-test-second", "medium")],
+        )
         with self.launch() as url:
             token, saved = get_catalog(url)
             draft = saved["catalog"]
@@ -280,13 +309,8 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
 
     def test_simulator_reports_rejected_effort_for_a_model_eligible_in_another_category(self):
-        model = "gpt-6.2-sol"
-        catalog = json.loads(self.original)
-        # Exercise distinct Normal and Hard efforts regardless of the shipped policy.
-        for category, effort in (("Normal", "medium"), ("Hard", "high")):
-            entry = next(item for item in catalog["categories"][category]["models"] if item["id"] == model)
-            entry["effort"] = effort
-        self.catalog.write_text(json.dumps(catalog), encoding="utf-8")
+        model = "editor-test-retry"
+        self.install_routing_fixture(Normal=[(model, "medium")], Hard=[(model, "high")])
         with self.launch() as url:
             token, saved = get_catalog(url)
             request = {"task": {"previous_category": "Normal", "failed_model": model,
@@ -322,6 +346,7 @@ class EditorTest(unittest.TestCase):
             self.assertEqual(exchange(url, "/icons/unlisted.svg")[0], 404)
 
     def test_retirement_keeps_restoration_facts_and_drops_live_state(self):
+        self.install_routing_fixture(Hard=[("editor-test-hard", "high")])
         node = shutil.which("node")
         self.assertIsNotNone(node, "Install Node.js to run the editor test suite. The editor itself uses no Node.js.")
         module = self.checkout / "editor.mjs"
@@ -360,6 +385,7 @@ assert(original.models[id]);
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_automatic_hard_guard_allows_repair_and_warns_about_empty_normal(self):
+        self.install_routing_fixture(Hard=[("editor-test-hard", "high")])
         with self.launch() as url:
             token, initial = get_catalog(url)
             draft = initial["catalog"]
