@@ -300,7 +300,9 @@ class Editor:
         usage = request.get("usage", {})
         prices = {key: self.router.quote(model, usage, today)
                   for key, model in catalog["models"].items()}
-        decision = self.router.decide(catalog, request, today) if "request" in body else None
+        rejections = []
+        decision = (self.router.decide(catalog, request, today, rejection_collector=rejections)
+                    if "request" in body else None)
         baseline = self.router.decide(catalog, {"task": {"work": "bounded"}, "usage": usage}, today)
         comparable = {}
         for entry in [baseline, *baseline["fallbacks"]]:
@@ -308,36 +310,8 @@ class Editor:
             cost = entry["estimated_cost_usd"]
             if model_id and policies[model_id] == "automatic" and cost is not None and not entry["catalog_restrictions"]:
                 comparable[model_id] = cost
-        rejections = self.simulation_rejections(catalog, request, decision, today) if decision else []
         return {"issues": issues, "prices": prices, "decision": decision, "date": today.isoformat(),
                 "routes": routes, "policies": policies, "comparable": comparable, "rejections": rejections}
-
-    def simulation_rejections(self, catalog, request, decision, today):
-        if not decision["route_available"]:
-            return decision["diagnostics"]["rejections"]
-        constraints = request.get("constraints", {})
-        if constraints.get("model_source") == "exact":
-            return []
-        start = self.router.CATEGORIES.index(decision["effective_minimum"])
-        categories = self.router.CATEGORIES[start:]
-        if request.get("task", {}).get("exact_category") or categories[0] == "Premium":
-            categories = categories[:1]
-        else:
-            categories = [name for name in categories if name != "Premium"]
-        tried = {entry["model"] for entry in [decision, *decision["fallbacks"]]}
-        allowed = constraints.get("models")
-        rejections = []
-        for model_id in dict.fromkeys(chip["id"] for name in categories
-                                      for chip in catalog["categories"][name]["models"]):
-            if model_id in tried:
-                continue
-            if allowed is not None and model_id not in allowed:
-                rejections.append({"model": model_id, "codes": ["outside_allowlist"]})
-                continue
-            narrowed = {**constraints, "models": [model_id]}
-            probe = self.router.decide(catalog, {**request, "constraints": narrowed}, today)
-            rejections.extend(probe.get("diagnostics", {}).get("rejections", []))
-        return rejections
 
     def save(self, body, today):
         check_fields(body, {"draft", "revision"})

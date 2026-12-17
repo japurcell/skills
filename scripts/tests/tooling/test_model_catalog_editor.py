@@ -257,6 +257,32 @@ class EditorTest(unittest.TestCase):
                                  capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
 
+    def test_simulator_reports_rejected_effort_for_a_model_eligible_in_another_category(self):
+        with self.launch() as url:
+            token, saved = get_catalog(url)
+            model = "gpt-6.2-sol"
+            request = {"task": {"previous_category": "Normal", "failed_model": model,
+                                "failed_effort": "medium", "failure": {"unsupported_effort": True}}}
+            status, _, preview = post(url, token, "preview", {"draft": saved["catalog"], "request": request})
+            self.assertEqual(status, 200, preview)
+            decision = preview["decision"]
+            self.assertTrue(any(entry["model"] == model and entry["category"] == "Hard"
+                                and entry["reasoning_effort"] == "high"
+                                for entry in [decision, *decision["fallbacks"]]))
+            self.assertIn({"model": model, "codes": ["failed_effort"], "category": "Normal",
+                           "tiers": ["Normal"], "efforts": ["medium"]}, preview["rejections"])
+            cli = subprocess.run([sys.executable, str(self.checkout / ROUTER / "scripts/route.py"),
+                                  "--input", "-"], input=json.dumps(request),
+                                 capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
+            self.assertEqual(json.loads(cli.stdout), decision)
+
+            request["task"]["failure"] = {"environment_error": True}
+            status, _, blocked = post(url, token, "preview", {"draft": saved["catalog"], "request": request})
+            self.assertEqual(status, 200, blocked)
+            self.assertFalse(blocked["decision"]["route_available"])
+            self.assertEqual(blocked["rejections"], blocked["decision"]["diagnostics"]["rejections"])
+            self.assertEqual(blocked["rejections"][0]["codes"], ["environment_repair_required"])
+
     def test_board_assets_are_served_from_the_allowlist(self):
         with self.launch() as url:
             for path, mime in (("/editor.js", "text/javascript"), ("/styles.css", "text/css"),
