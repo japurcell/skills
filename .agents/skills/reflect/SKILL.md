@@ -1,6 +1,6 @@
 ---
 name: reflect
-description: Reflect on the conversation and update the brain. Use immediately after mistakes, failures, user corrections, user steering, negative reviews, workarounds discovered, understanding gaps discovered, and at session wrap-up. Review may conclude no write is needed. Use when the user says 'reflect' or 'remember this'.
+description: Reflect on the conversation and persist durable lessons to the brain. Mandatory immediately after mistakes, failures, user corrections, user steering, negative reviews, workarounds discovered, at session wrap-up, or when the user says 'reflect', 'remember this', 'remember the lesson', 'remember that', or asks to remember or learn from an event. Review may conclude no write is needed.
 ---
 
 # Reflect
