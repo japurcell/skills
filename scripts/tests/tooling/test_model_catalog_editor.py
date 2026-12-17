@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""Offline tests of the catalog editor against disposable checkout copies."""
+import concurrent.futures
+from contextlib import contextmanager
+import hashlib
+from http.client import HTTPConnection
+import importlib.util
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parents[3]
+LAUNCHER = Path("scripts/edit-model-catalog.py")
+ROUTER = Path("skills/default/subagent-model-router")
+CATALOG = ROUTER / "reference/catalog.json"
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def exchange(url, path, method="GET", body=None, headers=None, from_json=True):
+    address = urlsplit(url)
+    with_connection = HTTPConnection(address.hostname, address.port, timeout=5)
+    try:
+        if body is not None and from_json:
+            body = json.dumps(body).encode("utf-8")
+        with_connection.request(method, path, body, headers or {})
+        response = with_connection.getresponse()
+        raw = response.read()
+        response_headers = dict(response.getheaders())
+        if response_headers.get("Content-Type", "").startswith("application/json"):
+            raw = json.loads(raw)
+        return response.status, response_headers, raw
+    finally:
+        with_connection.close()
+
+
+def get_catalog(url):
+    status, headers, data = exchange(url, "/api/catalog")
+    if status != 200:
+        raise AssertionError((status, data))
+    return headers["X-Catalog-Token"], data
+
+
+def post(url, token, name, body):
+    return exchange(url, f"/api/{name}", "POST", body, {
+        "Origin": url, "X-Catalog-Token": token, "Content-Type": "application/json",
+    })
+
+
+class EditorTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name) / "home"
+        self.home.mkdir()
+        self.checkout = Path(temporary.name) / "checkout"
+        self.env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home),
+                    "PYTHONDONTWRITEBYTECODE": "1"}
+        for relative in (
+            LAUNCHER, ROUTER / "scripts/route.py", CATALOG,
+            Path("scripts/model-catalog-editor/index.html"),
+        ):
+            target = self.checkout / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / relative, target)
+        self.catalog = self.checkout / CATALOG
+        self.original = self.catalog.read_bytes()
+
+    @contextmanager
+    def launch(self):
+        args = [sys.executable, str(self.checkout / LAUNCHER), "--no-open", "--offline"]
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                              cwd=self.home, env=self.env) as process:
+            try:
+                if os.name != "nt":
+                    ready, _, _ = select.select([process.stdout], [], [], 10)
+                    self.assertTrue(ready, "Timed out waiting for the editor URL.")
+                url = process.stdout.readline().strip()
+                if not url:
+                    self.fail(process.stderr.read())
+                self.assertRegex(url, r"^http://127\.0\.0\.1:[1-9][0-9]*$")
+                yield url
+            finally:
+                if process.poll() is None:
+                    if os.name == "nt":
+                        process.terminate()
+                    else:
+                        process.send_signal(signal.SIGINT)
+                try:
+                    _, stderr = process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                    raise
+                if os.name != "nt":
+                    self.assertEqual(process.returncode, 130, stderr)
+
+    def test_help_without_router_and_exit_on_misuse(self):
+        (self.checkout / ROUTER / "scripts/route.py").unlink()
+        for flag, status in (("--help", 0), ("--unexpected", 2)):
+            with self.subTest(flag=flag):
+                result = subprocess.run([sys.executable, str(self.checkout / LAUNCHER), flag],
+                                        cwd=self.home, env=self.env, capture_output=True,
+                                        text=True, timeout=5)
+                self.assertEqual(result.returncode, status)
+                if status == 0:
+                    self.assertIn("--no-open", result.stdout)
+                    self.assertIn("--offline", result.stdout)
+                    self.assertEqual(result.stderr, "")
+        self.assertEqual(list(self.home.iterdir()), [])
+
+    def test_static_and_request_guards(self):
+        with self.launch() as url:
+            status, headers, raw = exchange(url, "/")
+            self.assertEqual(status, 200)
+            self.assertIn(b"Model catalog", raw)
+            self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            token, _ = get_catalog(url)
+            for path in ("/scripts/", "/%2e%2e/catalog.json", "/api/catalog?extra=1"):
+                self.assertEqual(exchange(url, path)[0], 404)
+            for bad in ({"Host": "attacker.example"}, {"Origin": "https://attacker.example"},
+                        {"Origin": "null"}):
+                status, headers, _ = exchange(url, "/api/catalog", headers=bad)
+                self.assertEqual(status, 403)
+                self.assertNotIn("X-Catalog-Token", headers)
+                self.assertNotIn("Access-Control-Allow-Origin", headers)
+            headers = {"Origin": url, "X-Catalog-Token": token, "Content-Type": "application/json"}
+            for bad in ({"Origin": "https://attacker.example"}, {"X-Catalog-Token": "incorrect"},
+                        {"Origin": ""}, {"X-Catalog-Token": ""}):
+                self.assertEqual(exchange(url, "/api/save", "POST", {}, headers | bad)[0], 403)
+            for raw in (b'{"draft": NaN}', b'{"draft":{},"draft":{}}', b'[]', b'{', b'{"x":1e900}',
+                        b'{"x":"\xff"}'):
+                self.assertEqual(exchange(url, "/api/save", "POST", raw, headers, False)[0], 400)
+            self.assertEqual(exchange(url, "/api/save", "POST", b'{}',
+                                      headers | {"Content-Length": str(3 * 1024 * 1024)}, False)[0], 413)
+            self.assertEqual(exchange(url, "/api/save", "POST", {},
+                                      headers | {"Content-Type": "text/plain"})[0], 400)
+            self.assertEqual(exchange(url, "/api/save", "POST", {},
+                                      headers | {"Transfer-Encoding": "chunked"})[0], 400)
+            self.assertEqual(self.catalog.read_bytes(), self.original)
+
+    def test_preview_routes_the_draft_and_save_matches_public_cli(self):
+        with self.launch() as url:
+            token, saved = get_catalog(url)
+            self.assertEqual(saved["revision"], digest(self.original))
+            self.assertFalse(saved["read_only"])
+            self.assertTrue(saved["rubric"])
+            data = saved["catalog"]
+            request = {"task": {"work": "bounded"}}
+            usage = {"input_tokens": 50_000, "output_tokens": 5_000}
+            supplied = {"usage": usage, "request": request}
+            status, _, before = post(url, token, "preview", {"draft": data, **supplied})
+            self.assertEqual(status, 200)
+            chips = data["categories"]["Simple"]["models"]
+            old_primary = before["decision"]["model"]
+            chips.append(chips.pop(next(i for i, chip in enumerate(chips) if chip["id"] == old_primary)))
+            status, _, preview = post(url, token, "preview", {"draft": data, **supplied})
+            self.assertEqual(status, 200)
+            self.assertNotEqual(preview["decision"]["model"], old_primary)
+            self.assertEqual(self.catalog.read_bytes(), self.original)
+            self.assertEqual(set(preview["prices"]), set(data["models"]))
+            status, _, result = post(url, token, "save", {"draft": data, "revision": saved["revision"]})
+            self.assertEqual(status, 200, result)
+            self.assertEqual(result["revision"], digest(self.catalog.read_bytes()))
+            self.assertEqual(result["catalog"], data)
+            cli = subprocess.run([sys.executable, str(self.checkout / ROUTER / "scripts/route.py"),
+                                  "--input", "-"], input=json.dumps({**request, "usage": usage}),
+                                 capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
+            self.assertEqual(json.loads(cli.stdout), preview["decision"])
+
+    def test_two_tabs_stale_save_outside_edit_and_identical_retry(self):
+        self.catalog.chmod(0o640)
+        with self.launch() as url:
+            token, tab_a = get_catalog(url)
+            other_token, tab_b = get_catalog(url)
+            self.assertEqual(token, other_token)
+            data = tab_a["catalog"]
+            model = next(iter(data["models"].values()))
+            model["display_name"] = "Edited"
+            status, _, saved = post(url, token, "save", {"draft": data, "revision": tab_a["revision"]})
+            self.assertEqual(status, 200)
+            self.assertEqual(stat.S_IMODE(self.catalog.stat().st_mode), 0o640)
+            info = self.catalog.stat()
+            self.assertEqual(post(url, token, "save", {"draft": data, "revision": saved["revision"]})[0], 200)
+            self.assertEqual(self.catalog.stat().st_mtime_ns, info.st_mtime_ns)
+            self.assertEqual(self.catalog.stat().st_ino, info.st_ino)
+            changed = self.catalog.read_bytes() + b"\n"
+            self.catalog.write_bytes(changed)
+            for base in (tab_b, saved):
+                status, _, conflict = post(url, token, "save", {"draft": data, "revision": base["revision"]})
+                self.assertEqual(status, 409)
+                self.assertEqual(conflict["revision"], digest(changed))
+                self.assertEqual(conflict["catalog"], data)
+                self.assertEqual(self.catalog.read_bytes(), changed)
+
+    def test_two_processes_have_one_winner(self):
+        with self.launch() as first, self.launch() as second:
+            tokens = [get_catalog(url) for url in (first, second)]
+            self.assertNotEqual(tokens[0][0], tokens[1][0])
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                def save(index, url):
+                    token, snapshot = tokens[index]
+                    next(iter(snapshot["catalog"]["models"].values()))["display_name"] = f"Writer {index}"
+                    return post(url, token, "save", {
+                        "draft": snapshot["catalog"], "revision": snapshot["revision"],
+                    })
+                results = [pool.submit(save, index, url) for index, url in enumerate((first, second))]
+                results = [future.result() for future in results]
+            self.assertCountEqual([result[0] for result in results], [200, 409])
+            self.assertEqual(results[0][2]["revision"], results[1][2]["revision"])
+            self.assertEqual(results[0][2]["revision"], digest(self.catalog.read_bytes()))
+
+    def test_invalid_drafts_and_source_are_read_only(self):
+        with self.launch() as url:
+            token, initial = get_catalog(url)
+            invalid = {**initial["catalog"], "categories": {}}
+            status, _, preview = post(url, token, "preview", {"draft": invalid, "request": {}})
+            self.assertEqual(status, 200)
+            self.assertIsNone(preview["decision"])
+            self.assertIn("categories", [issue["path"] for issue in preview["issues"]])
+            status, _, error = post(url, token, "save", {"draft": invalid, "revision": initial["revision"]})
+            self.assertEqual(status, 422)
+            self.assertEqual(error["issues"], preview["issues"])
+            self.assertEqual(self.catalog.read_bytes(), self.original)
+            self.catalog.write_bytes(b'{"partial":')
+            _, current = get_catalog(url)
+            self.assertTrue(current["read_only"])
+            self.assertIsNone(current["catalog"])
+            self.assertEqual(current["revision"], digest(b'{"partial":'))
+            self.assertEqual(post(url, token, "save", {"draft": initial["catalog"],
+                                                      "revision": current["revision"]})[0], 422)
+            self.assertEqual(self.catalog.read_bytes(), b'{"partial":')
+            self.catalog.write_bytes(self.original)
+            self.assertFalse(get_catalog(url)[1]["read_only"])
+
+    @unittest.skipIf(os.name == "nt", "Symlink fixtures require a POSIX host")
+    def test_symlink_and_nonregular_targets_are_rejected(self):
+        backup = self.home / "original"
+        backup.write_bytes(self.original)
+        with self.launch() as url:
+            token, saved = get_catalog(url)
+            self.catalog.unlink()
+            self.catalog.symlink_to(backup)
+            body = {"draft": saved["catalog"], "revision": saved["revision"]}
+            self.assertEqual(post(url, token, "save", body)[0], 500)
+            self.assertTrue(self.catalog.is_symlink())
+            self.assertEqual(backup.read_bytes(), self.original)
+            self.catalog.unlink()
+            os.mkfifo(self.catalog)
+            self.assertEqual(post(url, token, "save", body)[0], 500)
+            self.assertTrue(stat.S_ISFIFO(self.catalog.lstat().st_mode))
+
+    def test_preferences_are_persistent_and_isolated_from_catalog(self):
+        with self.launch() as url:
+            token, _ = get_catalog(url)
+            status, _, defaults = exchange(url, "/api/preferences")
+            self.assertEqual(status, 200)
+            self.assertEqual(defaults["theme"], "system")
+            prefs = {"theme": "dark", "comparison_mode": "relative", "workload": {"input_tokens": 10}}
+            status, _, saved = post(url, token, "preferences", prefs)
+            self.assertEqual(status, 200)
+            self.assertEqual(saved["workload"], {"input_tokens": 10, "output_tokens": 5_000})
+            self.assertEqual(post(url, token, "preferences", {"catalog": {}})[0], 400)
+            self.assertEqual(post(url, token, "preferences", {"workload": {"input_tokens": -1}})[0], 400)
+        with self.launch() as url:
+            self.assertEqual(exchange(url, "/api/preferences")[2], saved)
+            self.assertEqual(self.catalog.read_bytes(), self.original)
+            self.assertNotIn(token, next(self.home.rglob("preferences.json")).read_text())
+
+    def test_atomic_interruption_and_uncertain_post_replace_state(self):
+        spec = importlib.util.spec_from_file_location("test_editor", self.checkout / LAUNCHER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        editor = module.Editor(module.load_router(), self.home / "state", True)
+        catalog, _ = editor.inspect(self.original, module.date.today())
+        next(iter(catalog["models"].values()))["display_name"] = "Replacement"
+        body = {"draft": catalog, "revision": digest(self.original)}
+        with patch.object(module.os, "fsync", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                editor.save(body, module.date.today())
+        self.assertEqual(self.catalog.read_bytes(), self.original)
+        self.assertEqual(list(self.catalog.parent.glob(".catalog.json.*")), [])
+        with patch.object(module, "sync_directory", side_effect=OSError("simulated sync failure")):
+            with self.assertRaises(module.RequestError) as failure:
+                editor.save(body, module.date.today())
+        self.assertEqual(failure.exception.status, 500)
+        self.assertEqual(failure.exception.body["catalog"], catalog)
+        current = self.catalog.read_bytes()
+        self.assertEqual(failure.exception.body["revision"], digest(current))
+        body["revision"] = digest(current)
+        self.assertEqual(editor.save(body, module.date.today())["revision"], digest(current))
+        self.assertEqual(list(self.catalog.parent.glob(".catalog.json.*")), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
