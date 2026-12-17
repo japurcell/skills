@@ -131,6 +131,7 @@ class TestTestAll(unittest.TestCase):
         self.assertEqual(len(commands), len(expected))
         self.assertIn(["python3", "scripts/tests/installers/test-codex-agents.py"], commands)
         self.assertIn(["python3", "scripts/tests/tooling/test_catalog_contract.py"], commands)
+        self.assertIn(["python3", "scripts/tests/tooling/test_model_catalog_editor.py"], commands)
 
     def test_missing_dependencies_fail_before_any_suite_runs(self):
         root, env = self.fixture()

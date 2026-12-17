@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Model catalog</title>
+</head>
+<body>
+  <main>
+    <h1>Model catalog</h1>
+    <p id="status" role="status">Loading the repository catalog…</p>
+    <div id="categories"></div>
+  </main>
+  <script nonce="__EDITOR_SCRIPT_NONCE__">
+    const status = document.querySelector("#status");
+    const board = document.querySelector("#categories");
+
+    async function render() {
+      const response = await fetch("/api/catalog");
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error);
+      if (result.read_only) {
+        status.textContent = "Repair the catalog on disk, then reload.";
+        const issues = document.createElement("ul");
+        for (const issue of result.issues) {
+          const item = document.createElement("li");
+          item.textContent = [issue.path, issue.message].filter(Boolean).join(": ");
+          issues.append(item);
+        }
+        board.append(issues);
+        return;
+      }
+      const { models, categories } = result.catalog;
+      const assigned = new Set();
+      function renderCategory(name, ids) {
+        const heading = document.createElement("h2");
+        heading.textContent = name;
+        const list = document.createElement("ul");
+        for (const id of ids) {
+          const item = document.createElement("li");
+          item.textContent = models[id].display_name;
+          list.append(item);
+        }
+        board.append(heading, list);
+      }
+      for (const name of ["Premium", "Hard", "Normal", "Simple"]) {
+        const ids = categories[name].models.map(chip => chip.id);
+        ids.forEach(id => assigned.add(id));
+        renderCategory(name, ids);
+      }
+      renderCategory("Not assigned", Object.keys(models).filter(id => !assigned.has(id)));
+      status.textContent = "Loaded the repository catalog.";
+    }
+
+    render().catch(error => {
+      status.textContent = error.message;
+    });
+  </script>
+</body>
+</html>
