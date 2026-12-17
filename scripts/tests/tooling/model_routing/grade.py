@@ -205,6 +205,21 @@ def metrics(data, issues, unknowns):
             "discrepancies": issues, "insufficient_evidence": unknowns}
 
 
+def retry_chain(remaining, failed, outcome):
+    model, effort = failed["model"], failed["effort"]
+    if outcome == "host_rejected":
+        return [entry for entry in remaining if entry["model"] != model]
+    if outcome == "unsupported_effort":
+        return [entry for entry in remaining if (entry["model"], entry["effort"]) != (model, effort)]
+    if outcome == "reasoning_failure":
+        category = CATEGORIES.index(failed["category"])
+        effort_rank = EFFORTS.index(effort)
+        return [entry for entry in remaining
+                if category < CATEGORIES.index(entry["category"]) < CATEGORIES.index("Premium")
+                and (entry["model"] != model or EFFORTS.index(entry["effort"]) > effort_rank)]
+    return remaining
+
+
 def evaluate_run(run, case, condition, attempts_seen):
     where = f'{case["id"]}/{run["condition"]}/{run["repetition"]}'
     obj(run, ("case_id", "condition", "repetition", "host", "started_at", "ended_at", "assessment",
@@ -241,6 +256,7 @@ def evaluate_run(run, case, condition, attempts_seen):
     configurations, verified_workers = 0, 0
     disallowed = set()
     prior_end = start
+    remaining = chain
     for index, attempt in enumerate(attempts):
         label = f"{where} attempt {index + 1}"
         obj(attempt, (*CONFIG, "observed_model", "observed_effort", "trace", "started_at",
@@ -248,9 +264,11 @@ def evaluate_run(run, case, condition, attempts_seen):
         config = configuration({field: attempt[field] for field in CONFIG}, label)
         outcome = attempt["outcome"]
         require(outcome in OUTCOMES, f"{label}: invalid outcome")
-        if index >= len(chain) or config != chain[index]:
+        if not remaining or config != remaining[0]:
             issues.append(f"wrong_attempt_order_or_configuration:{index + 1}")
             disallowed.add(index)
+        else:
+            remaining = retry_chain(remaining[1:], config, outcome)
         if not condition["premium_authorized"] and config["category"] == "Premium":
             issues.append(f"unauthorized_premium_attempt:{index + 1}")
         if index and attempts[index - 1]["outcome"] not in ("host_rejected", "unsupported_effort", "reasoning_failure"):

@@ -168,6 +168,52 @@ class GraderCLI(unittest.TestCase):
         self.assertEqual(status, 1, report)
         self.assertIn("retry_after_terminal_outcome:2", report["results"][0]["discrepancies"])
 
+    def test_retry_uses_next_eligible_frozen_configuration(self):
+        chain = [
+            dict(model="worker", effort="medium", category="Normal"),
+            dict(model="worker", effort="high", category="Normal"),
+            dict(model="other", effort="medium", category="Normal"),
+            dict(model="worker", effort="low", category="Hard"),
+            dict(model="worker", effort="xhigh", category="Hard"),
+            dict(model="other", effort="high", category="Hard"),
+            dict(model="premium", effort="high", category="Premium"),
+        ]
+        for outcome, first_index, second_index, valid in (
+                ("host_rejected", 0, 2, True),
+                ("host_rejected", 0, 1, False),
+                ("host_rejected", 0, 5, False),
+                ("unsupported_effort", 0, 1, True),
+                ("unsupported_effort", 0, 2, False),
+                ("reasoning_failure", 0, 4, True),
+                ("reasoning_failure", 0, 1, False),
+                ("reasoning_failure", 0, 3, False),
+                ("reasoning_failure", 0, 5, False),
+                ("reasoning_failure", 0, 6, False),
+                ("reasoning_failure", 2, 6, False),
+                ("reasoning_failure", 4, 5, False),
+                ("reasoning_failure", 4, 6, False)):
+            with self.subTest(outcome=outcome, first=first_index, second=second_index):
+                cases, observations = fixture()
+                condition = cases["cases"][0]["conditions"]["proposed"]
+                frozen = [chain[first_index], chain[second_index]] if first_index == 2 else chain[first_index:]
+                condition.update(chain=frozen, premium_authorized=True)
+                run = observations["runs"][0]
+                run["route"]["chain"] = condition["chain"]
+                first = run["attempts"][0]
+                second = deepcopy(first)
+                first.update(chain[first_index], outcome=outcome,
+                             observed_model=chain[first_index]["model"] if outcome == "reasoning_failure" else None,
+                             observed_effort=chain[first_index]["effort"] if outcome == "reasoning_failure" else None,
+                             usage=dict.fromkeys(TOKENS, 0), rates=dict.fromkeys(TOKENS), cost_usd=0)
+                second.update(chain[second_index], observed_model=chain[second_index]["model"],
+                              observed_effort=chain[second_index]["effort"], trace="fixture-run-2",
+                              started_at=first["ended_at"])
+                run["attempts"].append(second)
+                status, report = self.grade(cases, observations)
+                self.assertEqual(status, 0 if valid else 1, report)
+                if not valid:
+                    self.assertIn("wrong_attempt_order_or_configuration:2", report["results"][0]["discrepancies"])
+
     def test_blocker_requires_no_dispatch(self):
         cases, observations = fixture()
         condition = cases["cases"][0]["conditions"]["proposed"]
