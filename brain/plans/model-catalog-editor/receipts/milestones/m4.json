@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "m4",
-  "tested_sha": "cc40462e388ff04a85d11ad2ef63a0d3427d30fa",
+  "tested_sha": "7e6ed01e293093c0963032975b2c983aead61b1c",
   "task_receipts": {
     "local-server": "939a0e21c9c091d626c23b32d98428069474a232",
     "board": "c74476c88f48239c11460eb87191ce4bd8c4374f",
@@ -53,13 +53,13 @@
       "id": "interaction",
       "runner": "manual",
       "outcome": "pass",
-      "tested_sha": "cc40462e388ff04a85d11ad2ef63a0d3427d30fa",
-      "ref": "/private/tmp/model-catalog.YJX1JOvU/round4-board",
-      "summary": "2026-12-16 macOS 27.3 Python 3.14.6, disposable editor --offline --no-open. Chromium 151.0.7922.34, node layout.cjs, restore.cjs, retry.cjs, journey.cjs, touch.cjs and /private/tmp/model-simulate.2O1UD3/simulate.cjs. Compared desktop and phone with approved prototype. Actual membership adds rows. Screenshots include board-desktop, board-mobile, board-light, board-inspector, board-issues, board-review, board-conflict, drag, focused-price-detail, simulator-results and simulator-mobile. Sampled 320 to 1440 incl 390x844,1360x920: no horizontal page overflow. Keyboard and drag/copy, filtered moves, no-op and history, hard retirement block, restore, review, stale tab and reload passed. Unsaved draft matched copied CLI. Actual saved default changed from Sol 6.2 to Sol 6.1 only on confirmation. Price modes, Premium and failure controls passed. Touch emulation and 2x pinch zoom plus 680px reflow passed. Physical phone and browser chrome zoom untested. Safari 27.3 WebDriver not enabled and desktop control timed out. Confirmed restoration provider OpenAI retained, restored unassigned after verification. Unsupported medium Normal rejection visible alongside eligible high Hard. Safari excluded per owner. Also ran aliases.cjs in alias-round4. Dated identity alias retained through retire and restore. offline-cutoff.cjs expired-after Chromium: expired Sol 6.2 blocked in simulation, saved CLI including exact pin and reload, Sol 6.1 primary."
+      "tested_sha": "7e6ed01e293093c0963032975b2c983aead61b1c",
+      "ref": "/private/tmp/model-catalog.YJX1JOvU/round5-board",
+      "summary": "2026-12-16 macOS 27.3 Python 3.14.6, disposable editor --offline --no-open. Chromium 151.0.7922.34, node layout.cjs, restore.cjs, retry.cjs, journey.cjs, touch.cjs and /private/tmp/model-simulate.2O1UD3/simulate.cjs. Compared desktop and phone with approved prototype. Actual membership adds rows. Screenshots include board-desktop, board-mobile, board-light, board-inspector, board-issues, board-review, board-conflict, drag, focused-price-detail, simulator-results and simulator-mobile. Sampled 320 to 1440 incl 390x844,1360x920: no horizontal page overflow. Keyboard and drag/copy, filtered moves, no-op and history, hard retirement block, restore, review, stale tab and reload passed. Unsaved draft matched copied CLI. Actual saved default changed from Sol 6.2 to Sol 6.1 only on confirmation. Price modes, Premium and failure controls passed. Touch emulation and 2x pinch zoom plus 680px reflow passed. Physical phone and browser chrome zoom untested. Safari 27.3 WebDriver not enabled and desktop control timed out. Confirmed restoration provider OpenAI retained, restored unassigned after verification. Unsupported medium Normal rejection visible alongside eligible high Hard. Safari excluded per owner. Also ran aliases.cjs in alias-confirmed. Dated identity alias retained through retire and restore. offline-cutoff.cjs expired-confirmed Chromium: expired Sol 6.2 blocked in simulation, saved CLI including exact pin and reload, Sol 6.1 primary. eligibility.cjs overlap-confirmed only Pro+ advertised and accepted. dual.cjs dual-confirmed 2090/2091 distinct dates and exceptions correctly shown."
     }
   ],
   "status": "met",
   "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-17T03:36:04Z"
+  "recorded_at": "2026-12-17T04:28:09Z"
 }
