@@ -2,7 +2,7 @@
 name: code-review-biaxis
 description: Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes - Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to "review since X".
 argument-hint: "<fixed-point> [<spec-path>]"
-compatibility: Requires parallel subagent dispatch.
+compatibility: Requires background,parallel subagent dispatch.
 ---
 
 Two-axis review of a precisely pinned source range:
@@ -10,7 +10,7 @@ Two-axis review of a precisely pinned source range:
 - **Standards**: does the code conform to this repo's documented coding standards?
 - **Spec**: does the code faithfully implement the originating issue / spec?
 
-Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
+Both axes run as **background parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
 
 ## Process
 
@@ -56,7 +56,7 @@ Each smell reads _what it is_ → _how to fix_; match it against the diff:
 
 ### 4. Spawn both sub-agents in parallel
 
-Issue both sub-agent calls together, in the foreground, and aggregate the reports they return.
+Issue both sub-agent calls together, in background mode, and aggregate the reports they return.
 
 **Standards sub-agent prompt** should include:
 
