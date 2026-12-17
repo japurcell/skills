@@ -28,13 +28,13 @@
         <button id="add"><span aria-hidden="true">＋</span> Add model</button>
         <div class="modes" role="group" aria-label="Price comparison">
           <button data-mode="rates" aria-pressed="true">Rates</button>
-          <button data-mode="estimate" aria-pressed="false" disabled>Estimate</button>
-          <button data-mode="relative" aria-pressed="false" disabled>Relative</button>
+          <button data-mode="estimate" aria-pressed="false">Estimate</button>
+          <button data-mode="relative" aria-pressed="false">Relative</button>
         </div>
         <button id="simulate" disabled><span aria-hidden="true">▷</span> Simulate<span class="wide"> route</span></button>
       </div>
       <div id="filters" class="filters" hidden></div>
-      <div class="legend" id="legend" hidden><span class="wide">⠿ Drag to move or reorder. <kbd id="copy-key">⌥</kbd> drag to copy. Click a model to edit.</span><span>★ Primary <span class="dot">·</span> Input / output per 1M tokens · USD</span></div>
+      <div class="legend" id="legend" hidden><span class="wide">⠿ Drag to move or reorder. <kbd id="copy-key">⌥</kbd> drag to copy. Click a model to edit.</span><span>★ Primary <span class="dot">·</span> <span id="price-legend">Input / output per 1M tokens · USD</span></span><button id="workload" hidden>Workload</button></div>
       <div id="categories"></div>
       <footer>
         <div><button id="issues" class="plain" hidden></button><span id="status">Loading the repository catalog…</span></div>
