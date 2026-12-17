@@ -148,6 +148,68 @@ class GraderCLI(unittest.TestCase):
         self.assertEqual(report["aggregate"]["verified_task_successes"], 0)
         self.assertEqual(report["aggregate"]["verified_workers"], 1)
 
+    def test_token_totals_preserve_unknown_fields_across_retries_and_runs(self):
+        cases, observations = fixture()
+        run = observations["runs"][0]
+        attempt = run["attempts"][0]
+        attempt["usage"]["output_tokens"] = None
+        attempt["cost_usd"] = run["total_cost_usd"] = None
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertIsNone(report["results"][0]["tokens"]["output_tokens"])
+        self.assertIsNone(report["conditions"]["proposed"]["reported_tokens"]["output_tokens"])
+        self.assertIsNone(report["aggregate"]["reported_tokens"]["output_tokens"])
+
+        first = deepcopy(attempt)
+        first.update(outcome="host_rejected", observed_model=None, observed_effort=None,
+                     usage=dict.fromkeys(TOKENS, 0), rates=dict.fromkeys(TOKENS))
+        first["usage"]["output_tokens"] = None
+        attempt.update(run["route"]["chain"][1], observed_model="fixture-balanced",
+                       observed_effort="medium", trace="fixture-run-2", started_at=first["ended_at"],
+                       cost_usd=0.00133)
+        attempt["usage"]["output_tokens"] = 100
+        run["attempts"].insert(0, first)
+
+        conditions = cases["cases"][0]["conditions"]
+        conditions["proposed"]["repetitions"] = 2
+        measured = deepcopy(run)
+        measured.update(repetition=2, attempts=[deepcopy(first)], total_cost_usd=0.00867)
+        measured["attempts"][0].update(observed_model="fixture-fast", observed_effort="low",
+                                       outcome="completed", trace="fixture-run-3",
+                                       usage=dict.fromkeys(TOKENS, 0), cost_usd=0)
+        conditions["control"] = deepcopy(conditions["proposed"])
+        conditions["control"]["repetitions"] = 1
+        control = deepcopy(measured)
+        control.update(condition="control", repetition=1)
+        control["attempts"][0]["trace"] = "fixture-run-4"
+        observations["runs"].extend((measured, control))
+
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        expected = dict(zip(TOKENS, (1000, 100, 10, None)))
+        self.assertEqual(report["results"][0]["tokens"], expected)
+        self.assertEqual(report["results"][1]["tokens"], dict.fromkeys(TOKENS, 0))
+        self.assertEqual(report["conditions"]["proposed"]["reported_tokens"], expected)
+        self.assertEqual(report["conditions"]["control"]["reported_tokens"], dict.fromkeys(TOKENS, 0))
+        self.assertEqual(report["aggregate"]["reported_tokens"], expected)
+        self.assertIsNone(report["aggregate"]["cost_per_accepted_task_usd"])
+
+    def test_token_totals_distinguish_blocked_runs_from_missing_attempts(self):
+        cases, observations = fixture()
+        run = observations["runs"][0]
+        run.update(attempts=[], total_cost_usd=0.00867)
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 2, report)
+        self.assertEqual(report["aggregate"]["reported_tokens"], dict.fromkeys(TOKENS))
+        self.assertIn("missing_attempts", report["results"][0]["insufficient_evidence"])
+
+        route = {"chain": [], "blockers": ["environment_repair_required"]}
+        run["route"] = route
+        cases["cases"][0]["conditions"]["proposed"].update(route)
+        status, report = self.grade(cases, observations)
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report["aggregate"]["reported_tokens"], dict.fromkeys(TOKENS, 0))
+
     def test_host_rejection_then_verified_fallback(self):
         cases, observations = fixture()
         run = observations["runs"][0]

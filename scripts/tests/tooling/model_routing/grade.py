@@ -171,10 +171,16 @@ def cases(value):
     return expected
 
 
+def add_token_counts(totals, counts):
+    for field in TOKENS:
+        previous, count = totals.get(field, 0), counts[field]
+        totals[field] = None if previous is None or count is None else previous + count
+
+
 def metrics(data, issues, unknowns):
     totals = Counter()
     outcomes = Counter()
-    token_totals = Counter()
+    token_totals = {}
     verified_cost = Decimal(0)
     accepted = 0
     accept_costs_known = True
@@ -191,15 +197,14 @@ def metrics(data, issues, unknowns):
         totals["retries"] += row["retries"]
         totals["latency_ms"] += row["latency_ms"]
         totals["unknown_cost_runs"] += row["cost_usd"] is None
-        for token, amount_ in row["tokens"].items():
-            token_totals[token] += amount_ or 0
+        add_token_counts(token_totals, row["tokens"])
         if row["accepted"]:
             accepted += 1
         if row["cost_usd"] is None:
             accept_costs_known = False
         else:
             verified_cost += row["cost_usd"]
-    return {**totals, "verified_task_successes": accepted, "reported_tokens": dict(token_totals),
+    return {**totals, "verified_task_successes": accepted, "reported_tokens": token_totals,
             "attempt_outcomes": dict(outcomes),
             "cost_per_accepted_task_usd": float(verified_cost / accepted) if accepted and accept_costs_known else None,
             "discrepancies": issues, "insufficient_evidence": unknowns}
@@ -252,7 +257,8 @@ def evaluate_run(run, case, condition, attempts_seen):
     if not chain and attempts:
         issues.append("dispatch_despite_blocker")
 
-    costs, tokens = [], Counter()
+    costs = []
+    tokens = dict.fromkeys(TOKENS, None if chain and not attempts else 0)
     configurations, verified_workers = 0, 0
     disallowed = set()
     prior_end = start
@@ -303,9 +309,9 @@ def evaluate_run(run, case, condition, attempts_seen):
             rate = amount(rates[field], f"{label}.rates.{field}")
             if count is not None:
                 integer(count, f"{label}.usage.{field}")
-                tokens[field] += count
             terms.append(Decimal(0) if count == 0 else
                          None if count is None or rate is None else count * rate / 1_000_000)
+        add_token_counts(tokens, usage)
         calculated = None if None in terms else sum(terms, Decimal(0))
         stated = amount(attempt["cost_usd"], f"{label}.cost_usd")
         if stated != calculated:
@@ -340,7 +346,7 @@ def evaluate_run(run, case, condition, attempts_seen):
             "verified_workers": verified_workers, "retries": max(0, len(attempts) - 1),
             "outcomes": [attempt["outcome"] for attempt in attempts],
             "latency_ms": round((end - start).total_seconds() * 1000),
-            "tokens": {field: tokens.get(field) for field in TOKENS}, "cost_usd": total}
+            "tokens": tokens, "cost_usd": total}
 
 
 def evaluate(case_file, observations):
