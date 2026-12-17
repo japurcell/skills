@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "milestone",
   "milestone_id": "m2",
-  "tested_sha": "53ffed9347d1bfeabd381995938e8fc845c4ee68",
+  "tested_sha": "c936851a34e8977c0dce27eee289c9511fe53b09",
   "task_receipts": {
     "candidate": "5ba5953c33ae51b75de3bf7590ff4008821b4799",
     "compare": "ec1b9f53a27565cfb5cf09f018c56255577e04f1"
@@ -60,5 +60,5 @@
   "status": "met",
   "pending_checks": [],
   "failed_checks": [],
-  "recorded_at": "2026-12-17T00:06:20Z"
+  "recorded_at": "2026-12-17T00:27:19Z"
 }
