@@ -96,12 +96,63 @@ def exact_model(model, effort=None):
 
 
 class RouterCliTests(unittest.TestCase):
+    def test_cutoffs_apply_to_automatic_routes_and_exact_pins(self):
+        spec = spec_from_file_location("router", ROUTE)
+        router = module_from_spec(spec)
+        spec.loader.exec_module(router)
+        today = date(2026, 12, 16)
+        catalog = router._valid_catalog(today)
+        for model_id, qualified_plan in (
+            ("claude-sonnet-4.6", "annual-copilot-pro"),
+            ("claude-opus-4.8", "annual-copilot-pro-plus"),
+        ):
+            for plan in (None, "copilot-pro-plus", qualified_plan):
+                constraints = exact_model(model_id)
+                if plan is not None:
+                    constraints["plan"] = plan
+                result = router.decide(catalog, {"constraints": constraints}, today)
+                self.assertEqual(result["route_available"], plan == qualified_plan, (model_id, plan))
+
+        model_id = "gpt-6.2-sol"
+        model = catalog["models"][model_id]
+        model["eligibility"] = {
+            "retired_for_most_users_on": "2026-12-16",
+            "plan_any_of": ["copilot-pro-plus", "annual-copilot-pro-plus"],
+        }
+        model["effort_eligibility"] = {}
+        for constraints in ({"models": [model_id]}, exact_model(model_id)):
+            for plan in (None, "copilot-pro-plus", "annual-copilot-pro-plus"):
+                request = {"task": {"work": "coding"}, "constraints": dict(constraints)}
+                if plan is not None:
+                    request["constraints"]["plan"] = plan
+                self.assertTrue(router.decide(catalog, request, date(2026, 12, 15))["route_available"])
+                for when in (today, date(2026, 12, 17)):
+                    with self.subTest(constraints=constraints, plan=plan, when=when):
+                        result = router.decide(catalog, request, when)
+                        self.assertFalse(result["route_available"])
+                        self.assertIn(["retirement_cutoff_reached"],
+                                      [item["codes"] for item in result["diagnostics"]["rejections"]])
+
+        model["eligibility"]["retirement_exception_plans"] = ["annual-copilot-pro-plus"]
+        model["effort_eligibility"]["high"] = {"retired_for_most_users_on": "2026-12-15"}
+        request = {"constraints": {**exact_model(model_id, "medium"), "plan": "annual-copilot-pro-plus"}}
+        self.assertTrue(router.decide(catalog, request, today)["route_available"])
+        request["constraints"]["efforts"] = ["high"]
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+        model["effort_eligibility"]["high"]["retirement_exception_plans"] = ["copilot-pro-plus"]
+        request["constraints"]["plan"] = "copilot-pro-plus"
+        self.assertFalse(router.decide(catalog, request, today)["route_available"])
+
     def test_rejection_collector_explains_skipped_chips_on_success(self):
         spec = spec_from_file_location("router", ROUTE)
         router = module_from_spec(spec)
         spec.loader.exec_module(router)
         today = date.today()
         catalog = router._valid_catalog(today)
+        catalog["categories"]["Normal"]["models"] = [
+            {"id": "gpt-6.2-sol", "effort": "medium"}, {"id": "gpt-6.1-sol", "effort": "medium"},
+        ]
+        catalog["categories"]["Hard"]["models"] = [{"id": "gpt-6.2-sol", "effort": "high"}]
         request = {
             "task": {"previous_category": "Normal", "failed_model": "gpt-6.2-sol",
                      "failed_effort": "medium", "failure": {"unsupported_effort": True}},

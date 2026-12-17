@@ -33,7 +33,7 @@ FAMILY_POLICIES = {
     "gpt-*-astra*": "explicit_only",
 }
 RATE_FIELDS = ("input", "cached_input", "cache_write", "output")
-ELIGIBILITY_LISTS = ("plan_any_of", "surface_any_of")
+ELIGIBILITY_LISTS = ("plan_any_of", "surface_any_of", "retirement_exception_plans")
 ELIGIBILITY_FLAGS = (
     "special_retention_confirmation_required", "enterprise_default_enabled",
     "enterprise_admin_enablement_required",
@@ -232,6 +232,8 @@ def _check_eligibility(value, path, issues):
     for key, item in value.items():
         if key in ELIGIBILITY_LISTS:
             valid = isinstance(item, list) and bool(item) and all(map(_nonblank, item))
+            if key == "retirement_exception_plans":
+                valid = valid and _iso(value.get("retired_for_most_users_on"))
         elif key in ELIGIBILITY_FLAGS:
             valid = isinstance(item, bool)
         elif key == "retired_for_most_users_on":
@@ -541,7 +543,11 @@ def _restrictions(model, effort):
     return {**model["eligibility"], **model["effort_eligibility"].get(effort, {})}
 
 
-def _eligible(restrictions, constraints):
+def _eligible(restrictions, constraints, today):
+    cutoff = restrictions.get("retired_for_most_users_on")
+    if (cutoff and today >= date.fromisoformat(cutoff) and
+            constraints.get("plan") not in restrictions.get("retirement_exception_plans", ())):
+        return "retirement_cutoff_reached"
     for required, actual in (("plan_any_of", "plan"), ("surface_any_of", "surface")):
         if required in restrictions and actual in constraints and constraints[actual] not in restrictions[required]:
             return f"{actual}_mismatch"
@@ -642,7 +648,9 @@ def _attempts(catalog, candidates, constraints, task, usage, today, reject):
                 reject(model_id, "failed_effort", category, [effort])
                 continue
             restrictions = _restrictions(model, effort)
-            code = _eligible(restrictions, constraints)
+            code = _eligible(model["eligibility"], constraints, today) or _eligible(
+                model["effort_eligibility"].get(effort, {}), constraints, today
+            )
             if code:
                 reject(model_id, code, category, [effort])
                 continue

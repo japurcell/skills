@@ -54,6 +54,13 @@ class TestCatalogCLI(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(json.loads(result.stdout), {"valid": True, "errors": []})
 
+    def test_retirement_exception_requires_cutoff_in_same_scope(self):
+        model = self.data["models"]["gpt-6.2-sol"]
+        model["eligibility"]["retired_for_most_users_on"] = "2026-12-16"
+        model["effort_eligibility"]["high"] = {"retirement_exception_plans": ["annual-copilot-pro-plus"]}
+        self.assert_invalid("invalid_eligibility",
+                            "models.gpt-6.2-sol.effort_eligibility.high.retirement_exception_plans")
+
     def test_duplicate_membership_fails_closed(self):
         self.hard[:] = [{"id": "gpt-6.2-sol", "effort": "high"}]
         self.write_catalog()

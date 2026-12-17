@@ -584,6 +584,10 @@
           "annual-copilot-pro-plus"
         ],
         "retired_for_most_users_on": "2026-09-01",
+        "retirement_exception_plans": [
+          "annual-copilot-pro",
+          "annual-copilot-pro-plus"
+        ],
         "surface_any_of": [
           "github.com",
           "copilot-cli",
@@ -1012,7 +1016,10 @@
         "plan_any_of": [
           "annual-copilot-pro-plus"
         ],
-        "retired_for_most_users_on": "2026-11-16"
+        "retired_for_most_users_on": "2026-11-16",
+        "retirement_exception_plans": [
+          "annual-copilot-pro-plus"
+        ]
       },
       "effort_eligibility": {},
       "efforts": [
