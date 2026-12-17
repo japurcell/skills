@@ -69,7 +69,7 @@ class EditorTest(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home),
                     "PYTHONDONTWRITEBYTECODE": "1"}
         for relative in (
-            LAUNCHER, ROUTER / "scripts/route.py", CATALOG,
+            LAUNCHER, ROUTER / "scripts/route.py", CATALOG, Path("scripts/catalog_updates.py"),
             *(path.relative_to(ROOT) for path in (ROOT / "scripts/model-catalog-editor").rglob("*")
               if path.is_file()),
         ):
@@ -107,6 +107,51 @@ class EditorTest(unittest.TestCase):
                     raise
                 if os.name != "nt":
                     self.assertEqual(process.returncode, 130, stderr)
+
+    def test_offline_updates_compare_dismiss_revisit_and_never_save(self):
+        import copy
+        from datetime import datetime, timezone
+
+        fixtures = json.loads((ROOT / "scripts/tests/tooling/catalog_sources/fixtures.json").read_text())
+        spec = importlib.util.spec_from_file_location("test_update_editor", self.checkout / LAUNCHER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        editor = module.Editor(module.load_router(), self.checkout / "state", True)
+        editor.discovery.write_local(editor.update_cache / "pricing.json", {
+            "markdown": fixtures["pricing"], "content_hash": digest(fixtures["pricing"].encode()),
+            "status": "current", "stale": False, "verified_at": datetime.now(timezone.utc).isoformat(),
+        })
+        with self.launch() as url:
+            token, data = get_catalog(url)
+            status, _, cached = exchange(url, "/api/updates")
+            self.assertEqual(status, 200)
+            self.assertTrue(cached["offline"])
+            self.assertFalse(cached["checking"])
+            self.assertEqual(cached["sources"]["pricing"]["status"], "unchecked")
+            self.assertEqual(post(url, token, "updates", {"action": "refresh"})[0], 200)
+            arguments = {"action": "compare", "base": data["catalog"], "draft": copy.deepcopy(data["catalog"])}
+            self.assertEqual(post(url, token, "updates", arguments)[2]["suggestions"], [])
+
+            # The child server hashes its checkout path for local state.
+            checkout_key = hashlib.sha256(os.fsencode(editor.catalog.parents[4])).hexdigest()
+            state = self.home / ("Library/Application Support" if sys.platform == "darwin" else
+                                 "AppData/Local" if os.name == "nt" else ".local/state")
+            state = state / "model-catalog-editor" / checkout_key / "updates"
+            state.mkdir(parents=True)
+            shutil.copy2(editor.update_cache / "pricing.json", state / "pricing.json")
+            status, _, result = post(url, token, "updates", arguments)
+            self.assertEqual(status, 200)
+            update = next(item for item in result["suggestions"] if item["model_id"] == "gpt-6-luna")
+            self.assertTrue(update["preselected"])
+            action = {"fingerprints": [update["fingerprint"]]}
+            self.assertEqual(post(url, token, "updates", {"action": "dismiss", **action})[0], 200)
+            self.assertTrue(post(url, token, "updates", arguments)[2]["suggestions"][0]["dismissed"])
+            self.assertEqual(post(url, token, "updates", {"action": "revisit", **action})[0], 200)
+            arguments["draft"]["models"]["gpt-6-luna"]["rates"][0]["output"] = 9
+            conflict = post(url, token, "updates", arguments)[2]["suggestions"][0]
+            self.assertEqual(conflict["confidence"], "conflict")
+            self.assertIsNone(conflict["action"])
+        self.assertEqual(self.catalog.read_bytes(), self.original)
 
     def test_help_without_router_and_exit_on_misuse(self):
         (self.checkout / ROUTER / "scripts/route.py").unlink()

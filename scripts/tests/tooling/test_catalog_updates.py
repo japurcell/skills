@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Offline parser, discovery, and rate-boundary checks."""
+from copy import deepcopy
+from datetime import date, datetime, timedelta, timezone
+import importlib.util
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[3]
+FIXTURES = json.loads(Path(__file__).with_name("catalog_sources").joinpath("fixtures.json").read_text())
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+updates = load("updates", "scripts/catalog_updates.py")
+router = load("router", "skills/default/subagent-model-router/scripts/route.py")
+WHEN = datetime(2027, 5, 17, tzinfo=timezone.utc)
+
+
+class UpdatesTest(unittest.TestCase):
+    def test_named_sections_columns_escaped_pipe_and_footnotes(self):
+        models = updates.parse_article("model_catalog", FIXTURES["model_catalog"])
+        self.assertEqual(models["surfaces"][0]["copilot cli"].strip(), "Included")
+        self.assertEqual(models["models"][1]["qualifiers"], ["Available with explicit access."])
+        self.assertEqual(models["retirements"][0]["suggested alternative"], "Next Luna")
+        comparison = updates.parse_article("comparison", FIXTURES["comparison"])
+        self.assertEqual(comparison["models"][0]["excels at (primary use case)"], "Coding | writing")
+        self.assertEqual(updates.parse_article("comparison", FIXTURES["comparison"].replace("###", "##")), comparison)
+
+    def test_pricing_modes_and_currency_validation(self):
+        markdown = FIXTURES["pricing"]
+        facts = updates.parse_article("pricing", markdown)
+        luna, _, flash = facts["models"]
+        self.assertEqual(luna["rates"][1]["condition"], ">272K")
+        self.assertEqual(luna["rates"][0]["output"], 0.60)
+        workload = {"input_tokens": 1, "output_tokens": 1}
+        before = WHEN.date() - timedelta(days=1)
+        self.assertEqual(router.quote(flash, workload, before)["rate"]["input"], 0.05)
+        self.assertEqual(router.quote(flash, workload, WHEN.date())["rate"]["input"], 0.10)
+        unknown = updates.parse_article("pricing", markdown.split(" Starting May")[0] + "\n")["models"][-1]
+        self.assertIsNone(router.quote(unknown, workload, WHEN.date())["rate"])
+        until = markdown.replace("until May 17", "through May 16")
+        inclusive = updates.parse_article("pricing", until)["models"][-1]
+        self.assertEqual(router.quote(inclusive, workload, before)["rate"]["input"], 0.05)
+        for broken in (markdown.replace("USD", "EUR"), markdown.replace("$0.75", "€0.75"),
+                       markdown.replace("| $0.125 |", "|"), markdown.replace("≤ 272K", "about 272K")):
+            with self.assertRaisesRegex(ValueError, "pricing: .*"):
+                updates.parse_article("pricing", broken)
+
+    def test_partial_fetch_keeps_good_snapshot_and_skips_recent_rechecks(self):
+        with TemporaryDirectory() as directory:
+            cache = Path(directory)
+            self.assertTrue(all(row["status"] == "unchecked" for row in updates.source_status(cache).values()))
+
+            def fetch(source, previous, force):
+                self.assertTrue(force)
+                if source == "comparison":
+                    raise OSError("offline")
+                return FIXTURES[source].encode(), {"etag": "test"}
+
+            with patch.object(updates, "fetch", side_effect=fetch):
+                result = updates.refresh(cache, WHEN, True)
+            self.assertTrue(result["comparison"]["stale"])
+            original = result["pricing"]
+            self.assertEqual(original["status"], "current")
+            with patch.object(updates, "fetch", return_value=(b"broken", {})) as fetch:
+                updates.refresh(cache, WHEN + timedelta(minutes=1), False)
+                fetch.assert_not_called()
+                result = updates.refresh(cache, WHEN + timedelta(minutes=1), True)
+                self.assertEqual(fetch.call_count, 3)
+            self.assertEqual(result["pricing"]["content_hash"], original["content_hash"])
+            self.assertEqual(result["pricing"]["facts"], original["facts"])
+            self.assertEqual(result["pricing"]["verified_at"], original["verified_at"])
+            self.assertTrue(result["pricing"]["stale"])
+
+    def test_corrupt_cache_keeps_catalog_discovery_available(self):
+        with TemporaryDirectory() as directory:
+            cache = Path(directory)
+            updates.write_local(cache / "pricing.json", {"checked_at": "bad", "facts": {"models": None}})
+            self.assertEqual(updates.source_status(cache)["pricing"]["status"], "unchecked")
+            updates.write_local(cache / "pricing.json", {
+                "checked_at": WHEN.isoformat(), "markdown": FIXTURES["pricing"], "content_hash": "wrong",
+            })
+            self.assertEqual(updates.source_status(cache)["pricing"]["status"], "unchecked")
+
+    def test_304_retains_hash_and_reverifies(self):
+        with TemporaryDirectory() as directory:
+            cache = Path(directory)
+            with patch.object(updates, "fetch", side_effect=lambda source, *_: (FIXTURES[source].encode(), {})):
+                initial = updates.refresh(cache, WHEN, True)
+            with patch.object(updates, "fetch", return_value=(None, {})):
+                reread = updates.refresh(cache, WHEN + timedelta(hours=1), False)
+            self.assertEqual(initial["pricing"]["content_hash"], reread["pricing"]["content_hash"])
+            self.assertNotEqual(initial["pricing"]["verified_at"], reread["pricing"]["verified_at"])
+
+    def test_proposals_avoid_inference_and_preserve_conflicts(self):
+        catalog = json.loads(router.DATA.read_text())
+        luna = catalog["models"]["gpt-6-luna"]
+        catalog["models"]["old-luna"] = {**deepcopy(luna), "display_name": "Old Luna"}
+        catalog["categories"]["Hard"]["models"].insert(0, {"id": "old-luna"})
+        facts = {source: {"facts": updates.parse_article(source, body), "verified_at": WHEN.isoformat()}
+                 for source, body in FIXTURES.items()}
+
+        def find(result, kind, name):
+            return next(item for item in result if item["kind"] == kind and item["name"] == name)
+
+        result = updates.propose(catalog, catalog, facts, WHEN.date())
+        successor = find(result, "new model", "Next Luna")
+        self.assertEqual(successor["evidence"]["predecessors"], ["Old Luna"])
+        self.assertIsNone(successor["action"])
+        retirement = find(result, "retirement", "Old Luna")
+        self.assertEqual(retirement["categories"]["Hard"], 1)
+        self.assertEqual(retirement["action"]["type"], "retire")
+        self.assertTrue(any(item["kind"] == "investigate disappearance" for item in result))
+        self.assertFalse(any(item["kind"] == "price" and item["name"] == "Old Luna" for item in result))
+        original = find(result, "price", "GPT-6 Luna")
+        self.assertEqual(original["deltas"][0]["percent"], 20)
+        self.assertTrue(original["preselected"])
+
+        changed = deepcopy(catalog)
+        changed["models"]["gpt-6-luna"]["routing_policy"] = "explicit_only"
+        changed["models"]["gpt-6-luna"]["rates"][0]["output"] = 2
+        conflict = find(updates.propose(catalog, changed, facts, WHEN.date()), "price", "GPT-6 Luna")
+        self.assertEqual(original["fingerprint"], conflict["fingerprint"])
+        self.assertIsNone(conflict["action"])
+        self.assertEqual(conflict["confidence"], "conflict")
+
+        facts["pricing"]["facts"]["models"][0]["rates"][0]["output"] = 3
+        revised = find(updates.propose(catalog, catalog, facts, WHEN.date()), "price", "GPT-6 Luna")
+        self.assertNotEqual(original["fingerprint"], revised["fingerprint"])
+        facts["pricing"]["facts"]["models"].append(facts["pricing"]["facts"]["models"][0])
+        result = updates.propose(catalog, catalog, facts, WHEN.date())
+        self.assertTrue(find(result, "identity", "GPT-6 Luna")["conflict"])
+        self.assertFalse(any(item["kind"] == "price" and item["name"] == "GPT-6 Luna" for item in result))
+
+    def test_dated_alias_identifies_existing_model_only_within_interval(self):
+        catalog = json.loads(router.DATA.read_text())
+        record = catalog["models"]["gpt-6-luna"]
+        record["aliases"] = [{"name": "Luna Six", "from": "2027-05-01", "until": "2027-06-01"}]
+        markdown = FIXTURES["pricing"].replace("GPT-6 Luna", "Luna Six")
+        facts = {"pricing": {"facts": updates.parse_article("pricing", markdown), "verified_at": WHEN.isoformat()}}
+        current = updates.propose(catalog, catalog, facts, WHEN.date())
+        self.assertTrue(any(item["model_id"] == "gpt-6-luna" and item["preselected"] for item in current))
+        expired = updates.propose(catalog, catalog, facts, date(2027, 6, 1))
+        self.assertFalse(any(item["model_id"] == "gpt-6-luna" for item in expired))
+
+    def test_stale_evidence_cannot_be_staged(self):
+        catalog = json.loads(router.DATA.read_text())
+        facts = {"pricing": {"facts": updates.parse_article("pricing", FIXTURES["pricing"]),
+                             "verified_at": WHEN.isoformat(), "stale": True}}
+        result = updates.propose(catalog, catalog, facts, date(2027, 5, 1))
+        self.assertTrue(result)
+        self.assertFalse(any(item["action"] or item["preselected"] for item in result))
+
+
+if __name__ == "__main__":
+    unittest.main()

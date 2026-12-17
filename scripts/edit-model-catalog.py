@@ -2,7 +2,7 @@
 """Serve the repository model catalog editor on IPv4 loopback."""
 import argparse
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 import hashlib
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -15,6 +15,7 @@ import secrets
 import stat
 import sys
 from tempfile import NamedTemporaryFile
+from threading import Event, Thread
 import webbrowser
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -27,6 +28,7 @@ ASSETS = {
 for icon in ("anthropic", "google", "microsoft", "openai", "xai"):
     ASSETS[f"/icons/{icon}.svg"] = (f"icons/{icon}.svg", "image/svg+xml")
 MAX_BODY = 2 * 1024 * 1024
+MAINTENANCE_DAYS = 30
 TOKEN_HEADER = "X-Catalog-Token"
 DEFAULT_PREFERENCES = {
     "theme": "system", "comparison_mode": "rates",
@@ -41,11 +43,15 @@ class RequestError(Exception):
         super().__init__(message)
 
 
-def load_router():
-    spec = importlib.util.spec_from_file_location("catalog_router", ROUTER / "scripts/route.py")
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_router():
+    return load_module("catalog_router", ROUTER / "scripts/route.py")
 
 
 def state_directory():
@@ -152,6 +158,78 @@ class Editor:
         self.state = state
         self.offline = offline
         self.token = secrets.token_urlsafe(32)
+        self.discovery = load_module("catalog_updates", SCRIPTS / "catalog_updates.py")
+        self.update_cache = state / "updates"
+        self.update_stop = Event()
+        self.update_thread = None
+        self.update_error = None
+
+    def start_updates(self, force=False):
+        if self.offline or (self.update_thread and self.update_thread.is_alive()):
+            return
+
+        def work():
+            self.update_error = None
+            try:
+                self.discovery.refresh(self.update_cache, datetime.now(timezone.utc), force,
+                                       stop=self.update_stop)
+            except (OSError, ValueError) as error:
+                self.update_error = str(error)
+
+        self.update_thread = Thread(target=work, name="catalog-sources", daemon=True)
+        self.update_thread.start()
+
+    def updates(self, today, body=None):
+        dismissal_path = self.update_cache / "dismissed.json"
+        stored = self.discovery.read_local(dismissal_path, [])
+        dismissed = set(stored) if isinstance(stored, list) and all(isinstance(x, str) for x in stored) else set()
+        action = None
+        suggestions = []
+        if body is not None:
+            action = body.get("action")
+            if action == "refresh":
+                check_fields(body, {"action"}, ("force",))
+                force = body.get("force", True)
+                if not isinstance(force, bool):
+                    raise RequestError(400, "force must be a boolean.")
+                self.start_updates(force)
+            elif action in ("dismiss", "revisit"):
+                check_fields(body, {"action", "fingerprints"})
+                fingerprints = body["fingerprints"]
+                if not isinstance(fingerprints, list) or not all(
+                        isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value)
+                        for value in fingerprints):
+                    raise RequestError(400, "Expected update fingerprints.")
+                if action == "dismiss":
+                    dismissed.update(fingerprints)
+                else:
+                    dismissed.difference_update(fingerprints)
+                self.discovery.write_local(dismissal_path, sorted(dismissed))
+            elif action == "compare":
+                check_fields(body, {"action", "base", "draft"})
+                base, base_issues = self.inspect(encode(body["base"]), today)
+                draft, draft_issues = self.inspect(encode(body["draft"]), today)
+                if invalid([*base_issues, *draft_issues]):
+                    raise RequestError(422, "Correct catalog errors before comparing official updates.")
+            else:
+                raise RequestError(400, "Unknown update action.")
+
+        checking = bool(self.update_thread and self.update_thread.is_alive())
+        sources = self.discovery.source_status(self.update_cache)
+        now = datetime.now(timezone.utc)
+        for source in sources.values():
+            verified = source.get("verified_at")
+            if verified and now - datetime.fromisoformat(verified) > self.discovery.CHECK_INTERVAL:
+                source["stale"] = True
+        if action == "compare":
+            suggestions = self.discovery.propose(base, draft, sources, today)
+            for suggestion in suggestions:
+                suggestion["dismissed"] = suggestion["fingerprint"] in dismissed
+        checking = checking or bool(self.update_thread and self.update_thread.is_alive())
+        public = ("url", "checked_at", "verified_at", "status", "stale", "content_hash", "error")
+        return {"offline": self.offline, "checking": checking, "error": self.update_error,
+                "sources": {name: {key: data.get(key) for key in public} for name, data in sources.items()},
+                "suggestions": suggestions}
 
     def inspect(self, raw, today):
         try:
@@ -194,9 +272,15 @@ class Editor:
             if quote is None or quote["input"] is None or quote["output"] is None:
                 issues.append({"severity": "warning", "code": "missing_rates", "path": path,
                                "message": "Current input or output rates are unknown."})
-            elif verified is None or (today - date.fromisoformat(verified)).days > 90:
+            if verified is None or (today - date.fromisoformat(verified)).days >= MAINTENANCE_DAYS:
                 issues.append({"severity": "warning", "code": "stale_rates", "path": path,
-                               "message": "Current rates have no verification date within the past 90 days."})
+                               "message": (f"Pricing last verified {verified}." if verified
+                                           else "Pricing has no verification date.")})
+            cutoff = model["eligibility"].get("retired_for_most_users_on")
+            if cutoff and (date.fromisoformat(cutoff) - today).days <= MAINTENANCE_DAYS:
+                issues.append({"severity": "warning", "code": "retirement_window",
+                               "path": f"models.{model_id}.eligibility.retired_for_most_users_on",
+                               "message": f"Retirement for most users: {cutoff}."})
         return issues, routes, policies
 
     def preview(self, body, today):
@@ -401,18 +485,22 @@ class Handler(BaseHTTPRequestHandler):
         self.guard(mutation)
         today = date.today()
         if mutation:
-            if self.path not in ("/api/preview", "/api/save", "/api/preferences"):
+            if self.path not in ("/api/preview", "/api/save", "/api/preferences", "/api/updates"):
                 raise RequestError(404, "Unknown editor endpoint.")
             body = self.read_json()
             if self.path == "/api/preview":
                 self.send_json(editor.preview(body, today))
             elif self.path == "/api/save":
                 self.send_json(editor.save(body, today))
+            elif self.path == "/api/updates":
+                self.send_json(editor.updates(today, body))
             else:
                 self.send_json(editor.preferences(body))
         elif self.path == "/api/catalog":
             raw, _ = read_regular(editor.catalog)
             self.send_json(editor.catalog_response(raw, today), token=editor.token)
+        elif self.path == "/api/updates":
+            self.send_json(editor.updates(today))
         elif self.path == "/api/preferences":
             self.send_json(editor.preferences())
         elif self.path in ASSETS:
@@ -467,7 +555,11 @@ def main(argv: list[str] | None = None) -> int:
             if not args.no_open and not webbrowser.open(server.origin):
                 print("Could not open the browser. Open the printed URL manually.", file=sys.stderr)
                 return 1
-            server.serve_forever()
+            editor.start_updates()
+            try:
+                server.serve_forever()
+            finally:
+                editor.update_stop.set()
     except KeyboardInterrupt:
         return 130
     except (OSError, ImportError, webbrowser.Error) as error:
