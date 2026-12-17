@@ -70,7 +70,8 @@ class EditorTest(unittest.TestCase):
                     "PYTHONDONTWRITEBYTECODE": "1"}
         for relative in (
             LAUNCHER, ROUTER / "scripts/route.py", CATALOG,
-            Path("scripts/model-catalog-editor/index.html"),
+            *(path.relative_to(ROOT) for path in (ROOT / "scripts/model-catalog-editor").rglob("*")
+              if path.is_file()),
         ):
             target = self.checkout / relative
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -180,6 +181,39 @@ class EditorTest(unittest.TestCase):
                                   "--input", "-"], input=json.dumps({**request, "usage": usage}),
                                  capture_output=True, text=True, cwd=self.home, timeout=5, check=True)
             self.assertEqual(json.loads(cli.stdout), preview["decision"])
+
+    def test_board_assets_are_served_from_the_allowlist(self):
+        with self.launch() as url:
+            for path, mime in (("/editor.js", "text/javascript"), ("/styles.css", "text/css"),
+                               ("/icons/openai.svg", "image/svg+xml")):
+                status, headers, raw = exchange(url, path)
+                self.assertEqual(status, 200, path)
+                self.assertTrue(headers["Content-Type"].startswith(mime))
+                self.assertTrue(raw)
+            self.assertEqual(exchange(url, "/icons/unlisted.svg")[0], 404)
+
+    def test_automatic_hard_guard_allows_repair_and_warns_about_empty_normal(self):
+        with self.launch() as url:
+            token, initial = get_catalog(url)
+            draft = initial["catalog"]
+            hard = draft["categories"]["Hard"]
+            first = hard["models"][0]
+            hard["models"] = [first]
+            model = draft["models"][first["id"]]
+            policy = model["routing_policy"]
+            model["routing_policy"] = "explicit_only"
+            draft["categories"]["Normal"]["models"] = []
+            payload = {"draft": draft, "revision": initial["revision"]}
+            _, _, preview = post(url, token, "preview", {"draft": draft})
+            codes = {issue["code"] for issue in preview["issues"]}
+            self.assertIn("no_automatic_hard_path", codes)
+            self.assertIn("empty_category", codes)
+            self.assertEqual(post(url, token, "save", payload)[0], 422)
+            self.assertEqual(self.catalog.read_bytes(), self.original)
+            model["routing_policy"] = policy
+            _, _, preview = post(url, token, "preview", {"draft": draft})
+            self.assertEqual(preview["routes"]["Hard"][0]["model"], first["id"])
+            self.assertEqual(post(url, token, "save", payload)[0], 200)
 
     def test_two_tabs_stale_save_outside_edit_and_identical_retry(self):
         self.catalog.chmod(0o640)

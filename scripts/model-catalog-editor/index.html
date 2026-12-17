@@ -4,57 +4,46 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Model catalog</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/editor.js"></script>
 </head>
 <body>
-  <main>
-    <h1>Model catalog</h1>
-    <p id="status" role="status">Loading the repository catalog…</p>
-    <div id="categories"></div>
+  <header class="header"><div class="frame header-inner">
+    <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 7.5 16 0l15 7.5a1.5 1.5 0 0 1 0 2.7l-15 7.5-15-7.5a1.5 1.5 0 0 1 0-2.7Z"/><path fill="currentColor" opacity=".75" d="m0 14 16 8 16-8v4L16 26 0 18Z"/><path fill="currentColor" opacity=".5" d="m0 22 16 8 16-8v3L16 33 0 25Z"/></svg>Model catalog</h1>
+    <button id="theme" class="plain theme" aria-label="Theme" title="Theme">☼</button>
+    <div class="header-actions">
+      <button id="updates" class="plain" type="button" disabled><span aria-hidden="true">⟳</span> Updates <span class="count">0</span></button>
+      <span class="history">
+        <button id="undo" class="plain" aria-label="Undo" title="Undo" disabled>↶</button>
+        <button id="redo" class="plain" aria-label="Redo" title="Redo" disabled>↷</button>
+      </span>
+      <button id="review" class="primary" disabled><span aria-hidden="true">✓</span> Save changes</button>
+    </div>
+  </div></header>
+  <main class="frame" id="workspace">
+    <div id="board-panel">
+      <div class="toolbar" id="toolbar" hidden>
+        <label class="search"><span aria-hidden="true"></span><input id="search" type="search" aria-label="Search models" placeholder="Search models"><kbd>/</kbd></label>
+        <button id="filter" aria-label="Filter" aria-expanded="false" aria-controls="filters"><span aria-hidden="true">☷</span> <span class="wide">Filter</span><span class="sr-only narrow">Filter</span></button>
+        <button id="add"><span aria-hidden="true">＋</span> Add model</button>
+        <div class="modes" role="group" aria-label="Price comparison">
+          <button data-mode="rates" aria-pressed="true">Rates</button>
+          <button data-mode="estimate" aria-pressed="false" disabled>Estimate</button>
+          <button data-mode="relative" aria-pressed="false" disabled>Relative</button>
+        </div>
+        <button id="simulate" disabled><span aria-hidden="true">▷</span> Simulate<span class="wide"> route</span></button>
+      </div>
+      <div id="filters" class="filters" hidden></div>
+      <div class="legend" id="legend" hidden><span class="wide">⠿ Drag to move or reorder. <kbd id="copy-key">⌥</kbd> drag to copy. Click a model to edit.</span><span>★ Primary <span class="dot">·</span> Input / output per 1M tokens · USD</span></div>
+      <div id="categories"></div>
+      <footer>
+        <div><button id="issues" class="plain" hidden></button><span id="status">Loading the repository catalog…</span></div>
+        <div><button id="discard" class="plain" hidden>Discard draft</button><button id="retired" class="plain" hidden><span aria-hidden="true">▤</span> Retired models</button></div>
+      </footer>
+      <p id="message" role="status"></p>
+    </div>
+    <aside id="inspector" aria-labelledby="inspector-title" hidden></aside>
   </main>
-  <script nonce="__EDITOR_SCRIPT_NONCE__">
-    const status = document.querySelector("#status");
-    const board = document.querySelector("#categories");
-
-    async function render() {
-      const response = await fetch("/api/catalog");
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-      if (result.read_only) {
-        status.textContent = "Repair the catalog on disk, then reload.";
-        const issues = document.createElement("ul");
-        for (const issue of result.issues) {
-          const item = document.createElement("li");
-          item.textContent = [issue.path, issue.message].filter(Boolean).join(": ");
-          issues.append(item);
-        }
-        board.append(issues);
-        return;
-      }
-      const { models, categories } = result.catalog;
-      const assigned = new Set();
-      function renderCategory(name, ids) {
-        const heading = document.createElement("h2");
-        heading.textContent = name;
-        const list = document.createElement("ul");
-        for (const id of ids) {
-          const item = document.createElement("li");
-          item.textContent = models[id].display_name;
-          list.append(item);
-        }
-        board.append(heading, list);
-      }
-      for (const name of ["Premium", "Hard", "Normal", "Simple"]) {
-        const ids = categories[name].models.map(chip => chip.id);
-        ids.forEach(id => assigned.add(id));
-        renderCategory(name, ids);
-      }
-      renderCategory("Not assigned", Object.keys(models).filter(id => !assigned.has(id)));
-      status.textContent = "Loaded the repository catalog.";
-    }
-
-    render().catch(error => {
-      status.textContent = error.message;
-    });
-  </script>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 </body>
 </html>

@@ -24,6 +24,8 @@ ASSETS = {
     "/editor.js": ("editor.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
 }
+for icon in ("anthropic", "google", "microsoft", "openai", "xai"):
+    ASSETS[f"/icons/{icon}.svg"] = (f"icons/{icon}.svg", "image/svg+xml")
 MAX_BODY = 2 * 1024 * 1024
 TOKEN_HEADER = "X-Catalog-Token"
 DEFAULT_PREFERENCES = {
@@ -163,6 +165,39 @@ class Editor:
         return {"catalog": catalog, "revision": revision(raw), "issues": issues,
                 "rubric": self.router.rubric(), "read_only": invalid(issues)}
 
+    def draft_review(self, catalog, parsed_issues, today):
+        issues = list(parsed_issues)
+        if invalid(issues):
+            return issues, {}, {}
+        routes = {}
+        for name in self.router.CATEGORIES:
+            task = {"selected_category": name, "premium_authorized": name == "Premium"}
+            if name == "Simple":
+                task["work"] = "bounded"
+            decision = self.router.decide(catalog, {"task": task}, today)
+            entries = [decision, *decision["fallbacks"]] if decision["route_available"] else []
+            routes[name] = [{key: entry[key] for key in ("model", "category", "reasoning_effort")}
+                            for entry in entries]
+            if not catalog["categories"][name]["models"] and name != "Hard":
+                issues.append({"severity": "warning", "code": "empty_category",
+                               "path": f"categories.{name}", "message": f"{name} has no assigned models."})
+        if not routes["Hard"]:
+            issues.append({"severity": "error", "code": "no_automatic_hard_path", "path": "categories.Hard",
+                           "message": "Hard needs at least one usable automatic model."})
+        policies = {}
+        for model_id, model in catalog["models"].items():
+            policies[model_id] = self.router._policy(catalog, model_id, model)
+            path = f"models.{model_id}.rates"
+            verified = model["verification"].get("pricing")
+            quote = self.router.quote(model, DEFAULT_PREFERENCES["workload"], today)["rate"]
+            if quote is None or quote["input"] is None or quote["output"] is None:
+                issues.append({"severity": "warning", "code": "missing_rates", "path": path,
+                               "message": "Current input or output rates are unknown."})
+            elif verified is None or (today - date.fromisoformat(verified)).days > 90:
+                issues.append({"severity": "warning", "code": "stale_rates", "path": path,
+                               "message": "Current rates have no verification date within the past 90 days."})
+        return issues, routes, policies
+
     def preview(self, body, today):
         check_fields(body, {"draft"}, ("request", "usage"))
         request = body.get("request", {})
@@ -174,13 +209,15 @@ class Editor:
             request = {**request, "usage": body["usage"]}
         self.router._validate_request(request)
         catalog, issues = self.inspect(encode(body["draft"]), today)
-        if invalid(issues):
+        issues, routes, policies = self.draft_review(catalog, issues, today)
+        if not routes:
             return {"issues": issues, "prices": {}, "decision": None, "date": today.isoformat()}
         usage = request.get("usage", {})
         prices = {key: self.router.quote(model, usage, today)
                   for key, model in catalog["models"].items()}
         decision = self.router.decide(catalog, request, today) if "request" in body else None
-        return {"issues": issues, "prices": prices, "decision": decision, "date": today.isoformat()}
+        return {"issues": issues, "prices": prices, "decision": decision, "date": today.isoformat(),
+                "routes": routes, "policies": policies}
 
     def save(self, body, today):
         check_fields(body, {"draft", "revision"})
@@ -191,8 +228,10 @@ class Editor:
         if len(new_raw) > MAX_BODY:
             raise RequestError(413, "The formatted catalog exceeds the size limit.")
         result = self.catalog_response(new_raw, today)
-        if result["read_only"]:
-            raise RequestError(422, "Correct the catalog errors before saving.", issues=result["issues"])
+        issues, _, _ = self.draft_review(result["catalog"], result["issues"], today)
+        if invalid(issues):
+            raise RequestError(422, "Correct the catalog errors before saving.", issues=issues)
+        result["issues"] = issues
 
         with save_lock(self.state):
             current, info = read_regular(self.catalog)
@@ -275,7 +314,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         script_nonce = f" 'nonce-{nonce}'" if nonce else ""
         self.send_header("Content-Security-Policy",
-                         f"default-src 'none'; script-src 'self'{script_nonce}; style-src 'self'; "
+                         f"default-src 'none'; script-src 'self'{script_nonce}; style-src 'self'; img-src 'self'; "
                          "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
         if token is not None:
             self.send_header(TOKEN_HEADER, token)
