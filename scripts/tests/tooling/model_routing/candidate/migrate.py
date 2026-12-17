@@ -29,6 +29,23 @@ PREFERENCE_ORDER = {
 }
 SPECIAL_NAMES = {"mai": "MAI", "gpt": "GPT", "codex": "Codex", "kimi": "Kimi"}
 
+# Retirement evidence from the 2026-11-25 routing skill snapshot. Use the
+# legacy display name when the frozen sources do not provide an exact ID.
+SNAPSHOT_RETIREMENTS = (
+    ("claude-sonnet-4", "Claude Sonnet 4", "2026-05-01"),
+    ("Opus 4.7", "Opus 4.7", "2026-10-02"),
+    ("Gemini 3.5 Flash", "Gemini 3.5 Flash", "2026-10-02"),
+    ("Gemini 3.6 Flash", "Gemini 3.6 Flash", "2026-10-02"),
+    ("Kimi K2.7 Code", "Kimi K2.7 Code", "2026-10-02"),
+    ("GPT-5 mini", "GPT-5 mini", "2026-10-19"),
+    ("GPT-5.4", "GPT-5.4", "2026-10-19"),
+    ("GPT-5.4 mini", "GPT-5.4 mini", "2026-10-19"),
+    ("GPT-5.5", "GPT-5.5", "2026-10-19"),
+    ("Gemini 3.7 Flash", "Gemini 3.7 Flash", "2026-10-19"),
+    ("GPT-5.6 Terra", "GPT-5.6 Terra", "2026-11-16"),
+    ("Claude Opus 5", "Claude Opus 5", "2026-11-16"),
+)
+
 
 class UnmappedFacts(ValueError):
     """A v1 fact needs interpretation before it can be migrated."""
@@ -197,7 +214,11 @@ def convert(old):
     if len(set(names)) != len(names):
         raise UnmappedFacts("duplicate retired model names")
     retired = {name: {"display_name": name} for name in names}
-    by_slug = {name.casefold().replace(" ", "-"): name for name in names}
+    for identity, display_name, retired_on in SNAPSHOT_RETIREMENTS:
+        if identity != display_name:
+            retired.pop(display_name, None)
+        retired[identity] = {"display_name": display_name, "retired_on": retired_on}
+    by_slug = {identity.casefold().replace(" ", "-"): identity for identity in retired}
     for model_id, rows in old["rates"].items():
         if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
             raise CatalogInputError(f"{model_id}: price rows must be objects")
@@ -213,8 +234,6 @@ def convert(old):
             record = retired[by_slug[model_id]]
         elif model_id in models:
             record = models[model_id]
-        elif model_id == "claude-sonnet-4":
-            record = models[model_id] = _model(model_id, "Anthropic", "unknown", snapshot)
         else:
             raise UnmappedFacts(f"{model_id}: rate-only identity needs availability evidence")
         record["rates"] = rates

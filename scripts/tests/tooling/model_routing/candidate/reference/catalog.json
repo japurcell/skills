@@ -1285,29 +1285,6 @@
         "model_catalog": "2026-11-25",
         "pricing": "2026-11-25"
       }
-    },
-    "claude-sonnet-4": {
-      "display_name": "Claude Sonnet 4",
-      "provider": "Anthropic",
-      "family": "sonnet",
-      "availability": "unknown",
-      "eligibility": {},
-      "effort_eligibility": {},
-      "efforts": [],
-      "effort_evidence": {},
-      "routing_policy": "automatic",
-      "rates": [
-        {
-          "condition": "default",
-          "input": 3.0,
-          "cached_input": 0.3,
-          "cache_write": 3.75,
-          "output": 15.0
-        }
-      ],
-      "verification": {
-        "pricing": "2026-11-25"
-      }
     }
   },
   "categories": {
@@ -1413,25 +1390,61 @@
   },
   "retired_models": {
     "GPT-5 mini": {
-      "display_name": "GPT-5 mini"
+      "display_name": "GPT-5 mini",
+      "retired_on": "2026-10-19"
     },
     "GPT-5.4": {
-      "display_name": "GPT-5.4"
+      "display_name": "GPT-5.4",
+      "retired_on": "2026-10-19"
     },
     "GPT-5.4 mini": {
-      "display_name": "GPT-5.4 mini"
+      "display_name": "GPT-5.4 mini",
+      "retired_on": "2026-10-19"
     },
     "GPT-5.5": {
-      "display_name": "GPT-5.5"
+      "display_name": "GPT-5.5",
+      "retired_on": "2026-10-19"
     },
     "Gemini 3.7 Flash": {
-      "display_name": "Gemini 3.7 Flash"
+      "display_name": "Gemini 3.7 Flash",
+      "retired_on": "2026-10-19"
     },
     "GPT-5.6 Terra": {
-      "display_name": "GPT-5.6 Terra"
+      "display_name": "GPT-5.6 Terra",
+      "retired_on": "2026-11-16"
     },
     "Claude Opus 5": {
-      "display_name": "Claude Opus 5"
+      "display_name": "Claude Opus 5",
+      "retired_on": "2026-11-16"
+    },
+    "claude-sonnet-4": {
+      "display_name": "Claude Sonnet 4",
+      "retired_on": "2026-05-01",
+      "rates": [
+        {
+          "condition": "default",
+          "input": 3.0,
+          "cached_input": 0.3,
+          "cache_write": 3.75,
+          "output": 15.0
+        }
+      ]
+    },
+    "Opus 4.7": {
+      "display_name": "Opus 4.7",
+      "retired_on": "2026-10-02"
+    },
+    "Gemini 3.5 Flash": {
+      "display_name": "Gemini 3.5 Flash",
+      "retired_on": "2026-10-02"
+    },
+    "Gemini 3.6 Flash": {
+      "display_name": "Gemini 3.6 Flash",
+      "retired_on": "2026-10-02"
+    },
+    "Kimi K2.7 Code": {
+      "display_name": "Kimi K2.7 Code",
+      "retired_on": "2026-10-02"
     }
   },
   "pricing_units": {
