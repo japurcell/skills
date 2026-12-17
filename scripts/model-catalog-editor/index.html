@@ -12,7 +12,7 @@
     <h1><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 7.5 16 0l15 7.5a1.5 1.5 0 0 1 0 2.7l-15 7.5-15-7.5a1.5 1.5 0 0 1 0-2.7Z"/><path fill="currentColor" opacity=".75" d="m0 14 16 8 16-8v4L16 26 0 18Z"/><path fill="currentColor" opacity=".5" d="m0 22 16 8 16-8v3L16 33 0 25Z"/></svg>Model catalog</h1>
     <button id="theme" class="plain theme" aria-label="Theme" title="Theme">☼</button>
     <div class="header-actions">
-      <button id="updates" class="plain" type="button" disabled><span aria-hidden="true">⟳</span> Updates <span class="count">0</span></button>
+      <button id="updates" class="plain" type="button" aria-haspopup="dialog"><span aria-hidden="true">⟳</span> <span id="updates-state">Updates</span><span class="count" hidden></span></button>
       <span class="history">
         <button id="undo" class="plain" aria-label="Undo" title="Undo" disabled>↶</button>
         <button id="redo" class="plain" aria-label="Redo" title="Redo" disabled>↷</button>

@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "updates",
+  "base_sha": "3f503a26121158f4de97c08a5a6d706732b6b72a",
+  "tested_sha": "ffb24092833d13a22b60ad48861e4cc87ab2ed9b",
+  "dirty": false,
+  "outputs": [
+    "scripts/catalog_updates.py",
+    "scripts/edit-model-catalog.py",
+    "scripts/model-catalog-editor/editor.js",
+    "scripts/model-catalog-editor/styles.css",
+    "scripts/tests/tooling/test_catalog_updates.py",
+    "scripts/tests/tooling/catalog_sources/fixtures.json",
+    "scripts/test-all.py",
+    "scripts/tests/runner/test_test_all.py"
+  ],
+  "checks": [
+    {
+      "id": "updates",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_updates.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "editor",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T01:17:50Z"
+}

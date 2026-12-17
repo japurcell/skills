@@ -221,3 +221,23 @@ button.primary:disabled { color: var(--on-primary); background: color-mix(in srg
 @media (max-width: 360px) {
   .simulator-form .form-grid, .rate-editor-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+#updates .count[hidden] { display: none; }
+#dialog[data-panel="updates"] { width: min(750px, calc(100% - 24px)); }
+#dialog .update-status-list { list-style: none; padding: 0; margin: 0 0 12px; }
+.update-status-list li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.update-card { display: grid; gap: 8px; border: 1px solid var(--chipline); border-radius: 10px; margin: 10px 0; padding: 12px; }
+.update-card p, .update-card ul { margin: 0; }
+.update-card-heading, .update-card-actions { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.update-card-heading strong { flex: 1; }
+.update-card-actions { justify-content: space-between; }
+.update-kind { color: var(--muted); text-transform: capitalize; }
+.update-prices { display: grid; gap: 5px; }
+.update-prices strong { font-size: .9rem; }
+
+.update-qualifiers summary { cursor: pointer; color: var(--muted); }
+.update-qualifiers p { margin-top: 6px; }
+.update-footer {
+  position: sticky; bottom: -18px; margin-inline: -18px; margin-bottom: -18px; padding: 12px 18px;
+  background: var(--surface); border-top: 1px solid var(--chipline);
+}
