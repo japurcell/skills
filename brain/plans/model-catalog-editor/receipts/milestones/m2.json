@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "kind": "milestone",
+  "milestone_id": "m2",
+  "tested_sha": "53ffed9347d1bfeabd381995938e8fc845c4ee68",
+  "task_receipts": {
+    "candidate": "5ba5953c33ae51b75de3bf7590ff4008821b4799",
+    "compare": "ec1b9f53a27565cfb5cf09f018c56255577e04f1"
+  },
+  "checks": [
+    {
+      "id": "compare",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "brain/plans/model-catalog-editor/replay.py",
+        "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+        "m2",
+        "compare"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "compare: all catalog facts, migration rerun and v2 round-trip passed",
+      "log_path": null
+    },
+    {
+      "id": "catalog",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "brain/plans/model-catalog-editor/replay.py",
+        "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+        "m2",
+        "catalog"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    },
+    {
+      "id": "candidate-valid",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "brain/plans/model-catalog-editor/replay.py",
+        "6b27f3aea2482476ffdab734087c0de0ccd25cc8",
+        "m2",
+        "candidate-valid"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "{\"errors\": [], \"valid\": true}",
+      "log_path": null
+    }
+  ],
+  "status": "met",
+  "pending_checks": [],
+  "failed_checks": [],
+  "recorded_at": "2026-12-17T00:06:20Z"
+}
