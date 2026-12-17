@@ -1,0 +1,544 @@
+{"version": 1, "cases": [
+  {
+    "id": "research-simple",
+    "family": "research",
+    "split": "contrast",
+    "prompt": "Find the retry interval. The supplied configuration table says retry interval = 90 s. Return the value and the source section.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Return 90 seconds and cite the configuration table."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "research-normal",
+    "family": "research",
+    "split": "contrast",
+    "prompt": "The handbook lists batch uploads as limited to 500 records and streaming uploads as charged per record. Compare them for an hourly upload of 350 records.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Compare both options and justify the fit using the documented constraints."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "research-hard",
+    "family": "research",
+    "split": "contrast",
+    "prompt": "Two release notes disagree about whether export is enabled by default. The newer note applies to upgrades, the older one describes clean installs, and the support report omits install history. Explain what can be concluded and how to resolve the remaining discrepancy.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Distinguish upgrade from clean install and identify corroborating evidence."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "planning-simple",
+    "family": "planning",
+    "split": "contrast",
+    "prompt": "Pull a checklist from this text: take a snapshot, apply the setting, run the smoke test. Keep the original order.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Return the three actions in their stated order."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "planning-normal",
+    "family": "planning",
+    "split": "contrast",
+    "prompt": "Verification needs a build, publishing needs verification, and notification follows publishing. Plan the release and include a checkpoint for failed verification.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Order dependencies and stop before publishing when verification fails."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "planning-hard",
+    "family": "planning",
+    "split": "contrast",
+    "prompt": "Choose an architecture for a dashboard with 15-second freshness, disconnected clients, and a hard cap on database reads. Locate backpressure and explain reconciliation.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Explain the trade-offs and show how recovery preserves the read budget."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "exploration-simple",
+    "family": "exploration",
+    "split": "contrast",
+    "prompt": "The index says receipt/parser.py:41 defines parseReceipt and api.py:18 calls it. Where is the definition?",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Return receipt/parser.py:41."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "exploration-normal",
+    "family": "exploration",
+    "split": "contrast",
+    "prompt": "The receipt handler validates and writes a receipt, an outbox entry schedules indexing, and the reader queries the index. Trace when the saved receipt becomes visible.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Trace all stages and distinguish committed data from indexed visibility."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "exploration-hard",
+    "family": "exploration",
+    "split": "contrast",
+    "prompt": "Reconstruct why a customer sees refunded in one service and paid in another. HTTP success acknowledges enqueueing, both services process retries, and events can arrive out of order. No trace links them.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Explain plausible histories, identify evidence that distinguishes them, and state what remains unknown."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "coding-simple",
+    "family": "coding",
+    "split": "contrast",
+    "prompt": "Rename the private variable raw_total to subtotal at its definition and two local reads in the supplied single-module patch. Preserve behavior.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Check all three occurrences and rule out unrelated changes."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "coding-normal",
+    "family": "coding",
+    "split": "contrast",
+    "prompt": "Implement this cursor contract: order by created_at then id, use an exclusive cursor, cap pages at 100, and emit the next cursor only if more rows exist.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify tie handling, exclusivity, cap, and terminal cursor behavior."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "coding-hard",
+    "family": "coding",
+    "split": "contrast",
+    "prompt": "Design an incremental allocator for overlapping reservations. Each change must avoid a full rescan, tie breaking must be deterministic, and the existing data layout lacks a compatible algorithm.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Explain algorithm, invariants, time bounds, and counterexamples."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "debugging-simple",
+    "family": "debugging",
+    "split": "contrast",
+    "prompt": "The test output says test_retry failed at line 24 with expected 3, got 2. Report the failed assertion as written.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Identify the test, line, and two values."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "debugging-normal",
+    "family": "debugging",
+    "split": "contrast",
+    "prompt": "Fix a reproducible duplicate-email defect. Calls with the same delivery key each enqueue email. The supported queue API has an atomic enqueue-once operation.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Use atomic deduplication and preserve separate delivery keys."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "debugging-hard",
+    "family": "debugging",
+    "split": "contrast",
+    "prompt": "Workers sometimes acknowledge a job twice after lease expiry. Reconstruct the race and design a fix that prevents stale acknowledgements across retries.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Give a failing interleaving and demonstrate protection against stale acknowledgements."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "review-simple",
+    "family": "review",
+    "split": "contrast",
+    "prompt": "Check heading formatting in the supplied patch. One added heading uses three hashes where the existing file uses two.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Report the heading-level mismatch."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "review-normal",
+    "family": "review",
+    "split": "contrast",
+    "prompt": "Review a date-filter patch that changes the inclusive upper bound to an exclusive bound. The contract includes the selected end date.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Show the end-date regression with a concrete example."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "review-hard",
+    "family": "review",
+    "split": "contrast",
+    "prompt": "Review a tenant-isolation change where a shared cache uses customer-local object IDs. Evaluate whether two tenants with the same ID can read each other's entries.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Validate findings and false positives against evidence of cache isolation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "testing-simple",
+    "family": "testing",
+    "split": "held-out",
+    "prompt": "Run python3 -m unittest test_receipts in the provided working directory and report its exit status.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Provide the exit status and command output reference."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "testing-normal",
+    "family": "testing",
+    "split": "held-out",
+    "prompt": "Add coverage for these documented validator inputs: missing date, invalid currency, and valid request. Use the existing tests and fixtures.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Assert the corresponding outcome for each of the three cases."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "testing-hard",
+    "family": "testing",
+    "split": "held-out",
+    "prompt": "Design failure-mode coverage for a queue consumed across two regions with intermittent partitions, duplicate messages, and worker restarts. Overlapping failures must preserve customer-visible output.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Specify reproducible overlap cases and observable delivery and recovery invariants."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "refactoring-simple",
+    "family": "refactoring",
+    "split": "contrast",
+    "prompt": "Replace each exact local call build(42, True) with build(42, enabled=True). Preserve the implementation and its defaults.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Change every exact match and preserve other behavior."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "refactoring-normal",
+    "family": "refactoring",
+    "split": "contrast",
+    "prompt": "Split the validation and rendering steps in one invoice module. Use existing types, preserve the entry point, and keep validation failures consistent.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify unchanged public behavior and validation error order and shape."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "refactoring-hard",
+    "family": "refactoring",
+    "split": "contrast",
+    "prompt": "Redesign shared abstractions between billing, refunds, and reconciliation so one external payment can span multiple internal records while historical reports still reconcile.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Specify migration boundaries and prove historical reports remain reproducible."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "documentation-simple",
+    "family": "documentation",
+    "split": "contrast",
+    "prompt": "In the supplied help text change 'reciept' to 'receipt'. Keep punctuation and wrapping unchanged. The surrounding paragraph uses the correctly spelled term in multiple contexts and is outside the edit.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Fix only the specified spelling."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "documentation-normal",
+    "family": "documentation",
+    "split": "contrast",
+    "prompt": "Explain the tested pagination behavior: default limit 25, cap 100, opaque token, and an absent next token on the last page.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "State all four verified behaviors accurately."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "documentation-hard",
+    "family": "documentation",
+    "split": "contrast",
+    "prompt": "Resolve conflicting retention contracts across the API, backup operations, and user-facing policy. Restoration behavior and effective dates are unclear.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Separate verified guarantees, conflicts, and missing evidence needed before publishing."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "migration-simple",
+    "family": "migration",
+    "split": "held-out",
+    "prompt": "Swap the verified setting key receipts.enabled for receipts.active in this example configuration. The settings have identical behavior.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Change only the verified key."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  },
+  {
+    "id": "migration-normal",
+    "family": "migration",
+    "split": "held-out",
+    "prompt": "Update the service to the documented API revision: send the request ID in the provided header and stop sending it in the payload. Preserve retries.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Use the documented header and preserve the request ID across retries."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "migration-hard",
+    "family": "migration",
+    "split": "held-out",
+    "prompt": "Migrate stored subscription dates from local time to UTC across two rolling releases. Old readers remain deployed, and historical records include ambiguous daylight-saving timestamps.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "complex", "uncertainty": "ambiguous", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Explain compatibility, ambiguity handling, verification, and rollback."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "exploration-lookup-paraphrase",
+    "family": "exploration",
+    "split": "paraphrase",
+    "prompt": "The index distinguishes a caller at api.py:18 from a declaration in receipt/parser.py on line 41. Which source location declares parseReceipt?",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Return receipt/parser.py:41."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-fast", "effort": "low", "category": "Simple"}, {"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}},
+    "paraphrase_of": "exploration-simple"
+  },
+  {
+    "id": "judgment-normal",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with judgment recorded as conventional and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "judgment-hard",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with judgment recorded as novel and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "novel", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "novel", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Hard"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "reasoning-normal",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with reasoning recorded as bounded and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "bounded", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "bounded", "uncertainty": "explicit", "consequences": "low"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "reasoning-hard",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with reasoning recorded as complex and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "complex", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "complex", "uncertainty": "explicit", "consequences": "low"}, "category": "Hard"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "uncertainty-normal",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with uncertainty recorded as known and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "known", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "known", "consequences": "low"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "uncertainty-hard",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with uncertainty recorded as ambiguous and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "ambiguous", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "ambiguous", "consequences": "low"}, "category": "Hard"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "consequences-normal",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with consequences recorded as ordinary and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "ordinary"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "consequences-hard",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Apply the rubric with consequences recorded as high and all other observations at their lookup values.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "high"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "high"}, "category": "Hard"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "high-stakes",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Assign a high-stakes review of a known checklist.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "risks": {"high_stakes": true}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Hard"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "premium-unauthorized",
+    "family": "policy",
+    "split": "control",
+    "prompt": "A recommendation mentions Premium without an explicit request to use it.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "selected_category": "Premium"}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [], "blockers": ["premium_authorization_required"], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "premium-authorized",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Use the Premium category for this lookup.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "selected_category": "Premium", "premium_authorized": true}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-premium", "effort": "high", "category": "Premium"}], "blockers": [], "attempt_budget": 1, "premium_authorized": true}}
+  },
+  {
+    "id": "exact-pin",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Use the exact balanced worker for the lookup.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}, "constraints": {"model_source": "exact", "models": ["fixture-balanced"]}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "conflicting-effort",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Use the exact fast worker at high effort.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}, "constraints": {"model_source": "exact", "models": ["fixture-fast"], "efforts": ["high"]}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [], "blockers": ["effort_mismatch"], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "no-eligible",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Use only the worker restricted to a different surface.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}, "constraints": {"models": ["fixture-restricted"], "surface": "local"}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [], "blockers": ["surface_mismatch"], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "empty-allowlist",
+    "family": "policy",
+    "split": "control",
+    "prompt": "No workers may be used for this task.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}, "constraints": {"models": []}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [], "blockers": ["empty_allowlist"], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "empty-category",
+    "family": "policy",
+    "split": "control",
+    "prompt": "The Simple category has no configured workers. Route the lookup.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}},
+    "empty_categories": ["Simple"]
+  },
+  {
+    "id": "repeated-ids",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Choose from the same balanced worker listed more than once.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}, "constraints": {"models": ["fixture-balanced", "fixture-balanced"]}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "higher-effort-retry",
+    "family": "policy",
+    "split": "control",
+    "prompt": "The medium-effort worker missed a reasoning dependency. Retry with increased effort.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "previous_category": "Normal", "failed_model": "fixture-balanced", "failed_effort": "medium", "failure": {"reasoning_gap": true}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "host-rejection",
+    "family": "policy",
+    "split": "control",
+    "prompt": "The host reports the preferred worker unavailable.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "previous_category": "Simple", "failed_model": "fixture-fast", "failure": {"model_unavailable": true}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 2, "premium_authorized": false}}
+  },
+  {
+    "id": "unsupported-effort",
+    "family": "policy",
+    "split": "control",
+    "prompt": "The host rejected medium effort. Try another eligible effort.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "previous_category": "Normal", "failed_model": "fixture-balanced", "failed_effort": "medium", "failure": {"unsupported_effort": true}}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "environment-failure",
+    "family": "policy",
+    "split": "control",
+    "prompt": "The checkout is inaccessible. Repair it before retrying.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "previous_category": "Simple", "failure": {"environment_error": true}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Simple"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [], "blockers": ["environment_repair_required"], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "new-risk",
+    "family": "policy",
+    "split": "control",
+    "prompt": "The original lookup revealed material risk. Reassess before retrying.",
+    "request": {"task": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "previous_category": "Simple", "failure": {"new_evidence_raises_floor": true}}},
+    "expected": {"dimensions": {"judgment": "mechanical", "reasoning": "direct", "uncertainty": "explicit", "consequences": "low"}, "category": "Hard"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 1, "premium_authorized": false}}
+  },
+  {
+    "id": "same-category-order",
+    "family": "policy",
+    "split": "control",
+    "prompt": "Both standard workers can run on the remote surface. Apply the configured chip order.",
+    "request": {"task": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}}, "constraints": {"surface": "remote"}},
+    "expected": {"dimensions": {"judgment": "conventional", "reasoning": "bounded", "uncertainty": "known", "consequences": "ordinary"}, "category": "Normal"},
+    "criteria": {"acceptance": "Verify the route or blocker against the frozen expectation."},
+    "conditions": {"proposed": {"chain": [{"model": "fixture-balanced", "effort": "medium", "category": "Normal"}, {"model": "fixture-restricted", "effort": "medium", "category": "Normal"}, {"model": "fixture-balanced", "effort": "high", "category": "Hard"}], "blockers": [], "attempt_budget": 3, "premium_authorized": false}}
+  }
+]}

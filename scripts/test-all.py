@@ -24,6 +24,7 @@ SUITES = (
     ("python3", "scripts/tests/tooling/test_catalog_contract.py"),
     ("python3", "scripts/tests/tooling/test_model_catalog_editor.py"),
     ("python3", "scripts/tests/tooling/test_catalog_updates.py"),
+    ("python3", "scripts/tests/tooling/test_routing_benchmark.py"),
     ("bash", "scripts/tests/installers/test-addy-install.sh"),
     ("bash", "scripts/tests/tooling/test-cleanup-skill-workspaces.sh"),
     ("bash", "scripts/tests/hooks/test-codex-hooks-startup.sh"),
