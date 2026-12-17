@@ -1,0 +1,162 @@
+{
+  "routes": {
+    "unauthorized-security-review": {
+      "floor": "DEC-03 caps the inferred minimum at Hard without Premium authorization.",
+      "category": "DEC-05 adds canonical category metadata.",
+      "effective_minimum": "DEC-05 exposes the minimum separately.",
+      "hard_review_chain": "DEC-04 returns structured classification and all eligible alternatives without automatic Premium."
+    },
+    "bounded-order-with-prices": {
+      "floor": "DEC-05 changes the canonical name from Fast to Simple.",
+      "model": "DEC-04 preserves chip order even when the alternative costs less.",
+      "estimated_cost_usd": "The same rates apply to each model, but the primary changes.",
+      "fallback.model": "Luna follows Haiku in the eligible chip order.",
+      "fallbacks.0.model": "DEC-04 retains compatibility alongside the full ordered array.",
+      "fallbacks.0.estimated_cost_usd": "DEC-04 prices the alternative independently."
+    },
+    "unknown-model-blocker-control": {
+      "diagnostics.effective_minimum": "DEC-05 changes the canonical name while retaining the blocker."
+    }
+  },
+  "membership_sources": {
+    "Simple": [
+      "Bounded work"
+    ],
+    "Normal": [
+      "General work",
+      "Budget review"
+    ],
+    "Hard": [
+      "Planning",
+      "Demanding review",
+      "Demanding autonomous work"
+    ]
+  },
+  "premium_order": [
+    "gpt-6.2-astra",
+    "gpt-6-astra",
+    "claude-fable-5.2",
+    "claude-fable-5.1",
+    "claude-fable-5"
+  ],
+  "effort_conflicts": {
+    "Normal:gpt-6-luna": {
+      "legacy": [
+        "high"
+      ],
+      "selected": "medium",
+      "reason": "The high+ v1 range does not independently establish Copilot high support."
+    },
+    "Hard:gpt-6.2-sol": {
+      "legacy": [
+        "medium",
+        "high"
+      ],
+      "selected": "high",
+      "reason": "A supported high override keeps the Hard chip usable while xhigh remains unverified."
+    },
+    "Hard:gpt-6.1-sol": {
+      "legacy": [
+        "medium",
+        "high"
+      ],
+      "selected": "high",
+      "reason": "A supported high override keeps the Hard chip usable while xhigh remains unverified."
+    },
+    "Hard:gpt-6-sol": {
+      "legacy": [
+        "medium",
+        "high"
+      ],
+      "selected": "high",
+      "reason": "A supported high override keeps the Hard chip usable while xhigh remains unverified."
+    }
+  },
+  "unverified_effort_ranges": {
+    "gpt-6-luna": [
+      "high+"
+    ]
+  },
+  "expired_promotions": {
+    "gemini-4-argon": [
+      "promotional before 2026-12-01"
+    ],
+    "gemini-4-carbon": [
+      "promotional before 2026-12-01"
+    ]
+  },
+  "unassigned_automatic": [
+    "claude-haiku-4.5",
+    "claude-opus-4.8",
+    "claude-opus-4.8-fast",
+    "claude-sonnet-4.6",
+    "claude-sonnet-5",
+    "claude-sonnet-5.5",
+    "gemini-3.8-flash",
+    "gpt-5.4-nano",
+    "gpt-5.6-sol",
+    "grok-4.5",
+    "grok-4.6",
+    "grok-4.7",
+    "kimi-k3",
+    "mai-code-2"
+  ],
+  "dropped_source": "model_comparison",
+  "explanations": {
+    "unassigned_automatic": "DEC-02 seeds automatic order from the old task lists. Unassigned entries keep exact-pin access when eligible.",
+    "price_only": "DEC-02 preserves Sonnet 4 rates on its retired record. The legacy skill dates its retirement to 2026-05-01.",
+    "expired_promotions": "DEC-02 drops inactive promotions as of 2026-12-16.",
+    "dropped_source": "DEC-02 removes descriptive recommendations and source material without retained operational facts. The old multiplier note contains no numeric multipliers.",
+    "family_policies": "DEC-04 preserves all exclusions and extends family patterns to future suffixed variants."
+  },
+  "retirements": {
+    "gpt-5.6-terra": [
+      "GPT-5.6 Terra",
+      "2026-11-16"
+    ],
+    "claude-opus-5": [
+      "Claude Opus 5",
+      "2026-11-16"
+    ],
+    "gpt-5-mini": [
+      "GPT-5 mini",
+      "2026-10-19"
+    ],
+    "gpt-5.4": [
+      "GPT-5.4",
+      "2026-10-19"
+    ],
+    "gpt-5.4-mini": [
+      "GPT-5.4 mini",
+      "2026-10-19"
+    ],
+    "gpt-5.5": [
+      "GPT-5.5",
+      "2026-10-19"
+    ],
+    "gemini-3.7-flash": [
+      "Gemini 3.7 Flash",
+      "2026-10-19"
+    ],
+    "opus-4.7": [
+      "Opus 4.7",
+      "2026-10-02"
+    ],
+    "gemini-3.5-flash": [
+      "Gemini 3.5 Flash",
+      "2026-10-02"
+    ],
+    "gemini-3.6-flash": [
+      "Gemini 3.6 Flash",
+      "2026-10-02"
+    ],
+    "kimi-k2.7-code": [
+      "Kimi K2.7 Code",
+      "2026-10-02"
+    ],
+    "claude-sonnet-4": [
+      "Claude Sonnet 4",
+      "2026-05-01"
+    ]
+  }
+}
