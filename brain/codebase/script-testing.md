@@ -14,6 +14,19 @@
 - Root helpers: `bash scripts/tests/tooling/test-repo-root.sh`; expected roots use physical fixture `pwd -P` on macOS (`/var` and `/private/var` may alias), retaining both Git-root and fallback cases.
 - PowerShell helpers also use [PowerShell checks](powershell-installers.md); hook helpers use [hook tests](hook-testing.md); skill helpers use their owning skill's narrow checks after the script check.
 
+## Model catalog editor
+
+Follow the [editor workflow](../../scripts/README.md#model-catalog-editor) for launch, offline operation, refresh, simulation, conflicts, and reinstalling a saved snapshot. Run the maintained offline suites from the checkout root.
+
+| Focus | Command |
+| --- | --- |
+| Shared routing, pricing, and catalog contract | `python3 scripts/tests/tooling/test_catalog_contract.py` |
+| Editor HTTP behavior and persistence | `python3 scripts/tests/tooling/test_model_catalog_editor.py` |
+| Update discovery and proposals with source fixtures | `python3 scripts/tests/tooling/test_catalog_updates.py` |
+| Routing outcome grader and negative controls | `python3 scripts/tests/tooling/test_routing_benchmark.py` |
+
+Use `python3 scripts/test-all.py --list` and `python3 scripts/tests/runner/test_test_all.py` to verify that each suite is registered once. Run `python3 scripts/tests/installers/test-skill-copy-policy.py` for fixture coverage of the copy profiles. Use verify-skills in a disposable home to confirm that the installed router works offline from an unrelated directory with its own catalog and without editor assets. Repeat the install to check stable results. Verify the board at desktop and phone widths and check live source discovery separately. Report actual routing trials and measured costs separately from the offline benchmark.
+
 ## Fixtures that must remain meaningful
 
 - Fake provider envelopes must carry results from real underlying tool operations when those operations are the behavior under test. Execute the public CLI/helper and capture actual argv, exit, state and file readback; invent only the provider transport envelope, not positive component outputs.

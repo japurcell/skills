@@ -1,0 +1,108 @@
+{
+  "schema_version": 1,
+  "kind": "task",
+  "task_id": "integrate",
+  "base_sha": "c2818cd3a26795f5d5416f3837a49ed1998c4ef7",
+  "tested_sha": "f0ccc9ce037edca41add01433530ac45caba3801",
+  "dirty": false,
+  "outputs": [
+    "scripts/README.md",
+    "brain/codebase/script-testing.md"
+  ],
+  "checks": [
+    {
+      "id": "registry",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/runner/test_test_all.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "suites",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/test-all.py",
+        "--list"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "python3 scripts/tests/runner/test_test_all.py",
+      "log_path": null
+    },
+    {
+      "id": "editor",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_model_catalog_editor.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "updates",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_updates.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "benchmark",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_routing_benchmark.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "OK",
+      "log_path": null
+    },
+    {
+      "id": "copy",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/installers/test-skill-copy-policy.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "PASS: shared traversal profiles",
+      "log_path": null
+    },
+    {
+      "id": "contract",
+      "runner": "local",
+      "cmd": [
+        "python3",
+        "scripts/tests/tooling/test_catalog_contract.py"
+      ],
+      "exit_code": 0,
+      "timed_out": false,
+      "outcome": "pass",
+      "summary": "candidate: routing and CLI controls passed",
+      "log_path": null
+    }
+  ],
+  "outcome": "pass",
+  "recorded_at": "2026-12-17T01:33:37Z"
+}
