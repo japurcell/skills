@@ -1,6 +1,6 @@
 ---
 name: papercuts
-description: Records actionable skill improvements as soon as friction occurs. Use immediately when a global or repository skill causes friction, frustration, an error, or a user correction during a work session; unrelated tool or environment failures do not qualify.
+description: Mandatory autonomous trigger anytime a skill causes friction, frustration, an error, or a user correction during a work session. Do not wait for user prompting or questions. Trigger immediately before attempting a workaround whenever a skill tool or script errors, a skill instruction is missing or contradictory, an undocumented constraint causes failure, a skill was missed or failed to activate, or the user corrects skill execution. Pauses work to record the actionable improvement to the backlog before continuing.
 ---
 
 # Papercuts
