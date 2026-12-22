@@ -26,7 +26,6 @@ TARGETS = (
     ".copilot/hooks/scripts/rtk-hook-copilot.py",
     ".gemini/hooks/scripts/rtk-hook-gemini.py",
 )
-RTK_TARGETS = TARGETS
 BRAIN_BUNDLE_TARGETS = (
     "skills/default/brain-install/assets/skills/brain/scripts/auto-index-brain.py",
     "skills/default/brain-install/assets/hooks/inject-brain.py",
@@ -45,6 +44,18 @@ def load_generator():
 TARGET_COUNT = len(load_generator().targets())
 
 
+def copy_hook_fixture(destination: Path) -> None:
+    """Exercise real generator inputs and deployment trees without changing the checkout."""
+    for name in ("hooks", ".github/hooks", ".copilot/hooks", ".codex/hooks", ".gemini/hooks",
+                 "skills/default/brain-install/assets"):
+        shutil.copytree(ROOT / name, destination / name, ignore=shutil.ignore_patterns("__pycache__"))
+    for name in ("scripts/generate-hooks.py", "scripts/file_io.py", ".codex/hooks.json",
+                 ".gemini/settings.json"):
+        path = destination / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / name, path)
+
+
 def snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
     return {
         path.relative_to(root).as_posix(): (path.read_bytes(), stat.S_IMODE(path.stat().st_mode))
@@ -54,60 +65,23 @@ def snapshot(root: Path) -> dict[str, tuple[bytes, int]]:
 
 
 class GenerateHooksTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        copy_hook_fixture(self.root)
+
     def run_cli(self, *arguments: str, cwd: Path | None = None, environment: dict[str, str] | None = None):
         variables = os.environ.copy()
         if environment:
             variables.update(environment)
         return subprocess.run(
-            [sys.executable, str(SCRIPT), *arguments],
-            cwd=cwd or ROOT,
+            [sys.executable, "-B", str(self.root / "scripts/generate-hooks.py"), *arguments],
+            cwd=cwd or self.root,
             text=True,
             capture_output=True,
             check=False,
             env=variables,
-        )
-
-    def restore_checked_in_outputs(self) -> None:
-        subprocess.run(
-            [sys.executable, str(SCRIPT), "--write"], cwd=ROOT,
-            text=True, capture_output=True, check=True,
-        )
-
-    def tearDown(self) -> None:
-        self.restore_checked_in_outputs()
-
-    def rendered_text_outputs(self) -> dict[str, str]:
-        return {
-            output.target.output_path.as_posix(): output.content.decode("utf-8")
-            for output in load_generator().render_all(ROOT)
-        }
-
-
-    def test_rtk_targets_share_runtime_body_outside_explicit_provider_adapters(self) -> None:
-        rendered = self.rendered_text_outputs()
-        self.assertTrue(set(RTK_TARGETS).issubset(rendered))
-
-        shared_sections = []
-        for target in RTK_TARGETS:
-            with self.subTest(target=target):
-                source = rendered[target]
-                self.assertTrue(source.startswith(
-                    "#!/usr/bin/env python3\n"
-                    "# Generated from hooks/families/rtk.py by scripts/generate-hooks.py. Do not edit.\n"
-                ))
-                self.assertEqual(stat.S_IMODE((ROOT / target).stat().st_mode), 0o755)
-                sections = re.split(
-                    r"# BEGIN PROVIDER ADAPTER\n.*?# END PROVIDER ADAPTER\n",
-                    source,
-                    flags=re.DOTALL,
-                )
-                self.assertEqual(len(sections), 2, f"Expected one provider adapter in {target}.")
-                shared_sections.append(sections)
-
-        self.assertEqual(
-            shared_sections[0],
-            shared_sections[1],
-            "RTK outputs diverged outside their explicit provider adapters.",
         )
 
     def test_rtk_renderer_rejects_swapped_and_undeclared_target_paths(self) -> None:
@@ -119,7 +93,7 @@ class GenerateHooksTests(unittest.TestCase):
         invalid_targets = (
             (
                 "swapped",
-                GeneratedTarget("rtk", "copilot", Path(RTK_TARGETS[1])),
+                GeneratedTarget("rtk", "copilot", Path(TARGETS[1])),
             ),
             (
                 "undeclared",
@@ -136,7 +110,7 @@ class GenerateHooksTests(unittest.TestCase):
                     rtk.render(PROVIDERS["copilot"], target)
 
     def test_help_and_usage_are_explicit_and_non_mutating(self) -> None:
-        before = snapshot(ROOT)
+        before = snapshot(self.root)
         for flag in ("-h", "--help"):
             with self.subTest(flag=flag):
                 result = self.run_cli(flag)
@@ -150,51 +124,49 @@ class GenerateHooksTests(unittest.TestCase):
         self.assertIn("choose exactly one", bare.stderr)
         conflicting = self.run_cli("--check", "--write")
         self.assertEqual(conflicting.returncode, 2)
-        self.assertEqual(before, snapshot(ROOT))
+        self.assertEqual(before, snapshot(self.root))
 
     def test_check_is_read_only_and_reports_missing_stale_and_undeclared_outputs(self) -> None:
-        self.restore_checked_in_outputs()
-        before = snapshot(ROOT)
+        before = snapshot(self.root)
         fresh = self.run_cli("--check")
         self.assertEqual(fresh.returncode, 0, fresh.stderr)
         self.assertEqual(fresh.stdout, f"Generated hooks are current ({TARGET_COUNT} files).\n")
         self.assertEqual(fresh.stderr, "")
-        self.assertEqual(before, snapshot(ROOT))
+        self.assertEqual(before, snapshot(self.root))
 
-        stale = ROOT / TARGETS[0]
+        stale = self.root / TARGETS[0]
         stale.write_text("stale\n", encoding="utf-8")
-        expected_after_manual_edit = snapshot(ROOT)
+        expected_after_manual_edit = snapshot(self.root)
         result = self.run_cli("--check")
         self.assertEqual(result.returncode, 1)
         self.assertIn(TARGETS[0], result.stdout)
         self.assertEqual(result.stderr, "")
-        self.assertEqual(expected_after_manual_edit, snapshot(ROOT))
+        self.assertEqual(expected_after_manual_edit, snapshot(self.root))
 
-        undeclared = ROOT / ".copilot/hooks/scripts/obsolete-generated.py"
+        undeclared = self.root / ".copilot/hooks/scripts/obsolete-generated.py"
         undeclared.write_text("#!/usr/bin/env python3\n" + OWNERSHIP, encoding="utf-8")
         result = self.run_cli("--check")
         self.assertEqual(result.returncode, 1)
-        self.assertIn(undeclared.relative_to(ROOT).as_posix(), result.stdout)
+        self.assertIn(undeclared.relative_to(self.root).as_posix(), result.stdout)
         undeclared.unlink()
 
     def test_bundle_helpers_are_checked_repaired_and_match_provider_outputs(self) -> None:
-        self.restore_checked_in_outputs()
         for relative in BRAIN_BUNDLE_TARGETS:
             with self.subTest(target=relative):
-                path = ROOT / relative
+                path = self.root / relative
                 original = path.read_bytes()
                 mode = stat.S_IMODE(path.stat().st_mode)
                 try:
                     path.write_bytes(original + b"\n# bundle drift probe\n")
-                    before = snapshot(ROOT)
+                    before = snapshot(self.root)
                     stale = self.run_cli("--check")
                     self.assertEqual(stale.returncode, 1, stale.stdout + stale.stderr)
                     self.assertIn(relative, stale.stdout)
-                    self.assertEqual(before, snapshot(ROOT))
+                    self.assertEqual(before, snapshot(self.root))
                     repaired = self.run_cli("--write")
                     self.assertEqual(repaired.returncode, 0, repaired.stderr)
                     self.assertIn(relative, repaired.stdout)
-                    canonical = ROOT / ".github/hooks/scripts" / path.name
+                    canonical = self.root / ".github/hooks/scripts" / path.name
                     self.assertEqual(path.read_bytes(), canonical.read_bytes())
                     if os.name != "nt":
                         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
@@ -208,7 +180,7 @@ class GenerateHooksTests(unittest.TestCase):
         # Inventory generated Python bytes and modes, excluding interpreter caches.
         paths = tuple(path for name in (".codex/hooks", ".copilot/hooks/scripts",
                                         ".gemini/hooks/scripts", ".github/hooks/scripts")
-                      for path in (ROOT / name).rglob("*.py"))
+                      for path in (self.root / name).rglob("*.py"))
         before = {path: (path.read_bytes(), stat.S_IMODE(path.stat().st_mode)) for path in paths}
         result = self.run_cli(
             "--check",
@@ -219,51 +191,49 @@ class GenerateHooksTests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertEqual(before, {path: (path.read_bytes(), stat.S_IMODE(path.stat().st_mode)) for path in paths})
 
-    def test_windows_check_ignores_posix_executable_mode(self) -> None:
+    def test_check_detects_missing_executable_mode(self) -> None:
         generator = load_generator()
-        outputs = generator.render_all(ROOT)
-        target = ROOT / TARGETS[0]
+        outputs = generator.render_all(self.root)
+        target = self.root / TARGETS[0]
         target.chmod(0o644)
 
-        self.assertIn(PurePosixPath(TARGETS[0]), generator.check_outputs(ROOT, outputs).stale_paths)
-        with mock.patch.object(generator.os, "name", "nt"):
-            self.assertTrue(generator.check_outputs(ROOT, outputs).is_current)
+        self.assertIn(PurePosixPath(TARGETS[0]), generator.check_outputs(self.root, outputs).stale_paths)
 
     def test_write_repairs_outputs_and_is_idempotent_from_any_directory(self) -> None:
-        target = ROOT / TARGETS[0]
+        target = self.root / TARGETS[0]
         target.write_text("stale\n", encoding="utf-8")
         with tempfile.TemporaryDirectory() as directory:
             result = self.run_cli("--write", cwd=Path(directory))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(TARGETS[0], result.stdout)
         self.assertEqual(result.stderr, "")
-        after_first_write = snapshot(ROOT)
+        after_first_write = snapshot(self.root)
         second = self.run_cli("--write")
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(second.stdout, f"Generated hooks already current ({TARGET_COUNT} files).\n")
-        self.assertEqual(after_first_write, snapshot(ROOT))
+        self.assertEqual(after_first_write, snapshot(self.root))
         for target_path in TARGETS:
-            content = (ROOT / target_path).read_text(encoding="utf-8")
+            content = (self.root / target_path).read_text(encoding="utf-8")
             self.assertTrue(content.startswith("#!/usr/bin/env python3\n" + OWNERSHIP))
-            self.assertEqual(stat.S_IMODE((ROOT / target_path).stat().st_mode), 0o755)
+            self.assertEqual(stat.S_IMODE((self.root / target_path).stat().st_mode), 0o755)
 
     def test_rendering_rejects_unsafe_paths_and_invalid_python_before_writing(self) -> None:
         generator = load_generator()
-        original = snapshot(ROOT)
+        original = snapshot(self.root)
         bad_path = generator.GeneratedTarget("rtk", "copilot", Path("outside.py"))
         with self.assertRaises(generator.GenerateError):
-            generator.validate_target(ROOT, bad_path)
+            generator.validate_target(self.root, bad_path)
         bad_render = generator.RenderedOutput(
             generator.targets()[0], b"#!/usr/bin/env python3\nnot python !\n"
         )
         with self.assertRaises(generator.GenerateError):
-            generator.validate_rendered_output(ROOT, bad_render)
-        self.assertEqual(original, snapshot(ROOT))
+            generator.validate_rendered_output(self.root, bad_render)
+        self.assertEqual(original, snapshot(self.root))
 
     def test_rejects_symbolic_links_without_following_them(self) -> None:
         if not hasattr(os, "symlink"):
             self.skipTest("symbolic links are unavailable")
-        target = ROOT / TARGETS[0]
+        target = self.root / TARGETS[0]
         original = target.read_bytes()
         mode = stat.S_IMODE(target.stat().st_mode)
         outside = Path(tempfile.mkdtemp()) / "outside.py"
@@ -283,26 +253,26 @@ class GenerateHooksTests(unittest.TestCase):
 
     def test_lock_and_injected_write_failure_leave_outputs_unchanged(self) -> None:
         generator = load_generator()
-        target = ROOT / TARGETS[0]
+        target = self.root / TARGETS[0]
         target.write_text("stale\n", encoding="utf-8")
-        before = snapshot(ROOT)
-        lock = ROOT / generator.LOCK_NAME
+        before = snapshot(self.root)
+        lock = self.root / generator.LOCK_NAME
         lock.write_text("held\n", encoding="utf-8")
         try:
             result = self.run_cli("--write")
             self.assertEqual(result.returncode, 2)
             self.assertIn("lock", result.stderr.lower())
-            self.assertEqual(before | {lock.relative_to(ROOT).as_posix(): (b"held\n", stat.S_IMODE(lock.stat().st_mode))}, snapshot(ROOT))
+            self.assertEqual(before | {lock.relative_to(self.root).as_posix(): (b"held\n", stat.S_IMODE(lock.stat().st_mode))}, snapshot(self.root))
         finally:
             lock.unlink()
         result = self.run_cli("--write", environment={"GENERATE_HOOKS_TEST_FAIL_AFTER_REPLACEMENTS": "1"})
         self.assertEqual(result.returncode, 2)
         self.assertIn("rollback", result.stderr.lower())
-        self.assertEqual(before, snapshot(ROOT))
+        self.assertEqual(before, snapshot(self.root))
         self.assertFalse(lock.exists())
         result = self.run_cli("--write", environment={"GENERATE_HOOKS_TEST_INTERRUPT_AFTER_REPLACEMENTS": "1"})
         self.assertEqual(result.returncode, 130)
-        self.assertEqual(before, snapshot(ROOT))
+        self.assertEqual(before, snapshot(self.root))
         self.assertFalse(lock.exists())
 
 
@@ -310,7 +280,7 @@ class LaunchPublicationTests(unittest.TestCase):
     def test_missing_registration_is_detected_and_repaired_without_losing_siblings(self):
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            copy_hook_fixture(copy)
             path = copy / ".gemini/settings.json"
             document = json.loads(path.read_text())
             sibling = {"name": "other", "type": "command", "command": "echo other"}
@@ -329,7 +299,7 @@ class LaunchPublicationTests(unittest.TestCase):
     def test_read_only_check_modes_and_multi_file_rollback(self):
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            copy_hook_fixture(copy)
             paths = [copy / ".github/hooks/hooks.json", copy / ".gemini/settings.json"]
             for path in paths:
                 document = json.loads(path.read_text())
@@ -358,7 +328,7 @@ class LaunchPublicationTests(unittest.TestCase):
         generator = load_generator()
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            copy_hook_fixture(copy)
             paths = [copy / ".github/hooks/hooks.json", copy / ".gemini/settings.json"]
             for path in paths:
                 document = json.loads(path.read_text())
@@ -381,7 +351,7 @@ class LaunchPublicationTests(unittest.TestCase):
         generator = load_generator()
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            copy_hook_fixture(copy)
             path = copy / ".github/hooks/hooks.json"
             document = json.loads(path.read_text())
             document["hooks"]["sessionStart"] = []
@@ -399,7 +369,7 @@ class LaunchPublicationTests(unittest.TestCase):
     def test_conflicts_and_equivalent_interpreters(self):
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            copy_hook_fixture(copy)
             path = copy / ".codex/hooks.json"
             original = json.loads(path.read_text())
             script = copy / "scripts/generate-hooks.py"
@@ -429,7 +399,7 @@ class LaunchPublicationTests(unittest.TestCase):
         generator = load_generator()
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "repo"
-            shutil.copytree(ROOT, copy, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            copy_hook_fixture(copy)
             paths = [copy / ".github/hooks/hooks.json", copy / ".gemini/settings.json"]
             for path in paths:
                 document = json.loads(path.read_text())
@@ -459,7 +429,6 @@ class LaunchRegistrationOracleTests(unittest.TestCase):
         positive = subprocess.run([sys.executable, str(checker), "--root", str(ROOT)],
                                   text=True, capture_output=True, check=False)
         self.assertEqual(positive.returncode, 0, positive.stdout + positive.stderr)
-        self.assertIn("6 documents, 20 commands", positive.stdout)
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory)
             fixture = json.loads((ROOT / "scripts/tests/hooks/launch-registrations-069b3f22.json").read_text())

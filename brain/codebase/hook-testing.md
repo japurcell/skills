@@ -1,7 +1,7 @@
 # Hook testing
 
 - After canonical edits, regenerate successfully before dependent checks. Run `scripts/generate-hooks.py --check` and `scripts/tests/hooks/test-generate-hooks.py`, then recheck freshness after affected suites.
-- Serialize generator and installer fixtures. Pause all repository writes during generator tests: some assertions snapshot the whole checkout.
+- Keep generator writes and snapshots in disposable copies of the canonical sources and deployment trees. The installer suites read those same checkout files concurrently.
 - Test public protocol envelopes, UTF-8, retained stdin, buffered trailing data, bounded errors, and quiet high-rate success.
 - Assert actual registered Bash/PowerShell paths and required relative ordering, not incidental array positions.
 - Installer tests must resolve every registered command and invoked local launcher to installed files in disposable homes for both installers.

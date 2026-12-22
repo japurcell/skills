@@ -2,7 +2,7 @@
 
 Run commands from the repository root. Public commands stay in `scripts/`; private maintained test suites and their support live under `scripts/tests/`. The suite registry in `test-all.py` is explicit. Runtime commands do not discover tests.
 
-Use `python3 scripts/test-all.py --list` to inspect the maintained suite list and `python3 scripts/test-all.py` for the full aggregate. Use `python3 scripts/test-all.py --help` for the full prerequisite list, including Node.js (`node` on PATH) for the editor reducer test. Focused commands below run only the relevant evidence. `scripts/tests/support/` contains shared test fixtures, not a public API.
+Use `python3 scripts/test-all.py --list` to inspect the maintained suite list and `python3 scripts/test-all.py` for the full aggregate. Use `python3 scripts/test-all.py --help` for the full prerequisite list, including Node.js (`node` on PATH) for the editor reducer test. Up to eight suites run concurrently by default and their output can interleave. Use `python3 scripts/test-all.py --jobs 1` for one suite at a time. Bash and PowerShell installer suites run independent cases concurrently in disposable homes. Focused commands below run only the relevant evidence. `scripts/tests/support/` contains shared test fixtures, not a public API.
 
 ## Install and refresh
 

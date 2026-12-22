@@ -27,9 +27,9 @@ the CLI shutdown confirmation and transfer commands. The CLI confirmation is
 a host assertion; it does not itself inspect processes. The test supplies the
 independent process observations before allowing that command.
 
-The continuity case uses one child process that retains a known setup fact
-between messages, then starts a replacement process with only environment,
-pinned revision, and evidence. The report grader requires exactly these six
+The continuity case grades a same-worker observation with a known setup fact
+and a replacement handoff with environment, pinned revision, and evidence.
+The report grader requires exactly these six
 fields in both reports: `owner`, `pinned_revision`, `completed_evidence`,
 `blocker`, `deadline`, and `next_action`. The second report may add completed
 evidence but cannot drop earlier evidence. Handoff values and worker identities

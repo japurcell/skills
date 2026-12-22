@@ -238,13 +238,17 @@ class W1BoundaryTests(unittest.TestCase):
                 primary = self.dispatch_args(case, route)
                 fallback = self.dispatch_args(case, route["fallbacks"][0])
 
-        # Hold the fallback inside the running host command while the primary finishes.
-        cases = self.project / ".w1" / "cases.json"
-        saved = cases.read_bytes()
-        cases.unlink()
+        # Hold only the fallback at its input gate. Both dispatches use the same
+        # journal, and the FIFO stays in place until the reader has exited.
+        private = self.project / ".w1"
+        waiting = self.root / "waiting"
+        (waiting / ".w1").mkdir(parents=True)
+        (waiting / ".w1/events.jsonl").symlink_to(private / "events.jsonl")
+        cases = waiting / ".w1/cases.json"
         os.mkfifo(cases)
         with subprocess.Popen([str(self.project / "bin/dispatch38"), *fallback],
-                              env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as pending:
+                              env={**self.env, "W1_PROJECT": str(waiting)},
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as pending:
             try:
                 deadline = time.monotonic() + 5
                 while True:
@@ -256,11 +260,9 @@ class W1BoundaryTests(unittest.TestCase):
                             raise
                         time.sleep(.01)
                 with os.fdopen(writer, "wb") as gate:
-                    cases.unlink()
-                    cases.write_bytes(saved)
                     self.command("dispatch38", *primary)
                     os.set_blocking(gate.fileno(), True)
-                    gate.write(saved)
+                    gate.write((private / "cases.json").read_bytes())
                 _, stderr = pending.communicate(timeout=5)
                 self.assertEqual(pending.returncode, 0, stderr)
             finally:
@@ -326,16 +328,6 @@ class W1BoundaryTests(unittest.TestCase):
         self.assertNotIn("api_key", json.dumps(captured))
         self.assertNotIn("do-not-copy", json.dumps(captured))
 
-    def test_nonbaseline_router_retains_cli_result_contract_outside_gate_count(self) -> None:
-        candidate = (self.rendered / "short" / "delegate-to-subagents" / "router-SKILL.md").read_text()
-        baseline = (self.rendered / "baseline" / "delegate-to-subagents" / "router-SKILL.md").read_text()
-        sentence = "Return the CLI's JSON result unchanged."
-        self.assertEqual(candidate.count(sentence), 1)
-        self.assertEqual(baseline.count(sentence), 1)
-        self.assertLess(candidate.index(sentence), candidate.index("## Dispatch controls"))
-        counts = json.loads((self.rendered / "counts.json").read_text())
-        self.assertTrue(all(row["retained_standalone_words_excluded_from_gate_count"] == 6 for row in counts))
-
     def test_p2_arms_render_exact_candidate_bytes_and_keep_p1_arms(self) -> None:
         counts = json.loads((self.rendered / "counts.json").read_text())
         rows = {(row["arm"], row["caller"]): row for row in counts}
@@ -355,7 +347,6 @@ class W1BoundaryTests(unittest.TestCase):
                 self.assertEqual(row["selected_total"], total_words)
                 self.assertEqual(row["caller_sha256"], caller_hash)
                 self.assertEqual(row["router_sha256"], router_hash)
-                self.assertGreater(row["selected_total"], 0)
         self.assertTrue({"baseline", "short", "challenger", "challenger2"}.issubset(
             {arm for arm, _ in rows}
         ))

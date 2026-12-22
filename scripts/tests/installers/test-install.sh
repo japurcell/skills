@@ -1721,42 +1721,59 @@ PY
 }
 
 main() {
-  test_filtered_copy_safety_and_policy
-  test_artifacts_are_excluded_before_copy
-  test_refreshed_imports_install_from_default_category
-  test_helper_failures_are_installer_errors
-  test_empty_categories_markers_and_exclusions
-  test_source_preflight_is_immutable
-  test_invalid_selection_is_immutable
-  test_selection_environment_and_repeats
-  test_explicit_forest_service_selection
-  test_help_without_sources_or_dependencies
-  test_provider_config_hard_links_do_not_change_other_files
-  test_provider_config_linked_parent_stops_before_mutation
-  test_provider_refresh_preserves_retired_and_user_entries
-  test_provider_malformed_json_stops_before_mutation
-  test_fresh_generated_hooks_preflight_installs_without_bytecode
-  test_stale_generated_hooks_stop_before_destination_mutation
-  test_generator_failure_stops_before_destination_mutation
-  test_installs_codex_agents_before_other_assets
-  test_codex_agents_fail_before_copying_other_assets
-  test_codex_home_override_selects_one_agent_destination
-  test_installs_codex_hook_and_global_configuration
-  test_preserves_unrelated_codex_configuration_and_replaces_owned_handler
-  test_codex_config_backup_is_bounded_and_idempotent
-  test_rejects_invalid_codex_configuration_without_mutation_and_can_retry
-  test_refuses_symlinked_codex_hook_destination
-  test_merger_refuses_symlinked_codex_config_destinations
-  test_rebases_shared_reference_links_for_flat_installed_skills
-  test_rebases_read_only_markdown_and_preserves_modes_on_repeat
-  test_actual_addy_shared_references_resolve_after_install
-  test_prunes_without_optional_shared_references
-  test_pruning_read_only_hard_link_preserves_external_inode
-  test_read_only_hard_link_copy_refuses_external_mutation
-  test_root_linked_skill_is_preserved_without_external_mutation
-  test_excludes_and_prunes_skill_evals
-  test_copies_full_gemini_tree
-  test_installed_hooks_are_executable
+  local tests=(
+    test_filtered_copy_safety_and_policy
+    test_artifacts_are_excluded_before_copy
+    test_refreshed_imports_install_from_default_category
+    test_helper_failures_are_installer_errors
+    test_empty_categories_markers_and_exclusions
+    test_source_preflight_is_immutable
+    test_invalid_selection_is_immutable
+    test_selection_environment_and_repeats
+    test_explicit_forest_service_selection
+    test_help_without_sources_or_dependencies
+    test_provider_config_hard_links_do_not_change_other_files
+    test_provider_config_linked_parent_stops_before_mutation
+    test_provider_refresh_preserves_retired_and_user_entries
+    test_provider_malformed_json_stops_before_mutation
+    test_fresh_generated_hooks_preflight_installs_without_bytecode
+    test_stale_generated_hooks_stop_before_destination_mutation
+    test_generator_failure_stops_before_destination_mutation
+    test_installs_codex_agents_before_other_assets
+    test_codex_agents_fail_before_copying_other_assets
+    test_codex_home_override_selects_one_agent_destination
+    test_installs_codex_hook_and_global_configuration
+    test_preserves_unrelated_codex_configuration_and_replaces_owned_handler
+    test_codex_config_backup_is_bounded_and_idempotent
+    test_rejects_invalid_codex_configuration_without_mutation_and_can_retry
+    test_refuses_symlinked_codex_hook_destination
+    test_merger_refuses_symlinked_codex_config_destinations
+    test_rebases_shared_reference_links_for_flat_installed_skills
+    test_rebases_read_only_markdown_and_preserves_modes_on_repeat
+    test_actual_addy_shared_references_resolve_after_install
+    test_prunes_without_optional_shared_references
+    test_pruning_read_only_hard_link_preserves_external_inode
+    test_read_only_hard_link_copy_refuses_external_mutation
+    test_root_linked_skill_is_preserved_without_external_mutation
+    test_excludes_and_prunes_skill_evals
+    test_copies_full_gemini_tree
+    test_installed_hooks_are_executable
+  )
+  local worker index pid failed=0
+  local workers=4
+  local pids=()
+  for ((worker = 0; worker < workers; worker++)); do
+    (
+      for ((index = worker; index < ${#tests[@]}; index += workers)); do
+        "${tests[index]}"
+      done
+    ) &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do
+    wait "$pid" || failed=1
+  done
+  return "$failed"
 }
 
 main "$@"

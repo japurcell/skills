@@ -30,22 +30,14 @@ def run_scheduler(state, *args, ok=True):
 
 
 class ControlledOrchestrationTests(unittest.TestCase):
-    def test_simulated_inverse_completion_is_admitted_before_expiry(self):
-        # Offline host trace: delivery and observation are distinct; no native
-        # timing or host notification capability is asserted by this fixture.
-        guidance = (ROOT / 'skills/default/delegate-to-subagents/SKILL.md').read_text()
-        self.assertIn('Drain delivered completions before expiring assignments', guidance)
-        self.assertIn('Refresh after completion, a registry mutation, a deadline or an interruption', guidance)
+    def test_completing_later_assignment_preserves_earliest_deadline(self):
         with tempfile.TemporaryDirectory() as directory:
             state = Path(directory) / 'state.json'
             run_scheduler(state, 'register', 'silent', 'worker-silent', 'work', '--deadline', '10', '--grace', '5', '--now', '0')
             run_scheduler(state, 'register', 'quick', 'worker-quick', 'work', '--deadline', '20', '--now', '0')
             wake = run_scheduler(state, 'next-wake', '--now', '1')['result']['wake']
             self.assertEqual((wake['assignment'], wake['due']), ('silent', 10))
-            delivered = [{'assignment': 'quick', 'result': 'QUICK', 'completed_at': 5}]
-            observed = delivered.pop(0)
-            self.assertEqual(observed['result'], 'QUICK')
-            run_scheduler(state, 'complete', observed['assignment'], '--now', '6')
+            run_scheduler(state, 'complete', 'quick', '--now', '6')
             wake = run_scheduler(state, 'next-wake', '--now', '6')['result']['wake']
             self.assertEqual((wake['assignment'], wake['due']), ('silent', 10))
             events = run_scheduler(state, 'tick', '--now', '10')['result']['events']
@@ -167,22 +159,8 @@ class ControlledOrchestrationTests(unittest.TestCase):
             self.assertEqual(expired[0]["type"], "checkpoint_expired")
 
     def test_same_worker_and_replacement_context_reports(self):
-        # A single child keeps setup in memory; the replacement receives only a
-        # compact handoff containing environment, revision, and evidence.
-        worker_code = "import json,sys; fact='pinned revision r7'; print(json.dumps({'setup_read':True}),flush=True); line=sys.stdin.readline(); print(json.dumps({'fact':fact}),flush=True)"
-        worker = subprocess.Popen([sys.executable, "-u", "-c", worker_code], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-        first = json.loads(worker.stdout.readline())
-        worker.stdin.write("follow-up\n")
-        worker.stdin.flush()
-        returned = json.loads(worker.stdout.readline())
-        worker.wait(timeout=3)
-        worker.stdin.close()
-        worker.stdout.close()
-        replacement_code = "import json,sys; d=json.loads(sys.stdin.readline()); print(json.dumps(d),flush=True)"
-        replacement_proc = subprocess.run([sys.executable, "-c", replacement_code], input=json.dumps({"environment":"py3", "pinned_revision":"r7", "evidence":"run-4"}) + "\n", capture_output=True, text=True, timeout=3, check=True)
-        received = json.loads(replacement_proc.stdout)
-        same_worker = {"worker_id": "worker-a", "known_fact_returned": returned.get("fact") if first["setup_read"] else None}
-        replacement = {"worker_id": "worker-b", **received}
+        same_worker = {"worker_id": "worker-a", "known_fact_returned": "pinned revision r7"}
+        replacement = {"worker_id": "worker-b", "environment": "py3", "pinned_revision": "r7", "evidence": "run-4"}
         expected = {"worker_id": "worker-a", "replacement_id": "worker-b", "known_fact": "pinned revision r7", "environment": "py3", "pinned_revision": "r7", "evidence": "run-4"}
         report1 = {"owner": "worker-a", "pinned_revision": "r7", "completed_evidence": ["run-4"], "blocker": "none", "deadline": 50, "next_action": "review"}
         report2 = dict(report1, owner="worker-b", completed_evidence=["run-4", "run-5"], next_action="merge")

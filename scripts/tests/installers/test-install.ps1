@@ -57,7 +57,7 @@
 #>
 
 [CmdletBinding()]
-param()
+param([string]$TestCase)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -2198,46 +2198,72 @@ function Test-SkillCopyPreservesExternalDestinationTargets {
     finally { Remove-Workdir $workdir }
 }
 
-Test-SkillArtifactsAreFilteredBeforeCopyAndPrunedOnUpgrade
-Test-SkillCopyPreservesExternalDestinationTargets
-Test-ChildProfileEnvironmentIsIsolated
-Test-HelperFailuresAreInstallerErrors
-Test-EmptyCategoriesMarkersAndExclusions
-Test-SourcePreflightIsImmutable
-Test-SourceDiagnosticsWithLegacyEncoding
-Test-InvalidSelectionIsImmutable
-Test-SelectionEnvironmentAndRepeats
-Test-ExplicitForestServiceSelection
-Test-HelpWithoutSourcesOrDependencies
-Test-FreshGeneratedHooksPreflightInstallsWithoutBytecode
-Test-ProviderConfigHardLinksDoNotChangeOtherFiles
-Test-ProviderConfigLinkedParentStopsBeforeMutation
-Test-ProviderRefreshPreservesRetiredAndUserEntries
-Test-ProviderMalformedJsonStopsBeforeMutation
-Test-StaleGeneratedHooksStopBeforeDestinationMutation
-Test-GeneratorFailureStopsBeforeDestinationMutation
-Test-RebasesSharedReferenceLinksForFlatInstalledSkills
-Test-RebasesReadOnlyMarkdownAndPreservesModesOnRepeat
-Test-ActualAddySharedReferencesResolveAfterInstall
-Test-PrunesWithoutOptionalSharedReferences
-Test-PruningReadOnlyHardLinkPreservesExternalInode
-Test-ReadOnlyHardLinkCopyRefusesExternalMutation
-Test-RootLinkedSkillIsPreservedWithoutExternalMutation
-Test-ExcludesAndPrunesSkillEvals
-Test-SymlinkHandling
-Test-FixedNameHardLinkHandling
-Test-JunctionHandling
-Test-CopiesFullGeminiTree
-Test-InstalledHooksAreExecutable
-Test-InstallsCodexAgentsBeforeOtherAssets
-Test-CodexAgentsFailBeforeCopyingOtherAssets
-Test-CodexHomeOverrideSelectsOneAgentDestination
-Test-InstallsCodexHookAndGlobalConfiguration
-Test-PreservesCodexConfigurationAndIsIdempotent
-Test-RefusesSymlinkedCodexHookDestination
-Test-PreservesFileModes
-Test-CopiesCopilotConfigAndReferences
-Test-MissingSourceFails
+$cases = @(
+    'Test-HelperFailuresAreInstallerErrors'
+    'Test-SourcePreflightIsImmutable'
+    'Test-InvalidSelectionIsImmutable'
+    'Test-SelectionEnvironmentAndRepeats'
+    'Test-SkillArtifactsAreFilteredBeforeCopyAndPrunedOnUpgrade'
+    'Test-SkillCopyPreservesExternalDestinationTargets'
+    'Test-ChildProfileEnvironmentIsIsolated'
+    'Test-EmptyCategoriesMarkersAndExclusions'
+    'Test-SourceDiagnosticsWithLegacyEncoding'
+    'Test-ExplicitForestServiceSelection'
+    'Test-HelpWithoutSourcesOrDependencies'
+    'Test-FreshGeneratedHooksPreflightInstallsWithoutBytecode'
+    'Test-ProviderConfigHardLinksDoNotChangeOtherFiles'
+    'Test-ProviderConfigLinkedParentStopsBeforeMutation'
+    'Test-ProviderRefreshPreservesRetiredAndUserEntries'
+    'Test-ProviderMalformedJsonStopsBeforeMutation'
+    'Test-StaleGeneratedHooksStopBeforeDestinationMutation'
+    'Test-GeneratorFailureStopsBeforeDestinationMutation'
+    'Test-RebasesSharedReferenceLinksForFlatInstalledSkills'
+    'Test-RebasesReadOnlyMarkdownAndPreservesModesOnRepeat'
+    'Test-ActualAddySharedReferencesResolveAfterInstall'
+    'Test-PrunesWithoutOptionalSharedReferences'
+    'Test-PruningReadOnlyHardLinkPreservesExternalInode'
+    'Test-ReadOnlyHardLinkCopyRefusesExternalMutation'
+    'Test-RootLinkedSkillIsPreservedWithoutExternalMutation'
+    'Test-ExcludesAndPrunesSkillEvals'
+    'Test-SymlinkHandling'
+    'Test-FixedNameHardLinkHandling'
+    'Test-JunctionHandling'
+    'Test-CopiesFullGeminiTree'
+    'Test-InstalledHooksAreExecutable'
+    'Test-InstallsCodexAgentsBeforeOtherAssets'
+    'Test-CodexAgentsFailBeforeCopyingOtherAssets'
+    'Test-CodexHomeOverrideSelectsOneAgentDestination'
+    'Test-InstallsCodexHookAndGlobalConfiguration'
+    'Test-PreservesCodexConfigurationAndIsIdempotent'
+    'Test-RefusesSymlinkedCodexHookDestination'
+    'Test-PreservesFileModes'
+    'Test-CopiesCopilotConfigAndReferences'
+    'Test-MissingSourceFails'
+)
+if ($TestCase) {
+    if ($TestCase -notin $cases) { throw "Unknown installer test: $TestCase" }
+    & $TestCase
+    exit 0
+}
 
+# Fixtures change process-wide environment variables. Give each its own process.
+$scriptPath = $PSCommandPath
+$workers = [Math]::Min(6, [Environment]::ProcessorCount)
+$results = $cases | ForEach-Object -ThrottleLimit $workers -Parallel {
+    $start = [System.Diagnostics.ProcessStartInfo]::new('pwsh')
+    foreach ($argument in @('-NoProfile', '-File', $using:scriptPath, '-TestCase', $_)) {
+        $start.ArgumentList.Add($argument)
+    }
+    $child = [System.Diagnostics.Process]::Start($start)
+    try {
+        $child.WaitForExit()
+        [pscustomobject]@{ Name = $_; Code = $child.ExitCode }
+    }
+    finally { $child.Dispose() }
+}
+if ($results.Count -ne $cases.Count) { throw 'Missing installer test results.' }
+$failed = @($results | Where-Object { $_.Code -ne 0 })
+if ($failed.Count) {
+    throw "Installer test worker failures: $($failed.Name -join ', ')"
+}
 Write-Host "test-install.ps1: all tests passed."
-exit 0

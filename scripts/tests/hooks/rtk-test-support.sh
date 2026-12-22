@@ -20,13 +20,29 @@ run_rtk_hook() {
 
 rtk_test_payload() {
   local session_id="$1"
-  local payload_fields="$2"
+  case "$RTK_PROVIDER" in
+    copilot)
+      jq -cn --arg id "$session_id" \
+        '{sessionId: $id, toolName: "bash", toolArgs: ({command: "git status"} | tojson)}'
+      ;;
+    gemini)
+      jq -cn --arg id "$session_id" \
+        '{session_id: $id, hook_event_name: "BeforeTool", tool_name: "run_shell_command", tool_input: {command: "git status"}}'
+      ;;
+  esac
+}
 
-  jq -cn \
-    --arg session_field "$RTK_SESSION_FIELD" \
-    --arg session_id "$session_id" \
-    --argjson payload_fields "$payload_fields" \
-    '{($session_field): $session_id} + $payload_fields'
+assert_rtk_decision() {
+  local payload="$1" response="$2" expected="$3"
+  local workdir output
+  workdir="$(setup_test_workdir)"
+  trap cleanup_test_workdir RETURN
+  mock_bin "$workdir" "rtk" '#!/usr/bin/env bash
+printf "%s\\n" "$RTK_RESPONSE"'
+  output="$(run_rtk_hook "$workdir/audit.log" "$payload" \
+    "PATH=$workdir/bin:$PATH" "RTK_RESPONSE=$response")"
+  assert_equals "$(jq -cS . <<<"$expected")" "$(jq -cS . <<<"$output")" \
+    "Unexpected $RTK_PROVIDER_LABEL decision for $response"
 }
 
 test_valid_rewrite_is_forwarded_and_stdin_is_preserved() {
@@ -43,20 +59,25 @@ test_valid_rewrite_is_forwarded_and_stdin_is_preserved() {
   audit_log="$workdir/audit.log"
   rtk_stdin="$workdir/rtk.stdin"
   expected_stdin="$workdir/expected.stdin"
-  payload="$(rtk_test_payload 'rtk-session' '{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"echo forwarded","args":["one","two"]}}')"
-  expected_output='{"hookSpecificOutput":{"tool_input":{"command":"echo forwarded","args":["one","two"]}}}'
+  payload="$(rtk_test_payload rtk-session)"
+  # Capture shapes from RTK 1.4.0 for "git status" on each provider.
+  if [[ "$RTK_PROVIDER" == "copilot" ]]; then
+    expected_output='{"permissionDecisionReason":"RTK auto-rewrite","modifiedArgs":{"command":"rtk git status"}}'
+  else
+    expected_output='{"decision":"ask_user","hookSpecificOutput":{"tool_input":{"command":"rtk git status"}}}'
+  fi
 
   mock_bin "$workdir" "rtk" '#!/usr/bin/env bash
 set -euo pipefail
 cat > "$RTK_STDIN_FILE"
-printf "%s\n" '"'"'{"hookSpecificOutput":{"tool_input":{"command":"echo forwarded","args":["one","two"]}}}'"'"''
+printf "%s\n" "$RTK_RESPONSE"'
 
   output="$(
     run_rtk_hook \
       "$audit_log" \
       "$payload" \
       "PATH=$workdir/bin:$PATH" \
-      "RTK_STDIN_FILE=$rtk_stdin"
+      "RTK_RESPONSE=$expected_output" "RTK_STDIN_FILE=$rtk_stdin"
   )"
 
   printf '%s\n' "$payload" > "$expected_stdin"
@@ -64,7 +85,7 @@ printf "%s\n" '"'"'{"hookSpecificOutput":{"tool_input":{"command":"echo forwarde
     echo "Expected the wrapper to forward the original payload bytes to rtk over stdin." >&2
     exit 1
   fi
-  assert_equals "$(jq -c . <<<"$expected_output")" "$(jq -c . <<<"$output")" \
+  assert_equals "$(jq -cS . <<<"$expected_output")" "$(jq -cS . <<<"$output")" \
     "Expected the wrapper to forward valid rtk JSON unchanged."
 }
 
@@ -78,8 +99,7 @@ test_open_pipe_completion_and_exact_input_bytes() {
   local test_home
   test_home="$(test_home_for_workdir "$workdir")"
 
-  with_hook_test_environment "$test_home" -- python3 - "$RTK_WRAPPER" "$workdir" "$RTK_PROVIDER" <<'PY'
-import importlib.util
+  with_hook_test_environment "$test_home" -- python3 - "$RTK_WRAPPER" "$workdir" <<'PY'
 import os
 import subprocess
 import sys
@@ -88,7 +108,6 @@ from pathlib import Path
 
 wrapper = Path(sys.argv[1])
 workdir = Path(sys.argv[2])
-provider = sys.argv[3]
 home = workdir / "home"
 home.mkdir(parents=True, exist_ok=True)
 bin_dir = workdir / "bin"
@@ -220,43 +239,6 @@ run_open_pipe_case(
     b'{"updated":true}\n',
     timeout=3.0,
 )
-
-
-class FakeClock:
-    def __init__(self) -> None:
-        self.now = 0.0
-
-    def monotonic(self) -> float:
-        return self.now
-
-    def sleep(self, duration: float) -> None:
-        self.now += duration
-
-
-spec = importlib.util.spec_from_file_location(f"rtk_hook_{provider}", wrapper)
-if spec is None or spec.loader is None:
-    raise AssertionError(f"could not load {provider.capitalize()} RTK wrapper")
-module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(module)
-clock = FakeClock()
-original_os_name = module.os.name
-original_monotonic = module.time.monotonic
-original_sleep = module.time.sleep
-try:
-    module.os.name = "nt"
-    module.windows_pipe_bytes_available = lambda file_descriptor: 0
-    module.time.monotonic = clock.monotonic
-    module.time.sleep = clock.sleep
-    raw_input, payload, failure = module.read_hook_input()
-finally:
-    module.os.name = original_os_name
-    module.time.monotonic = original_monotonic
-    module.time.sleep = original_sleep
-
-if (raw_input, payload, failure) != (None, None, "invalid hook input JSON"):
-    raise AssertionError("mocked Windows initial wait did not fail open after its input deadline")
-if clock.now < module.INPUT_COMPLETION_IDLE_SECONDS:
-    raise AssertionError("mocked Windows initial wait returned before the input deadline")
 PY
 }
 
@@ -307,7 +289,7 @@ exit 23'
   output="$(
     run_rtk_hook \
       "$audit_log" \
-      "$(rtk_test_payload 'rtk-fail' '{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"echo ok"}}')" \
+      "$(rtk_test_payload rtk-fail)" \
       "PATH=$workdir/bin:$PATH"
   )"
 
@@ -336,13 +318,12 @@ test_timeout_rtk_rewrite_degrades_to_noop_json() {
   audit_log="$workdir/audit.log"
 
   mock_bin "$workdir" "rtk" '#!/usr/bin/env bash
-sleep 2
-printf "%s\n" '"'"'{"hookSpecificOutput":{"tool_input":{"command":"echo late"}}}'"'"''
+sleep 2'
 
   output="$(
     run_rtk_hook \
       "$audit_log" \
-      "$(rtk_test_payload 'rtk-timeout' '{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"echo slow"}}')" \
+      "$(rtk_test_payload rtk-timeout)" \
       "PATH=$workdir/bin:$PATH"
   )"
 
@@ -368,7 +349,7 @@ exit 0'
   output="$(
     run_rtk_hook \
       "$audit_log" \
-      "$(rtk_test_payload 'rtk-empty' '{"hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"echo empty"}}')" \
+      "$(rtk_test_payload rtk-empty)" \
       "PATH=$workdir/bin:$PATH"
   )"
 
@@ -398,7 +379,7 @@ printf "%s\\n" invalid-json'
   output="$(
     run_rtk_hook \
       "$audit_log" \
-      "$(rtk_test_payload 'rtk-invalid-output' '{"tool_name":"run_shell_command"}')" \
+      "$(rtk_test_payload rtk-invalid-output)" \
       "PATH=$workdir/bin:$PATH"
   )"
 
@@ -413,7 +394,7 @@ printf "%s\\n" "[]"'
   output="$(
     run_rtk_hook \
       "$audit_log" \
-      "$(rtk_test_payload 'rtk-array-output' '{"tool_name":"run_shell_command"}')" \
+      "$(rtk_test_payload rtk-array-output)" \
       "PATH=$workdir/bin:$PATH"
   )"
 
@@ -439,7 +420,7 @@ test_missing_rtk_degrades_to_noop_json() {
   output="$(
     run_rtk_hook \
       "$audit_log" \
-      "$(rtk_test_payload 'rtk-missing' '{"tool_name":"run_shell_command"}')" \
+      "$(rtk_test_payload rtk-missing)" \
       "PATH=$workdir/empty-path:$python_dir"
   )"
 

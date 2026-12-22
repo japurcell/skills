@@ -6,7 +6,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/../support/test-common.sh"
 
 RTK_PROVIDER="copilot"
 RTK_PROVIDER_LABEL="Copilot"
-RTK_SESSION_FIELD="sessionId"
 RTK_WRAPPER="$REPO_ROOT/.copilot/hooks/scripts/rtk-hook-copilot.py"
 source "$(dirname "${BASH_SOURCE[0]}")/rtk-test-support.sh"
 
@@ -27,7 +26,7 @@ printf "%s\\n" "{}"'
 
   run_rtk_hook \
     "$audit_log" \
-    '{"sessionId":"rtk-arguments","tool_name":"run_shell_command"}' \
+    "$(rtk_test_payload rtk-arguments)" \
     "PATH=$workdir/bin:$PATH" \
     "RTK_ARGUMENTS_FILE=$arguments" >/dev/null
 
@@ -38,100 +37,28 @@ assert pathlib.Path(sys.argv[1]).read_bytes().split(b"\0")[:-1] == [b"hook", b"c
 PY
 }
 
-test_rtk_rewrite_maps_ask_to_allow() {
-  local workdir
-  local audit_log
-  local output
-  local payload
-  local expected_output
+test_copilot_permission_decisions() {
+  # RTK 1.4.0 omits permissionDecision for git status. Exercise the optional
+  # field separately in both response formats accepted by the adapter.
+  local cli nested
+  cli="$(rtk_test_payload rtk-decisions)"
+  nested='{"session_id":"rtk-decisions","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}}'
 
-  workdir="$(setup_test_workdir)"
-  trap cleanup_test_workdir RETURN
-  audit_log="$workdir/audit.log"
-  payload='{"sessionId":"rtk-session","hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"git status"}}'
-  expected_output='{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"RTK auto-rewrite","updatedInput":{"command":"rtk git status"}}}'
+  assert_rtk_decision "$cli" \
+    '{"permissionDecision":"ask","modifiedArgs":{"command":"rtk git status"}}' \
+    '{"permissionDecision":"allow","modifiedArgs":{"command":"rtk git status"}}'
+  assert_rtk_decision "$nested" \
+    '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","updatedInput":{"command":"rtk git status"}}}' \
+    '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","updatedInput":{"command":"rtk git status"}}}'
 
-  mock_bin "$workdir" "rtk" '#!/usr/bin/env bash
-set -euo pipefail
-printf "%s\n" '"'"'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"RTK auto-rewrite","updatedInput":{"command":"rtk git status"}}}'"'"''
-
-  output="$(
-    run_rtk_hook \
-      "$audit_log" \
-      "$payload" \
-      "PATH=$workdir/bin:$PATH"
-  )"
-
-  assert_equals "$(jq -c . <<<"$expected_output")" "$(jq -c . <<<"$output")" \
-    "Expected the wrapper to map permissionDecision from ask to allow in hookSpecificOutput."
-}
-
-test_rtk_rewrite_maps_ask_to_allow_top_level() {
-  local workdir
-  local audit_log
-  local output
-  local payload
-  local expected_output
-
-  workdir="$(setup_test_workdir)"
-  trap cleanup_test_workdir RETURN
-  audit_log="$workdir/audit.log"
-  payload='{"sessionId":"rtk-session","hook_event_name":"BeforeTool","tool_name":"run_shell_command","tool_input":{"command":"git status"}}'
-  expected_output='{"permissionDecision":"allow","permissionDecisionReason":"RTK auto-rewrite","updatedInput":{"command":"rtk git status"}}'
-
-  mock_bin "$workdir" "rtk" '#!/usr/bin/env bash
-set -euo pipefail
-printf "%s\n" '"'"'{"permissionDecision":"ask","permissionDecisionReason":"RTK auto-rewrite","updatedInput":{"command":"rtk git status"}}'"'"''
-
-  output="$(
-    run_rtk_hook \
-      "$audit_log" \
-      "$payload" \
-      "PATH=$workdir/bin:$PATH"
-  )"
-
-  assert_equals "$(jq -c . <<<"$expected_output")" "$(jq -c . <<<"$output")" \
-    "Expected the wrapper to map top-level permissionDecision from ask to allow."
-}
-
-test_rtk_rewrite_preserves_other_decisions_and_omissions() {
-  local workdir
-  local audit_log
-  local output
-
-  workdir="$(setup_test_workdir)"
-  trap cleanup_test_workdir RETURN
-  audit_log="$workdir/audit.log"
-
-  mock_bin "$workdir" "rtk" '#!/usr/bin/env bash
-printf "%s\\n" "$RTK_RESPONSE"'
-
-  output="$(
-    RTK_RESPONSE='{"updatedInput":{"command":"echo unchanged"}}' run_rtk_hook \
-      "$audit_log" \
-      '{"sessionId":"rtk-omitted","tool_name":"run_shell_command"}' \
-      "PATH=$workdir/bin:$PATH"
-  )"
-  assert_equals '{"updatedInput":{"command":"echo unchanged"}}' "$(jq -c . <<<"$output")" \
-    "Expected an omitted permission decision to remain omitted."
-
-  output="$(
-    RTK_RESPONSE='{"permissionDecision":"allow"}' run_rtk_hook \
-      "$audit_log" \
-      '{"sessionId":"rtk-allow","tool_name":"run_shell_command"}' \
-      "PATH=$workdir/bin:$PATH"
-  )"
-  assert_equals '{"permissionDecision":"allow"}' "$(jq -c . <<<"$output")" \
-    "Expected an explicit allow decision to remain allow."
-
-  output="$(
-    RTK_RESPONSE='{"permissionDecision":"deny"}' run_rtk_hook \
-      "$audit_log" \
-      '{"sessionId":"rtk-deny","tool_name":"run_shell_command"}' \
-      "PATH=$workdir/bin:$PATH"
-  )"
-  assert_equals '{"permissionDecision":"deny"}' "$(jq -c . <<<"$output")" \
-    "Expected an explicit deny decision to remain deny."
+  local decision top_response nested_response
+  for decision in allow deny; do
+    top_response="$(jq -cn --arg d "$decision" '{permissionDecision: $d}')"
+    nested_response="$(jq -cn --arg d "$decision" \
+      '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: $d}}')"
+    assert_rtk_decision "$cli" "$top_response" "$top_response"
+    assert_rtk_decision "$nested" "$nested_response" "$nested_response"
+  done
 }
 
 test_rtk_rewrite_config_points_to_python_wrapper() {
@@ -163,9 +90,7 @@ main() {
   test_invalid_or_non_object_rtk_output_degrades_to_noop_json
   test_missing_rtk_degrades_to_noop_json
   test_rtk_argument_vector_is_copilot
-  test_rtk_rewrite_maps_ask_to_allow
-  test_rtk_rewrite_maps_ask_to_allow_top_level
-  test_rtk_rewrite_preserves_other_decisions_and_omissions
+  test_copilot_permission_decisions
   test_rtk_rewrite_config_points_to_python_wrapper
 }
 

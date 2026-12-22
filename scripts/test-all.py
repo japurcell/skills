@@ -76,7 +76,7 @@ class Processes:
     """Own child process groups so cancellation never signals the caller."""
 
     def __init__(self):
-        self.active: subprocess.Popen | None = None
+        self.active: set[subprocess.Popen] = set()
         self.cancelled = 0
         self.force = False
 
@@ -108,7 +108,7 @@ class Processes:
                         file=sys.stderr, flush=True,
                     )
             finally:
-                if self.active is not None:
+                if self.active:
                     self.stop()
         finally:
             for signum, handler in self.handlers.items():
@@ -116,48 +116,54 @@ class Processes:
         if exc_type is None:
             self.check_cancelled()
 
-    def send_group(self, signum):
-        try:
-            os.killpg(self.active.pid, signum)
-            return True
-        except ProcessLookupError:
-            return False
+    def signal_groups(self, signum):
+        for child in self.active.copy():
+            child.poll()  # Reap leaders, but still signal surviving descendants.
+            try:
+                os.killpg(child.pid, signum)
+            except ProcessLookupError:
+                self.active.remove(child)
 
     def stop(self):
-        self.send_group(self.cancelled or signal.SIGTERM)
+        self.signal_groups(self.cancelled or signal.SIGTERM)
         deadline = time.monotonic() + 5
-        while not self.force and time.monotonic() < deadline:
-            self.active.poll()  # Reap the leader, but still check surviving descendants.
-            if not self.send_group(0):
-                break
+        while self.active and not self.force and time.monotonic() < deadline:
             time.sleep(0.05)
-        self.send_group(signal.SIGKILL)
-        try:
-            self.active.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            pass  # SIGKILL is pending; do not let uninterruptible I/O hang the runner.
-        self.active = None
+            self.signal_groups(0)
+        self.signal_groups(signal.SIGKILL)
+        deadline = time.monotonic() + 1
+        for child in self.active:
+            try:
+                child.wait(timeout=max(0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass  # SIGKILL is pending. Do not hang on uninterruptible I/O.
 
-    def run(
-        self, command: tuple[str, ...], root: Path,
-        stdout: BinaryIO | None = None, timeout: float | None = None,
-    ) -> int:
+    def start(self, command: tuple[str, ...], root: Path, stdout: BinaryIO | None = None):
         self.check_cancelled()
-        self.active = subprocess.Popen(
+        child = subprocess.Popen(
             command, cwd=root, stdin=subprocess.DEVNULL, stdout=stdout,
             start_new_session=True,
         )
-        deadline = None if timeout is None else time.monotonic() + timeout
-        while True:
-            self.check_cancelled()
-            try:
-                code = self.active.wait(timeout=0.05)
+        self.active.add(child)
+        return child
+
+    def completed(self):
+        self.check_cancelled()
+        for child in self.active.copy():
+            code = child.poll()
+            if code is not None:
                 self.check_cancelled()
-                self.active = None
-                return 128 - code if code < 0 else code
-            except subprocess.TimeoutExpired:
-                if deadline is not None and time.monotonic() >= deadline:
-                    raise OSError(f"dependency check timed out: {shlex.join(command)}")
+                self.active.remove(child)
+                yield child, 128 - code if code < 0 else code
+
+    def run_preflight(self, command, root, stdout):
+        self.start(command, root, stdout)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            for _, code in self.completed():
+                return code
+            time.sleep(0.02)
+        raise OSError(f"dependency check timed out: {shlex.join(command)}")
 
 
 def main(processes: Processes) -> int:
@@ -176,7 +182,7 @@ Help and listing do not check suite dependencies. No dependencies are installed.
 Child stdout/stderr are inherited; progress and the summary go to stderr.
 Stdin is not read; suites receive EOF. There are no prompts or suite timeouts.
 Host-specific skips remain visible in suite output.
-Ctrl-C or SIGTERM stops the active suite and its descendants, with up to five
+Ctrl-C or SIGTERM stops active suites and their descendants, with up to five
 seconds for cleanup. A second Ctrl-C forces termination immediately.
 
 Exit codes: 0 success, 1 suite failures, 2 usage/dependency/runner errors,
@@ -185,7 +191,11 @@ broken pipes, do not prevent later suites from running.
 """,
     )
     parser.add_argument("--list", action="store_true", help="list suite commands and exit")
+    parser.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1),
+                        help="maximum concurrent suites (default up to 8, use 1 for serial output)")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     if args.list:
         for command in SUITES:
             print(shlex.join(command))
@@ -223,32 +233,41 @@ broken pipes, do not prevent later suites from running.
         return 2
     print(f"Checking prerequisites for {len(SUITES)} suites...", file=sys.stderr, flush=True)
     with tempfile.TemporaryFile() as output:
-        code = processes.run(
+        code = processes.run_preflight(
             ("pwsh", "-NoProfile", "-NonInteractive", "-Command",
              "$PSVersionTable.PSVersion.Major"),
-            root, stdout=output, timeout=5,
+            root, stdout=output,
         )
         output.seek(0)
         major = output.read(100).strip()
     if code or not major.isdigit() or int(major) < 7:
         print("test-all: PowerShell 7+ is required. Install a current pwsh on PATH.", file=sys.stderr)
         return 2
-    return run_suites(processes, root)
+    return run_suites(processes, root, args.jobs)
 
 
-def run_suites(processes: Processes, root: Path) -> int:
+def run_suites(processes: Processes, root: Path, jobs: int) -> int:
     failures = []
     started = time.monotonic()
-    for index, command in enumerate(SUITES, 1):
-        label = shlex.join(command)
-        print(f"[{index}/{len(SUITES)}] RUN {label}", file=sys.stderr, flush=True)
-        code = processes.run(command, root)
-        if code:
-            failures.append((label, code))
-        print(
-            f"{'FAIL' if code else 'PASS'} {label} (exit {code})",
-            file=sys.stderr, flush=True,
-        )
+    pending = list(SUITES)
+    # Start long-running installer fixtures early so they overlap the shorter suites.
+    if jobs > 1:
+        pending.sort(key=lambda command: not command[-1].endswith(("test-install.ps1", "test-install.sh")))
+    running = {}
+    while pending or running:
+        while pending and len(running) < jobs:
+            command = pending.pop(0)
+            label = shlex.join(command)
+            index = len(SUITES) - len(pending)
+            print(f"[{index}/{len(SUITES)}] RUN {label}", file=sys.stderr, flush=True)
+            running[processes.start(command, root)] = label
+        for child, code in processes.completed():
+            label = running.pop(child)
+            if code:
+                failures.append((label, code))
+            print(f"{'FAIL' if code else 'PASS'} {label} (exit {code})", file=sys.stderr, flush=True)
+        if running and (not pending or len(running) == jobs):
+            time.sleep(0.02)
     print(
         f"Suites: {len(SUITES) - len(failures)} passed, {len(failures)} failed "
         f"in {time.monotonic() - started:.1f}s. "

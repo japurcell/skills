@@ -193,19 +193,23 @@ with your system package manager before running tests; the runner never installs
 dependencies. `--help` and `--list` need only Python. Invoke the script by its path
 from any directory; suites run from its containing checkout, which must be writable.
 
-Suites run sequentially and continue after failures. Child stdout and stderr stay
-separate and stream live; runner progress, individual failure codes, and the final
-suite summary go to stderr. The runner emits plain text without terminal escape
-sequences. Suites receive EOF on stdin; the runner never reads your input or prompts.
+By default the runner starts up to eight suites concurrently, capped by the CPU
+count, and continues after failures. Output from different suites can interleave.
+Use `--jobs 1` to run one suite at a time. The Bash and PowerShell installer
+suites still run independent cases in parallel. Child stdout and stderr stream
+live on separate channels. Progress, failure codes, and the summary go to stderr.
+The runner emits plain text without terminal escape sequences. Suites receive
+EOF on stdin. The runner never reads your input or prompts.
 Host-specific skips remain visible in suite output, so a successful suite run does
 not imply that platform-specific tests ran on every host.
 
 Exit codes are `0` for successful suites, `1` for suite failures, `2` for usage,
 dependency, or runner errors, `130` for Ctrl-C, `143` for SIGTERM, and `141` if the
 runner encounters a broken pipe. Child broken-pipe failures do not stop later suites.
-Cancellation signals the active suite and descendants in its process group, allows
-five seconds for cleanup, then forces termination. A second Ctrl-C forces termination
-immediately. Suites have no default timeout; CI may impose an overall job timeout.
+Cancellation signals every active suite and its descendants as a process group.
+All groups share five seconds for cleanup before forced termination.
+A second Ctrl-C forces termination immediately. Suites have no default timeout.
+CI may impose an overall job timeout.
 
 The explicit suite registry includes installer, hook, helper, linter regression,
 runner, and model-router policy CLI tests. It excludes lint-only checks, formatting,

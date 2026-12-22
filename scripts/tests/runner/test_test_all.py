@@ -193,9 +193,9 @@ class TestTestAll(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("PowerShell 7", result.stderr)
 
-    def start_fixture(self, root, env):
+    def start_fixture(self, root, env, *args):
         process = subprocess.Popen(
-            [sys.executable, str(root / "scripts/test-all.py")],
+            [sys.executable, str(root / "scripts/test-all.py"), *args],
             cwd=root.parent, env=env, stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             start_new_session=True,
@@ -238,9 +238,36 @@ class TestTestAll(unittest.TestCase):
             + body,
             encoding="utf-8",
         )
-        process = self.start_fixture(root, env)
+        process = self.start_fixture(root, env, "-j", "1")
         self.wait_for_file(root / "descendant-ready", process)
         return root, process
+
+    def test_cancellation_stops_both_concurrent_suites(self):
+        root, env = self.fixture()
+        scripts = ("test-install.sh", "test-addy-install.sh")
+        for script in scripts:
+            (root / "scripts/tests/installers" / script).write_text(
+                f"exec python3 scripts/worker.py {script}\n", encoding="utf-8",
+            )
+        (root / "scripts/worker.py").write_text(
+            "import pathlib, signal, sys, time\n"
+            "def stop(signum, frame):\n"
+            "    pathlib.Path(sys.argv[1] + '.stopped').touch()\n"
+            "    sys.exit(0)\n"
+            "signal.signal(signal.SIGTERM, stop)\n"
+            "pathlib.Path(sys.argv[1] + '.ready').touch()\n"
+            "time.sleep(10)\n",
+            encoding="utf-8",
+        )
+        process = self.start_fixture(root, env, "-j", "2")
+        for script in scripts:
+            self.wait_for_file(root / (script + ".ready"), process)
+        process.terminate()
+        _, stderr = process.communicate(timeout=8)
+        self.assertEqual(process.returncode, 143, stderr)
+        for script in scripts:
+            self.assertTrue((root / (script + ".stopped")).exists(), stderr)
+        self.assertNotIn("scripts/tests/runner/test_test_all.py", stderr)
 
     def test_signals_stop_active_suite_and_its_descendant(self):
         for signum in (signal.SIGINT, signal.SIGTERM):
