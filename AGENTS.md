@@ -24,7 +24,7 @@ When writing guidance, keep each principle understandable and applicable on its 
 - **Write** after mistakes, corrections, or notable codebase learnings.
 - **Structure:** One topic per file. Directories with standard Markdown link indexes - no inlined content.
 - **Maintain:** Delete outdated notes. Clean completed/abandoned plans from `brain/plans/`.
-- **Reflect:** At the end of every [work session](#end-of-work-session-defined) that changes code, run the `reflect` skill. Persist only durable findings; a review may require no write.
+- **Reflect:** At the end of every [work session](#end-of-work-session-defined) that changes code, activate the `reflect` skill. Persist only durable findings; a review may require no write.
 - **Index ownership:** Hooks generate `brain/index.md`. Put prose in topic notes and maintain link-only curated subindexes. Invoke `meditate` and `ruminate` only on explicit request.
 
 ## End of Work Session Defined

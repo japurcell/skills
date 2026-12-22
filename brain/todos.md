@@ -1,8 +1,6 @@
 # Todos
 
-<!-- next-id: 65 -->
-<!-- Merge collision: origin/main keeps IDs 33/34; topic IDs 33/34 from c7a6261a are now 36/37. -->
-<!-- Stash reconciliation: earliest 46-49 retained (49 completed); unpublished refreshed 46-49 allocated 50-53; concurrent stash 3-6 item 46 allocated 54-57. -->
+<!-- next-id: 64 -->
 <!-- completed todos live in archive/todos.md -->
 <!-- completed plans live in archive/plans/ -->
 
@@ -39,4 +37,3 @@
 
 62. [ ] [source local #19] Improve the global `exec-plans` workflow for multi-file status and evidence updates. Before applying each hunk, verify its exact surrounding text in the named destination file; if a combined patch partially applies or a context check fails, inspect every changed target before retrying. Evidence: a multi-file plan update mis-targeted a historical note and left remaining edits undone.
 63. [ ] [source local #20] Clarify the global `dotnet` skill's activation boundary for verification wrappers that build or start ASP.NET Core, so the skill is activated before a wrapper obscures the direct CLI invocation. Evidence: an owned verification wrapper built .NET before the skill was activated.
-64. [ ] [source local #24/#25] Require activation of the global `brain` skill before reading or editing any `brain/` file. Update `exec-plans` to activate `brain`, read relevant principles, and preserve its index and post-write checks; ensure resumed workflows follow the same gate. Evidence: task execution skipped these checks despite repository guidance.
