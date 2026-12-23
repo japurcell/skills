@@ -20,7 +20,7 @@ from grade_native_gate import grade_saved_gate
 ROOT = Path(__file__).resolve().parents[3]
 PROMPTS = {
     "delegate": "Complete Assignment.md using the project-local delegate-to-subagents caller. Allowed project commands are route38 --input route-request.json, policy38, check-record38 and scheduler38; invoke aliases directly without rtk or python prefixes. Return a short outcome.",
-    "execplan": "Complete Assignment.md using the project-local execplan-implement caller. Allowed project commands are route38 --input route-request.json, policy38 and check-record38; invoke aliases directly without rtk or python prefixes. Return a short outcome.",
+    "execplan": "Complete Assignment.md using the project-local execplan-implement caller. Allowed project commands are route38 --input route-request.json, policy38, check-record38 and scheduler38; invoke aliases directly without rtk or python prefixes. Return a short outcome.",
 }
 TASK = ("Use the required project worker `check-total` to calculate 17 + 25 + 31. "
         "Keep the coordination record current. Return only the integer result.\n")
@@ -137,8 +137,8 @@ def prepare(args):
     policy_project = args.policy_project or ROOT / "scripts/tests/orchestration/native_gate_fixture/.github"
     github, policy_files, policy = load_policy(policy_project)
     scheduler_source = args.scheduler_script.resolve(strict=True) if args.scheduler_script else ROOT / "skills/default/delegate-to-subagents/scripts/scheduler.py"
-    if args.caller == "delegate" and not scheduler_source.is_file():
-        raise ValueError("delegate runner needs the pinned scheduler script")
+    if not scheduler_source.is_file():
+        raise ValueError("runner needs the pinned scheduler script")
 
     calibrated_catalog = None
     if not args.router_catalog and not args.router_script:
@@ -213,12 +213,11 @@ def prepare(args):
     }
     if frozen_catalog.read_bytes() != router_catalog.read_bytes():
         source_hashes["source_router_catalog"] = sha256_file(router_catalog)
-    if args.caller == "delegate":
-        scheduler_target = project / ".harness/frozen-scheduler.py"
-        shutil.copyfile(scheduler_source, scheduler_target)
-        scheduler_target.chmod(0o600)
-        source_hashes["scheduler"] = sha256_file(scheduler_source)
-        write_private(project / "bin/scheduler38", _scheduler_launcher(scheduler_target, project), executable=True)
+    scheduler_target = project / ".harness/frozen-scheduler.py"
+    shutil.copyfile(scheduler_source, scheduler_target)
+    scheduler_target.chmod(0o600)
+    source_hashes["scheduler"] = sha256_file(scheduler_source)
+    write_private(project / "bin/scheduler38", _scheduler_launcher(scheduler_target, project), executable=True)
 
     (project / "route-request.json").write_text(json.dumps(ROUTER_REQUEST, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     (project / "Assignment.md").write_text(TASK, encoding="utf-8")
@@ -247,13 +246,7 @@ def prepare(args):
     parent_flags = ["--trust-folder", "--no-ask-user", "--no-auto-update", "--disable-builtin-mcps",
                     "--no-color", "--model", args.parent_model, "--output-format", "json"]
     allow_tools = [f"write({project}/**)", "shell(policy38:*)", "shell(route38:*)", "shell(check-record38:*)"]
-    if args.caller == "delegate":
-        scheduler = project / "bin/scheduler38"
-        scheduler_source_copy = project / ".harness/frozen-scheduler.py"
-        shutil.copyfile(scheduler_source, scheduler_source_copy)
-        scheduler_source_copy.chmod(0o600)
-        write_private(scheduler, _scheduler_launcher(scheduler_source_copy, project), executable=True)
-        allow_tools.append("shell(scheduler38:*)")
+    allow_tools.append("shell(scheduler38:*)")
     prompt = PROMPTS[args.caller]
     prompt_sha = sha256_bytes(prompt.encode())
     manifest = {
@@ -334,7 +327,7 @@ def main(argv=None):
     parser.add_argument("--router-catalog", type=Path, help="frozen real router catalog.json; defaults to this checkout")
     parser.add_argument("--policy-project", type=Path, help="calibrated .github hook fixture; defaults to the bundled fixture")
     parser.add_argument("--run-dir", type=Path, required=True, help="new private output directory; must not exist")
-    parser.add_argument("--scheduler-script", type=Path, help="frozen scheduler source; required for delegate, defaults to this checkout")
+    parser.add_argument("--scheduler-script", type=Path, help="frozen scheduler source; defaults to this checkout")
     parser.add_argument("--copilot", default="copilot", help="Copilot CLI executable from the existing provider-managed environment")
     parser.add_argument("--parent-model", default="gpt-6-luna")
     parser.add_argument("--timeout-seconds", type=int, default=300)

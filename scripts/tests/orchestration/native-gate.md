@@ -19,7 +19,7 @@ rtk proxy python3 scripts/tests/orchestration/run_native_gate.py \
 
 For an intentional live trial, choose a fresh run directory and append `--allow-model-calls`. This starts authenticated Copilot and can spend tokens.
 
-For the other caller, set `caller=execplan-implement`, set `--caller execplan`, and use that directory's rendered caller and router files. In matched pairs, vary both rendered caller and router wording as assigned. Keep the router Python/catalog, project hook, worker profile, task, parent model, timeout, and command permissions fixed. The ExecPlan caller's allowed project command list omits `scheduler38`.
+For the other caller, set `caller=execplan-implement`, set `--caller execplan`, and use that directory's rendered caller and router files. In matched pairs, vary both rendered caller and router wording as assigned. Keep the router Python/catalog, project hook, worker profile, task, parent model, timeout, and command permissions fixed. Both callers use the same frozen scheduler through `scheduler38`.
 
 Re-grade a saved run without contacting a provider. The grader reads raw native events privately, strips prompts and message bodies, and reports behavior failures, record failures, unavailable observations, and unverifiable free-form actor statements separately. It accepts the actor-written `coordination.json`; malformed JSON, including valid JSON followed by trailing text, leaves native behavior grading intact while recording the input error. Shell invocations are recognized when captured as a command string or argv list. Missing native worker identity/model stays unavailable; a constrained actor statement can report its chosen model without claiming native exposure.
 

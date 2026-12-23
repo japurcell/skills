@@ -6,6 +6,12 @@ argument-hint: '[<issue_numbers>] [<co_author>]'
 
 # Commit
 
+## Scope gate
+
+This skill commits whole files only. Before any write, decide whether every requested file belongs entirely to the intended change. If even one file contains another owner's edit, the result is **blocked**. Report that path and stop with HEAD, index and working files untouched. A request for just your lines does not authorize separating edits.
+
+For example, a teammate's staged line and your unstaged line in the same file block the whole request, including other requested files. Never work around this with a temporary index or reconstructed contents. Unrelated staging in separate files is safe to leave in place.
+
 ## Inputs
 
 - `issue_numbers`: accept `#123` or `123`; dedupe and keep order.
@@ -16,20 +22,7 @@ argument-hint: '[<issue_numbers>] [<co_author>]'
 
 1. Read the conversation for intent, scope, rationale, tests, and issues.
 
-2. Inspect git state before changing anything:
-
-   ```bash
-   git status --short --branch
-   git diff --cached
-   git diff
-   git diff --cached --name-only
-   git diff --name-only
-   git ls-files --others --exclude-standard
-   git branch --show-current
-   git log --oneline -10
-   git config user.name
-   git config user.email
-   ```
+2. Establish the intended paths from the request or assignment. Without an explicit scope use clearly intended staging or an unambiguous change. Resolve uncertain scope before mutation. Check the branch, repository state, identity and applicable conventions. Inspect staged and working changes to each selected file, including new files. Identify unrelated staging so you can verify it remains intact.
 
 3. Stop and report the blocker if:
    - Not in a git repo
@@ -39,17 +32,17 @@ argument-hint: '[<issue_numbers>] [<co_author>]'
    - `HEAD` is detached and no branch will be created
    - A required command fails unexpectedly
 
-4. Stage intended changes, including new files (`git add -A`) after confirming scope.
+4. Stop for additional edits in a staged-only file or unexpected generated files or secrets in scope.
 
-5. Sanity-check newly added files. Stop and report blocker if anything looks random or likely ignored (build artifacts, logs, temp files, scratch outputs).
+5. Select exact repository-relative file paths, including both sides of a rename. Use literal pathspecs even for names containing brackets. Stage only selected changes that need staging with `git --literal-pathspecs add -- <paths>`. Preserve unrelated staging and untracked files.
 
-6. If staging is incomplete or includes unrelated files, ask the user for confirmation before proceeding.
+6. Review the selected staged result against the intended changes. A path-limited commit takes the working contents of selected paths. Verify they match the reviewed version again immediately before committing. On drift stop and reassess without discarding edits.
 
 7. Build the message using [commit message](references/message.md), write it to a UTF-8 file, and validate it with the bundled script before creating exactly one commit:
 
    ```bash
    python3 <skill-root>/scripts/validate_message.py <message-file> [options]
-   git commit -F <message-file>
+   git --literal-pathspecs commit --only -F <message-file> -- <paths>
    ```
 
    Before drafting, decide whether the current agent contributed by producing or editing changes in this session. Running Git for changes made by someone else does not establish contribution. Resolve attribution in this order: explicit user instructions, including an identity or opt-out; documented repository policy; then the verified default identity for each contributing agent in [contributor attribution](references/message.md#contributor-attribution). Preserve other reliably established contributors and deduplicate identical identities. Never guess an unknown agent's identity or treat an unknown agent as Codex. If a contributing agent's identity cannot be verified, stop and report that blocker.
@@ -60,7 +53,7 @@ argument-hint: '[<issue_numbers>] [<co_author>]'
 
    Do not use escaped newlines with `-m`.
 
-8. Verify the SHA, committed diff, and remaining staged and unstaged changes. Confirm exactly one commit was created with the selected scope. Report discrepancies and stop before pushing.
+8. Verify the SHA, committed diff, and remaining staged and unstaged changes. Confirm exactly one commit contains the reviewed changes and unrelated staging and edits are intact. Report discrepancies and stop before pushing.
 
 9. Push only if the user explicitly asked.
 

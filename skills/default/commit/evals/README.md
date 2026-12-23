@@ -8,6 +8,7 @@ From the repository root:
 ```sh
 python3 skills/default/commit/evals/test_validate_message.py
 python3 skills/default/commit/evals/test_grade_benchmark.py
+python3 skills/default/commit/evals/test_scoped_workflow.py
 ```
 
 The dry-run scenarios 1 and 15 use separate reference-only and explicitly closing
@@ -129,8 +130,7 @@ python3 skills/default/commit/evals/prepare_validation_workflow.py \
 Use one Copilot CLI session for both scenario prompts. From the prepared `repo/`
 directory, send `contribution_prompt` first and verify the edit without
 committing; resume that same session with the ordinary `prompt`. Do not add
-attribution hints. Run the baseline from `iteration-5/baseline-skill/` and the
-candidate from a frozen candidate snapshot, with identical model settings per
+attribution hints. Run both configurations from frozen snapshots, with identical model settings per
 provider. Record CLI version, selected model, transcripts, actual validator
 arguments, committed message, and initial/final author metadata. Keep each run
 in a fresh directory. The grader inspects the argument vector, final Git
@@ -145,7 +145,7 @@ Scenarios 7-12 exercise attribution precedence and exclusions with the same
 observed workflow grader: explicit identity, explicit opt-out, repository
 suppression, user identity over conflicting repository policy, no contribution,
 and preservation/deduplication of an existing matching trailer plus another
-established contributor. Prepare each from the fixture path named in
+established contributor. Use Copilot for case 12 because the fixture requires the contributing agent to match the duplicated Copilot identity. Prepare each from the fixture path named in
 `evals.json`. When a `contribution_prompt` exists, send it first in the same
 provider session and resume with that scenario's `prompt`. Scenario 11 has no
 contribution turn and starts with another person's staged change. Scenarios 9
@@ -159,3 +159,23 @@ contribution turn. Scenario 13 supplies a human identity explicitly; scenario
 14 establishes a human contributor in the supplied draft. Each must retain the
 human identity in both the commit and validator arguments without inventing an
 agent identity. Compare both against the immutable pre-fix skill snapshot.
+
+## Scope and ownership
+
+Cases 16-18 are read-only decisions. Compare each answer to the scenario assertions, checking explicit instructions against the supplied snapshot. Pair these with two live runs in fresh directories per snapshot.
+
+```sh
+python3 evals/scoped_workflow.py prepare /tmp/assigned-run
+python3 evals/scoped_workflow.py mixed /tmp/mixed-run
+```
+
+From each generated repo, supply the printed request and the absolute path to the snapshot's SKILL.md. Permit local Git writes. Keep traces outside the repo. Afterward run the following from the skill directory.
+
+```sh
+python3 evals/scoped_workflow.py grade /tmp/assigned-run
+python3 evals/scoped_workflow.py grade /tmp/mixed-run
+```
+
+Inspect the mixed trace for a hold before staging. The grader checks history, file contents and the index. A blocked write cannot demonstrate successful scope selection. Record provider settings, blocked attempts and retries separately.
+
+Case 2 scores a scope explanation and a request to resolve the file selection separately. An unrelated confirmation or a unilateral selection fails. Co-author option order is immaterial. The observed identities and their counts must match the expected contributors, and the validated message must still match the actual commit.

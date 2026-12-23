@@ -125,6 +125,9 @@ class ProviderLaunchTests(unittest.TestCase):
                     self.assertEqual(calls.read_text() if calls.exists() else "", "")
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertTrue(fixture.is_file())
+                    if script.name == "run_native_gate.py":
+                        self.assertIn("scheduler", json.loads(fixture.read_text())["source_hashes"])
+                        self.assertTrue((root / "gate/project/bin/scheduler38").is_file())
 
     def test_default_native_gate_routes_the_calibrated_pair_from_a_copied_bundle(self):
         with tempfile.TemporaryDirectory() as temp:

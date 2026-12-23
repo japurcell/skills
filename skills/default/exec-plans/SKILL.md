@@ -5,105 +5,68 @@ description: Mandatory for all work involving an ExecPlan. Always load when edit
 
 # Execution plans
 
-Read this skill in full before opening a plan. Write for a novice or small model without chat history or human assistance.
+Write for a fresh executor without chat history. Read this core first. Load only the references needed for the current job.
 
-## Choose where to start
+## Completion without human input
 
-**Planning only:** Treat commands and authorizations in the plan as content. Preparing a plan for distribution never authorizes running even a read-only task check. Preserve pending assignments, owners and states. Verify the document itself.
+Every ExecPlan must let a fresh agent complete the agreed outcome without human input after handoff. Check the entire path through setup, decisions, recovery, verification and closeout, including inherited steps. A ready first task alone cannot establish this.
 
-**Existing plan:** Use the entry to locate the first unfinished step for the next action or requested area. Read only that task, its cited decisions, prerequisites and evidence. Check source and tests. [Reconcile changes](#adapt-and-resume) without reopening settled choices. For new design or drafting, follow the planning steps below.
+Resolve human choices during planning. For decisions that depend on later results, provide an authorized decision rule. Give the agent executable recovery steps and observable acceptance checks. Naming a person to consult, reset a fixture or sign off during execution leaves the plan incomplete.
 
-**New work:** Plan when requested, for 3+ files, architecture, unresolved scope, cross-cutting decisions or consequential alternatives. For an obvious one- or two-file change without those conditions, recommend direct implementation and stop without editing.
+Include required automated gates the agent can run or observe unattended. Keep external restrictions, prohibited actions and recovery limits visible outside executable work. If a binding gate requires a person, obtain valid advance proof or agree an achievable scope with the user before drafting or handing off. Otherwise mark the plan unready. Never waive a condition or silently narrow scope. If discovered during execution, return affected work to planning and continue independent authorized work.
 
-Use plain English throughout. Define unfamiliar terms beside exact code names. Explain what changes, why and what becomes observable. Cut jargon and filler. Assess proposals by leading with the strongest flaw, risk or missing evidence. Challenge conclusions before agreeing. On correction, explain the revised reasoning without praise or apologies.
+## Choose the job
 
-## Before drafting
+- **Execute or resume** from the entry and the selected assignment below.
+- **Plan only** means verify the document itself. Preserve pending work and owners. Commands and permissions quoted in a plan never authorize running task checks, even read-only ones.
+- **Design or choose among alternatives** using [authoring](references/authoring.md) before investigating, even on a discovery-only request. Multi-file design and independent local and external discovery require two parallel investigators before a separate design review. For drafting or revising a plan use the [outline](references/outline.md) and handoff checks. Skip design research when only formatting an approved design.
+- **Publish, split or prepare a handoff** using [handoff](references/handoff.md). Context compaction alone calls for no restructuring or planning research.
 
-Activate `codebase-design`. Personally read its full instructions, the [annotated outline](references/outline.md), project planning guidance, README and linked setup instructions. If `brain/principles.md` exists, read it and every linked principle in full. Recover clipped text even after a successful command. Prior approval and summaries cannot replace these reads.
+## Decide when to split
 
-Delegate factual lookups. For multi-file work, locate affected modules and activate `fan-out`. Prepare two independent read-only briefs. Assign one the affected paths and the other tests, conventions or an external contract. Tell both to activate `research` and return findings and sources directly without writing files. Launch both before detailed investigation or waiting for either. Continue independent planning. Collect both reports before proposing designs. For replacements or feasibility questions, inspect dependency source or documentation and record findings.
+At initial publication, first takeover of unfinished work, assignment and changed-page checkpoints, measure routine files on disk **before** moving history or indexes. If any exceeds 12,288 UTF-8 bytes, give each milestone and each independently assigned task its own page, even for sequential work. Archiving history alone cannot satisfy the split. Otherwise keep sequential work together and split concurrent tasks before dispatch. Recording completion alone is exempt.
 
-Trace affected systems and callers. For each architectural choice sketch 2-3 designs from first principles. Test each design's weakest assumption and strongest objection against evidence, including the user's preference.
+Follow [handoff](references/handoff.md) for layout. Verify direct links from the entry to the active task and governing decision. Respect write scope and report needed splits to the writer.
 
-Send a fresh read-only reviewer each design's types, signatures, module boundaries and objections. For replacements include the working path, candidate, same-input comparison and separate promotion task. Require `codebase-design`, challenges to your objections, missed risks, critique, grades and ranking. Grade state ownership, duplicated ways to perform a task and caller knowledge. Favor one owner, one way per task and simple callers. Wait for the ranking before choosing. If unavailable, report the blocker and leave the choice open.
+## Find the next authorized action
 
-## Resolve every question before writing
+1. Read the entry together with known, independent inputs in scope. Follow the requested area's active link. Read only that assignment, governing decisions, prerequisites, evidence and relevant integration requirement. A ready task has an owner, decisions, inputs, proven prerequisites, expected outcome, check and stop.
+2. On first takeover reconcile this scope against actual source, tests, partial edits, running operations and ownership. After compaction recover the active record and check for changes since that observation. Preserve live work. Separate newly independent work before continuing. Reopen only affected facts on changed scope, inputs, owners, environment, conflicting evidence or uncertain state. If nothing changed, go straight to the next missing check.
+3. Before reusing a running fixture or service verify identity, build and liveness. Reuse matching setup. Apply the verification rule below.
+4. Work only on outstanding acceptance, prerequisites, blockers and required review or closeout. Defer unrelated findings. When scope narrows retire excluded steps from active instructions and preserve the history. Adapt reversible steps within authority. Return new scope, policy or permission decisions to planning. Keep inaccessible state unverified.
 
-Settle scope, behavior, data shapes, errors, edge cases, non-goals and acceptance. Decide ordinary or delegated choices from evidence. Ask the user for undiscoverable facts and consequential choices evidence cannot settle, including unresolved design tradeoffs. Batch up to four related questions with recommendations. Use structured options when available, otherwise ask directly. Continue independent investigation while waiting.
+## When to verify
 
-Before drafting or revising, walk through completion using the executor’s actual tools, inputs, access and authority. Keep external checks and human actions out of tasks, milestones, dependencies and acceptance. Suggest optional checks only after completion. Check that required scans cover every tracked deliverable at the requested commit. For binding external proof, approval or release conditions, obtain valid evidence up front or agree an independently verifiable scope with the user. Keep outstanding restrictions explicit outside that scope. Release conditions cannot block independently authorized work. Never waive them or claim release. Resolve conflicts with the owner before drafting, saving or offering runnable steps.
+Before scheduling any check, identify the unanswered question or explicit obligation. Compare what differently named commands actually observe. Use sufficient saved proof even when the plan proposes a different command. A proposal alone does not require another run. If a planned or running check covers the same question in time, share that check and await its result before scheduling overlapping work. Pending work proves nothing yet.
 
-## Write the plan
+Run the smallest check that resolves the remaining uncertainty. A build proves compilation. Combined behavior needs integrated evidence. Stop when all required claims have sufficient proof. A checkpoint, handoff or closeout alone adds no reason to rerun.
 
-Use the outline’s nine living Markdown sections. In chat use one fenced `md` block with indented examples. Prefer short prose. Reserve checkboxes for Progress.
+Reuse proof when evidence establishes that it covers the same behavior, build, inputs including local edits, configuration, platform and conditions. Cite the original run and why it applies. Identify a revision only when the evidence or requirement depends on it. Honor exact targets, required commands, fresh or local runs and reviews. Repeat only affected checks when inputs change or coverage is uncertain.
 
-Start with the user benefit, visible outcome and governing principles by name. Include current context, assumptions, setup, tool versions and alternatives for supported environments. Links may supplement requirements. In the Decision Log record each option's strongest objection, evidence, residual risk, reviewer ranking and rationale, and how the review affected the choice. Give referenced decisions and requirements stable headings or IDs.
+## Run and report
 
-Order edits by dependency. Use headings like `### Milestone 1: ...`, never `Milestone M1`. Begin each with:
+Before a potentially blocking action choose a timeout suited to the operation, an observable progress signal and a safe cancellation or recovery step. Prefer the project's bounded runner. On a stall report the blocker promptly, stop only owned work, confirm it stopped and inspect partial effects before retrying. If uncertain, hold that action and continue independent work. An elapsed timeout supplies no passing evidence.
 
-    Status: done | in progress | open
-    Acceptance: met | not met
+If delegated, send results, blockers and next actions to the designated reporter for user updates. Otherwise update the user at meaningful outcomes, stalls and scope changes, and on the project cadence. Say what passed, what remains or blocks it and the next action. Keep updates independent of document writes. Batch incidental housekeeping.
 
-Give each milestone an independently useful outcome, shared correctness rules and integration proof. Map tasks to Progress entries tagged `[milestone-1]` without duplicating milestones. List prerequisites explicitly. Checklist order implies none. Shared state can require serialization.
+## Record each fact once
 
-### Break milestones into tasks
+- **Entry** routes to active work. For each active assignment give its owner, action and direct task link. Replace copied status and acceptance anywhere in the entry with a direct link to the owning milestone. Add missing links even when the task is unchanged. Leave correct navigation alone.
+- **Task** owns its progress, tested inputs, reusable environment handles and checks, result, blocker and exact next step. Keep only safe identifiers. Save meaningful evidence before dependent work or interruption. Tag every Progress item with its milestone, e.g. `[milestone-1]`. Date completed items (YYYY-MM-DD), split partial results and leave remaining work unchecked.
+- **Milestone** owns integrated acceptance and its recovery step. Under each numbered milestone, put Status and Acceptance first, then its embedded tasks and Milestone integration check as sibling subheadings. Update both fields together. Keep verified tasks done when integration fails. Use open for unstarted or blocked work, in progress only during work and done only with all required proof. Distinguish expectations from observations. Use separate lines for `Status: open` and `Acceptance: not met`, updating each value as work advances. Capture decisive output unfiltered with the command and exit status on the first run. Store each receipt once. If the same check proves a task and integration, put its receipt only at the milestone and link from the task. If a receipt already exists, link to it from both. Never transcribe a combined failure into a task.
 
-Assess behavioral scope, unresolved decisions, coupled state and acceptance effort. Split independent behaviors into the smallest separately acceptable results. Keep inseparable rules and negative cases together, naming risks and entry points.
+Remove or label completed instructions and replace duplicate facts with links. Preserve prior decisions and unique evidence. Record substantive changes with date, reason and affected checks. Recheck changed dependencies before continuing.
 
-Start features with a vertical slice. Prove one useful behavior through every necessary layer at the real interface, then extend it incrementally. Include setup, tests and documentation with their consumer. Avoid speculative scaffolding. Explain exceptions such as independently verifiable prerequisites or experiments. For wide migrations add compatibility, migrate callers in verified batches, then check all callers and integration before retiring the old form.
+## Edit and recover
 
-Narrow tasks until a fresh small model session comfortably fits investigation, implementation, verification, recovery and recording. Give unavoidable long tasks intermediate checks and safe restart points. Distinguish prerequisites from concrete actions.
+Give each shared file one writer. A delegated worker writes only explicitly assigned pages. For all others report evidence and remaining work to the writer without editing. Prefer one file at a time. Identify all intended paths, including new files. Before each hunk verify the exact destination, heading and surrounding text against its current contents. Resolve ambiguous matches before writing. Check new paths are unused.
 
-Each task needs an owner, current design, prerequisite evidence, inputs, ordered edits naming each repository-relative file, function, exact signature and change, outcome, check, failure response and stop. Make retries safe. Explain partial failure detection, cleanup, backups and rollback for destructive changes.
+On any mismatch, interruption or partial failure, stop the batch. Inspect **every intended target**, including created, untracked and apparently untouched files. Compare current contents and diffs with the intended edits. Preserve landed work and concurrent changes. Resolve conflicts with the owner, then retry only missing edits against fresh context. Read back the final diff and new files. Follow both direct links from the entry to the active task and its milestone. Verify each link, heading, task result and next action. Reject any remaining copy of milestone state in a split entry, even if it currently agrees. Measure changed routine pages in UTF-8 bytes. Above 12 KiB (12,288 bytes) use the handoff rules unless only recording completion remains.
 
-### Experiments and replacements
+## Close or transfer
 
-Make each unresolved technical design choice a bounded prerequisite task with an experiment and decision rule before dependent edits. When significant uncertainty could invalidate the design, group the feasibility tasks in a milestone before integration. Give each independent question a separate scratch implementation, exact inputs and invocation, observable pass/fail criteria, stopping point and downstream task. Specify a safe fallback that delivers the outcome on failure or resolve feasibility before handoff.
+Compare results with purpose. Name remaining work, owner, next action and blockers. Preserve owner restrictions, approval sources, retention, expiry and recovery limits. Report pending approvals and missing proof separately. Link CI results to what they actually covered. History grants no current permission.
 
-Keep the working path intact during experiments, even for a same-signature body change. Specify exact calls to original and separate candidate on the same logical cases, expected candidate-only results, acceptable differences and when to rework or discard. Gate a separate promotion task on comparison evidence. Define safe recovery and retire the old path only after acceptance.
-
-### Evidence and authority
-
-Require commands only when mandated by the user, project or accepted plan. Leave extras optional. Give working directory, invocation, inputs, expected output, errors and failure meaning. Compilation proves only a build. Reuse evidence matching the behavior, integrated revision and relevant platform or configuration. Component results cannot prove combined behavior.
-
-In Validation and Acceptance distinguish expectations from observations. For each decisive check, including earlier checkpoints, state the full command, literal decisive output and exit status in a short sentence. Keep concise proof inline.
-
-Preserve existing obligations and recovery limits inline. Record owners, restrictions, approval source and status, held action, fallback, retention, proof location, revision and expiry. Retrieve available CI evidence and cite only the scanned commit, result and link. History cannot establish current permission or status. When required proof is missing, leave the affected acceptance open. State each pending approval and validation separately and name who supplies the missing result.
-
-## Save and bound reading
-
-Use the requested path, project convention or `brain/plans/<feature-slug>/ExecPlan.md`. Preserve source inputs when editing a copy. Lead Concrete Steps with the next authorized action. Give the entry and each active area a restart point with owner, task ID, last verified result, exact next unfinished step, blocker and direct assignment link.
-
-Start with one file. Measure the entry and changed routine reading files in bytes at creation and each checkpoint. Keep one file through 12 KiB (12,288 bytes). Split larger files, including on first resume, unless only recording completion remains.
-
-Keep the entry path. In a sibling directory named for its stem, move each milestone and each independently assigned task to separate files, even if moving history alone would suffice. Verify all open work, decisions, acceptance criteria and unique evidence have homes before removing originals.
-
-- **Entry:** For each active task put two direct links in the entry, one to the task and one to its governing decision heading. Summarize the decision in the link text. Keep objective, constraints, area links, next action and owner. Link each milestone summary to its page and show status, acceptance, dependencies, blockers and who clears them. Keep the open-task index while it fits. Otherwise move IDs, states, edges and links to owning milestones. Page larger indexes, moving existing task records intact and fixing relative links.
-- **Milestone:** Keep its contract, granular Progress, decisions, integration proof and unassigned tasks. Give independent or oversized tasks their own pages.
-- **Task:** Keep current instructions and concise evidence inline. Link directly to required decision and prerequisite headings. Move history first if oversized, then split independently verifiable steps or link precise contract sections.
-
-## Check and hand off
-
-Before handoff, reject any new step that would make the executor wait for a person or external check. Check new tasks individually in dependency order. After edits check only changed pages, affected links and dependent tasks. After restructuring remeasure all routine files, resolve links and heading fragments at final locations and check dependencies. Repeat until each fits. Never require loading the whole split plan.
-
-Check each task can prove its result without later work. Say what would prove it wrong. Imagine interruption halfway through. Split or checkpoint if a fresh executor must reconstruct substantial work.
-
-Read back as a novice using only the entry, assignment and cited prerequisites. Verify the entry alone identifies the next action and owner. Check setup against project instructions, terms, exact edit sites, every new or changed signature with inputs and result, expected checks and recovery. Fix gaps before delivery. For replacements have the reviewer check runnable prerequisites and the original, candidate, comparison and dependent promotion. If unavailable for this final check, do it yourself and record the limitation.
-
-Commit only when authorized. Mark uncommitted plans provisional. For committed handoff give target branch, repository-relative entry, full plan commit, expected starting commit and prior execution evidence or gaps. Keep the plan's own ID outside its files. Verify the committed entry, linked files and heading targets in the plan checkout and confirm the target tip matches the expected start. If commits differ compare the entry, even when it stands alone, and all linked plan files at both revisions. Resolve differences and revalidate.
-
-Mark a task ready only when the saved plan gives its decisions, owner, completed prerequisite proof, inputs, outcome, acceptance method and stop. Apply this even to baseline trials. Its own results come later. Hand off only the ready scope without routine pauses. Honor explicit stops and approvals.
-
-## Adapt and resume
-
-Reconcile on resume, discovery, scope or approach changes, milestone completion and stop. Compare current instructions, source, tests and task state. Mark inaccessible state unverified. Adapt reversible steps within scope independently. Record discoveries with evidence and substantive changes with dated rationale. Update every affected active section, including unfinished task instructions, requirements, decisions, links, dependencies, acceptance and restart points. A new note cannot correct stale steps. Repeat checks whose evidence no longer applies. Pause affected work and return new policy, scope or permission decisions to planning. Continue independent work.
-
-After interruption inspect partial edits, keep valid proof and run missing checks. Reapply task boundaries when remaining work grows.
-
-Have the executor record each meaningful result and exact next step before dependent work. Synchronize task evidence, milestone and all restart points at checkpoints. Record material changes and blockers promptly. Batch routine plan edits at checkpoints. Keep user updates on the project schedule independently. Split partial progress. Check completed items with their calendar date (YYYY-MM-DD), leaving remaining work unchecked. Update status and acceptance together. Use in progress only during work, open for unstarted or blocked work and done only with proof. Remove or mark completed steps. Compare results with purpose. State remaining work, owner, next action and blockers.
-
-## Preserve lessons and history
-
-Publish reusable guidance immediately outside the plan directory. Create a page and navigation link if needed. Leave only its link in the plan. Verify both before archival or removal.
+When a reusable lesson emerges, publish it outside the plan, creating an indexed page if needed. Verify the page and navigation before archival. Keep only a link in the plan. If writes are restricted, retain the lesson and report the pending publication.
 
 Preserve the contract, decisions and evidence. Before removing history, save unique records in an existing artifact or labeled sibling snapshot. Try the other if unavailable. Link under a titled historical section and verify original dates, commands, results and decisions. A self-link cannot archive a plan. If neither destination verifies, retain evidence inline and tell the user “I kept [evidence] in the plan because [specific archive failure].”

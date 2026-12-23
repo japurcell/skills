@@ -483,8 +483,7 @@ def grade_native_gate(events, manifest, router_records, before, after, policy_re
         manifest_error("caller", "missing or malformed gate caller")
     hashes = manifest.get("source_hashes")
     required_sources = list(SOURCE_KEYS)
-    if manifest.get("caller") == "delegate":
-        required_sources.append("scheduler")
+    required_sources.append("scheduler")
     if not errors.manifest:
         if not isinstance(hashes, dict):
             manifest_error("source_hashes", "required source fingerprints are missing or malformed")

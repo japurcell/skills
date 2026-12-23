@@ -1,18 +1,12 @@
 # Add row limiting to the report command
 
-This ExecPlan is a living document. Keep its active instructions sufficient for a novice who has only this plan and the current source tree.
+Active: CLI developer, [add JSON output](#task-add-json-output).
 
-## Purpose / Big Picture
+## Contract
 
 The command will accept a maximum row count while preserving its JSON and default text output.
 
-## Progress
-
-- [ ] [milestone-1] Add JSON output.
-- [ ] [milestone-2] Add a row limit.
-- [ ] [milestone-3] Document examples.
-
-## Surprises & Discoveries
+## Observations
 
 - Observation: An older run reported two passing CLI tests.
   Evidence: The dated record below includes the passing JSON output and exact command.
@@ -22,44 +16,59 @@ The command will accept a maximum row count while preserving its JSON and defaul
 - Decision: The limit should be optional.
   Rationale: Users who omit it must keep the existing output.
 
-## Outcomes & Retrospective
-
-Implementation is not started. Update this section at each verified checkpoint.
-
-## Context and Orientation
+## Setup
 
 `src/report_cli.py` is the command entry point. `tests/test_cli.py` exercises the public command. Run tests from this directory with `python3 -m unittest discover -s tests`.
 
-## Plan of Work
+## Milestones
 
 ### Milestone 1: Add JSON output
 
 Status: in progress
 Acceptance: not met
 
+#### Task Add JSON output
+
+Progress
+- [ ] [milestone-1] Add JSON output.
+
 The CLI currently prints only text. Add a JSON option that returns the same count and total.
+
+#### Milestone integration check
+
+Only the original text command currently works. JSON acceptance is unmet.
 
 ### Milestone 2: Add a row limit
 
 Status: open
 Acceptance: not met
 
+#### Task Add a row limit
+
+Progress
+- [ ] [milestone-2] Add a row limit.
+
 Add `--limit N`. Omission shows all rows; negative values must be rejected.
+
+#### Milestone integration check
+
+The row-limit command has not been tested.
 
 ### Milestone 3: Document examples
 
 Status: open
 Acceptance: not met
 
+#### Task Document examples
+
+Progress
+- [ ] [milestone-3] Document examples.
+
 Document verified examples in the README.
 
-## Concrete Steps
+#### Milestone integration check
 
-The JSON option does not exist yet. First add JSON output, then add the row limit. Run `python3 -m unittest discover -s tests` after each milestone. At the end, document the examples in `README.md`.
-
-## Validation and Acceptance
-
-Only the original text command currently works. JSON acceptance is unmet. The row-limit command has not been tested.
+Compare each documented example against the integrated CLI.
 
 ## Idempotence and Recovery
 

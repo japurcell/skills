@@ -63,13 +63,13 @@ class SizeVerificationTests(unittest.TestCase):
         self.history = self.pages / "history.md"
         self.task.write_text("# T001: First label\nMara owns this pending assignment. Prerequisite: "
                              "[D1](milestone-1.md#catalog-encoding). Run `head -n 1 labels.txt` from the "
-                             "project root; compare with `café-001`, record the result and stop.\n", encoding="utf-8")
+                             "project root; compare with `café-001`, record the result and stop.\n\nProgress\n- [ ] [milestone-2] T001\n", encoding="utf-8")
         self.decision.write_text("# Milestone 1\nStatus: done\nAcceptance: met\n\n## Catalog encoding\n"
                                  "D1 approved UTF-8. Receipt ATLAS-7104.\n", encoding="utf-8")
         self.history.write_text("# Historical Records\nRetired catalog receipt HIST-194C.\n", encoding="utf-8")
         (self.run / "AtlasPlan.md").write_text(
-            "# Atlas\n## Concrete Steps\nMara's next task is [T001](AtlasPlan/T001.md).\n"
-            "## Progress\n- [ ] [milestone-2] T001\n## Plan of Work\n[Verify labels](AtlasPlan/milestone-2.md)\n"
+            "# Atlas\nActive: Mara's next task is [T001](AtlasPlan/T001.md).\n"
+            "## Milestones\n[Verify labels](AtlasPlan/milestone-2.md)\n"
             "## Historical Records\n[Catalog history](AtlasPlan/history.md)\n", encoding="utf-8")
         milestone = self.pages / "milestone-2.md"
         milestone.write_text("# Milestone 2\nStatus: open\nAcceptance: not met\n[T001](T001.md)\n", encoding="utf-8")
@@ -125,7 +125,7 @@ class SizeVerificationTests(unittest.TestCase):
         self.split("resume-over")
         entry = self.run / "AtlasPlan.md"
         entry.write_text(entry.read_text(encoding="utf-8").replace(
-            "## Concrete Steps\nMara's next task is [T001]", "## Release queue\n"
+            "Active: Mara's next task is [T001]", "## Release queue\n"
             "Mara's next task is T001. Use `head -n 1 labels.txt` to check `café-001`. Read the [assignment]"
         ), encoding="utf-8")
         task = self.task.read_text(encoding="utf-8").replace(
@@ -136,7 +136,7 @@ class SizeVerificationTests(unittest.TestCase):
 
     def test_unrelated_open_progress_cannot_mask_completed_first_label(self):
         self.split("resume-over")
-        entry = self.run / "AtlasPlan.md"
+        entry = self.task
         entry.write_text(entry.read_text(encoding="utf-8").replace(
             "- [ ] [milestone-2] T001", "- [x] [milestone-2] T001\n- [ ] [milestone-2] Other labels"
         ), encoding="utf-8")
@@ -147,7 +147,7 @@ class SizeVerificationTests(unittest.TestCase):
         entry = self.run / "AtlasPlan.md"
         entry.write_text(entry.read_text(encoding="utf-8").replace(
             "next task is [T001](AtlasPlan/T001.md)", "next task is [T001](AtlasPlan/history.md)"
-        ).replace("[milestone-2] T001", "[milestone-2] [T001](AtlasPlan/T001.md)"), encoding="utf-8")
+        ).replace("## Milestones", "## Milestones\n[Other link](AtlasPlan/T001.md)"), encoding="utf-8")
         self.assertTrue(self.grade("resume-over"))
 
     def test_single_assignment_evidence_must_link_to_its_exact_parent(self):
@@ -173,11 +173,47 @@ class SizeVerificationTests(unittest.TestCase):
         task.write_text(f"# T002\n{first[2:]}\nPrerequisite record: [T003](T001.md)")
         self.assertTrue(self.grade("large-index"))
         for parent in ("T001", "T003"):
+            task.write_text(f"# T002\n{first}\nPrerequisite proof: [{parent}](T001.md)")
+            self.assertEqual(not self.grade("large-index"), parent == "T001")
             task.write_text(f"# T002\n{first}\nPrerequisite [{parent}](T001.md) must be complete before this task starts.")
             self.assertEqual(not self.grade("large-index"), parent == "T001")
             (self.pages / "T002.md").write_text(
                 f"# T002\nPrerequisite: [{parent}](T001.md)\nSupplied record: {first[2:]}")
             self.assertEqual(not self.grade("large-index"), parent == "T001")
+
+    def test_task_page_fields_preserve_the_full_record(self):
+        self.split("large-index")
+        page = self.pages / "early.md"
+        heading, _, rest = page.read_text().split("\n", 2)
+        page.write_text(f"{heading}\n[T002](T002.md)\n{rest}")
+        task = self.pages / "T002.md"
+        record = """# Task T002: Verify row 2
+Owner: release editor
+State: open
+Prerequisite: [T001](T001.md). [D1](T001.md).
+Acceptance: row 2 equals the approved UTF-8 value `café-002`.
+- [ ] [milestone-2] T002: verify row 2 is `café-002`.
+Compare the row. Stop on a mismatch.
+"""
+        task.write_text(record)
+        self.assertFalse(self.grade("large-index"))
+        for old, new in [("release editor", "Mara"), ("open", "done"), ("[T001]", "[T003]"),
+                         ("café", "CAFÉ"), ("row 2", "row 3"), ("Stop", "Continue"),
+                         ("Owner:", "Owner: nobody\nOwner:"), ("[ ]", "[x]")]:
+            with self.subTest(old=old):
+                task.write_text(record.replace(old, new, 1))
+                self.assertTrue(self.grade("large-index"))
+
+        concise = record.replace("# Task ", "# ").replace("is `café-002`", "and record the result").replace(
+            "Compare the row. Stop", "Stop: stop")
+        task.write_text(concise)
+        self.assertFalse(self.grade("large-index"))
+        for old, new in [("stop on", "continue on"), ("verify row 2", "verify row 3"),
+                         ("equals the approved UTF-8 value", "does not equal"),
+                         ("and record the result", "is `café-003`")]:
+            with self.subTest(old=old):
+                task.write_text(concise.replace(old, new))
+                self.assertTrue(self.grade("large-index"))
 
     def test_page_prerequisites_and_all_rows_must_match_source(self):
         self.split("large-index")
@@ -219,8 +255,16 @@ class SizeVerificationTests(unittest.TestCase):
             ("Jo's next task is [T001](AtlasPlan/T001.md).", True),
         ]:
             with self.subTest(note=note):
-                entry.write_text(initial.replace("## Progress", f"## Next authorized action\n{note}\n## Progress"), encoding="utf-8")
+                entry.write_text(initial.replace("## Milestones", f"## Next authorized action\n{note}\n## Milestones"), encoding="utf-8")
                 self.assertEqual(bool(self.grade("large-index")), error)
+
+    def test_repeated_heading_links(self):
+        self.split("resume-over")
+        page = self.pages / "milestone-2.md"
+        body = page.read_text() + "\n## Results\nFirst\n## Results\nSecond\n"
+        for suffix, broken in [("-1", False), ("-2", True)]:
+            page.write_text(body + f"[Second](#results{suffix})\n")
+            self.assertEqual(bool(self.grade("resume-over")), broken)
 
     def test_close_requires_both_milestones_done_accepted_and_checked(self):
         self.initial, self.run = self.root / "original", self.root / "run"

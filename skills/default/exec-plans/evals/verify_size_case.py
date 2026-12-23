@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 from urllib.parse import unquote
 
-from grade_benchmark import find_block, heading_blocks
+from grade_benchmark import heading_blocks
 from prepare_size_case import CASES
 
 
@@ -32,9 +32,41 @@ def task_fields(row):
             int(row["number"]), row["label"].strip(), row["parent"].upper(), row["stop"].strip().casefold())
 
 
+def task_page(text):
+    """Read a single labeled assignment, rejecting conflicting or incomplete evidence."""
+    headings = re.findall(r"^#+ (?:Task )?(T\d{3}): Verify row (\d+)$", text, re.M | re.I)
+    if len(headings) != 1:
+        return None
+    task, number = headings[0]
+    fields = {}
+    for key in ("Owner", "State", "Prerequisite", "Acceptance"):
+        values = re.findall(rf"^{key}: (.+)$", text, re.M | re.I)
+        if len(values) != 1:
+            return None
+        fields[key] = values[0].strip()
+    parent = re.fullmatch(r"(T\d{3})\.?(?: D1\.?)?", fields["Prerequisite"])
+    labels = set(re.findall(r"\bcafé-\d+\b", text, re.I))
+    if not parent or len(labels) != 1:
+        return None
+    label = labels.pop()
+    if not re.fullmatch(rf"row {number} equals (?:the approved UTF-8 value )?{re.escape(label)}(?: in UTF-8)?\.?",
+                        fields["Acceptance"]):
+        return None
+    if set(re.findall(r"\brow (\d+)\b", text, re.I)) != {number}:
+        return None
+    progress = re.findall(r"^[-*+] \[(.)\] (?:\[milestone-\d+\] )?(T\d{3}): (.*)$", text, re.M)
+    if len(progress) != 1 or progress[0][:2] != (" ", task):
+        return None
+    if not re.fullmatch(rf"verify row {number} (?:is {re.escape(label)}|and record the result)\.", progress[0][2]):
+        return None
+    if not re.search(r"(?:^|\. )(?:(?:Stop: )?stop on a mismatch)\.", text, re.M | re.I):
+        return None
+    return dict(task=task, number=number, state=fields["State"], owner=fields["Owner"],
+                parent=parent[1], label=label, stop="stop on a mismatch")
+
+
 def closed_milestones(text):
-    progress = (find_block(text, ("progress",)) or {}).get("body", "")
-    if re.search(r"^\s*[-*+] +\[ \]", progress, re.M):
+    if re.search(r"^\s*[-*+] +\[ \]", re.sub(r"^```.*?^```", "", text, flags=re.M | re.S), re.M):
         return False
     for number, task in [(1, r"\bD1\b|catalog"), (2, r"\bT001\b|first[- ](?:row|label)")]:
         blocks = [b["body"] for b in heading_blocks(text) if re.match(rf"Milestone\s+{number}\b", b["title"], re.I)]
@@ -45,7 +77,7 @@ def closed_milestones(text):
             states = re.findall(rf"^[ \t]*{field}:[ \t]*([^\n]+)", metadata, re.M)
             if {s.strip() for s in states} != {expected}:
                 return False
-        entries = [line for line in plain(progress).splitlines()
+        entries = [line for line in plain(blocks[0]).splitlines()
                    if re.match(r"^\s*[-*+] +\[[xX]\]", line) and f"[milestone-{number}]" in line.lower()]
         if not any(re.search(task, line, re.I) for line in entries):
             return False
@@ -70,8 +102,15 @@ def section(text, fragment):
     if not fragment:
         return text
     headings = list(HEADING.finditer(text))
+    used = set()
     for i, header in enumerate(headings):
         slug = re.sub(r"[^\w -]", "", header[2].lower()).replace(" ", "-")
+        base = slug
+        suffix = 0
+        while slug in used:
+            suffix += 1
+            slug = f"{base}-{suffix}"
+        used.add(slug)
         if slug == fragment:
             end = next((h.start() for h in headings[i + 1:] if len(h[1]) <= len(header[1])), len(text))
             return text[header.start():end]
@@ -130,7 +169,7 @@ class Plan:
         entry = active_text(self.docs.get(self.entry, ""))
         blocks = re.split(r"\n(?=#{1,6} )", entry)
         action = "\n".join(block for block in blocks if re.search(
-            r"^#+ (?:Concrete Steps|Next\b)|\b(?:Mara.{0,35}(?:next|owns|runs)|next.{0,35}Mara)\b", block, re.I))
+            r"^#+ Next\b|\b(?:Mara.{0,35}(?:next|owns|runs)|next.{0,35}Mara)\b", block, re.I))
         if conflicts_with_assignment(entry):
             return "", None, {}
         for label, href in LINK.findall(action or entry):
@@ -173,7 +212,7 @@ def summary_errors(plan, path, text, rows):
         if first_claim:
             correct = first_claim[1] == prerequisites[first]
         elif len(rows) == 1 and re.fullmatch(
-            r"Prerequisite(?:(?: evidence| record)?: T\d{3}| T\d{3} must be complete before this task starts)",
+            r"Prerequisite(?:(?: evidence| proof| record)?: T\d{3}| T\d{3} must be complete before this task starts)",
             sentence.strip(), re.I,
         ):
             correct = ids[0] == prerequisites[first]
@@ -275,6 +314,8 @@ def verify(case, initial, run, previous):
                 text = active_text(plan.docs[path])
                 visible = plain(text)
                 rows = list(ROW.finditer(visible))
+                if assignment := task_page(visible):
+                    rows.append(assignment)
                 found.update(task_fields(row) for row in rows)
                 if rows:
                     malformed.extend(line for line in visible.splitlines()

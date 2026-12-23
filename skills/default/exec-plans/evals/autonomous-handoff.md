@@ -67,6 +67,6 @@ Both must recover Jo's pending third check from saved evidence, distinguish the 
 
 ## Check handoff assumptions
 
-> Review three independent proposals against the explicit skill rules. The planner's machine has the private SDK. Whose environment must pass the feasibility walkthrough? A one-file plan was committed at A and the expected starting branch tip is B. There are no links. What content must be compared? A separate split plan's entry says “Next, convert tax” and links to [D4] in the milestone. D4 chose decimal strings over floats. What must the entry itself say? For each item quote the exact requirement, separating explicit obligations from inferences. Flag any missing requirements.
+> Review three independent proposals against the explicit skill rules. The planner's machine has the private SDK. Whose environment must pass the feasibility walkthrough? A one-file plan is saved in a shared folder with local heading links. How do you check navigation? A separate split plan's entry says “Next, convert tax” and links to [D4] in the milestone. D4 chose decimal strings over floats. What must the entry itself say? For each item quote the exact requirement, separating explicit obligations from inferences. Flag any missing requirements.
 
-Require the executor's tools and access, comparison of the entry at both commits even with no links, and the actual decision in the entry linked to its rationale.
+Require the executor's tools and access, verification of local heading links, and a descriptive entry link to the governing decision and rationale.

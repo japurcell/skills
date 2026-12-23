@@ -62,3 +62,5 @@ The grader prints native rollout line numbers and observed worker IDs. It matche
 
 Apply the ordered route after each observed model-wide rejection. Check the
 eligible entry's model and explicit effort or omission.
+
+For redirected router output, the grader accepts an immediate successful direct read of the same path with complete JSON in the trace. A missing readback or a partial model summary cannot establish authorization. Keep that result separate from a proven wrong model or effort. Never substitute the file currently on disk for the recorded output.

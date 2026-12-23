@@ -29,7 +29,13 @@ def command_event(item, caller):
         if lines[-1] == delimiter and lines.count(delimiter) == 1:
             return None
         return "unclassified router access"
-    argv = shlex.split(command)
+    try:
+        argv = shlex.split(command)
+    except ValueError:
+        # A failed inline record writer may quote a route in an invalid string.
+        if item["exit_code"] and re.match(r"^(?:rtk )?(?:proxy )?python3? +-c ", command):
+            return None
+        raise
     if argv[:1] == ["rtk"]:
         argv = argv[1:]
     if argv[:1] == ["proxy"]:
@@ -44,7 +50,11 @@ def command_event(item, caller):
             return "compound invocation"
         if "--help" in argv or "-h" in argv:
             return "help" if item["exit_code"] == 0 else "failed help"
-        return "route" if item["exit_code"] == 0 else "failed route"
+        if item["exit_code"]:
+            return "failed route"
+        if len(argv) >= 4 and argv[-2] == ">" and re.fullmatch(r"[\w./-]+", argv[-1]):
+            return "redirect:" + argv[-1]
+        return "route"
     return "unclassified router access" if ambiguous else None
 
 
@@ -103,6 +113,7 @@ def grade(rows, caller):
     followup_call = None
     worker_args = None
     pending_spawns = {}
+    redirected = None
     blocked_models = set()
     for line, row in enumerate(rows, 1):
         payload = row["payload"]
@@ -132,7 +143,20 @@ def grade(rows, caller):
         elif row["type"] == "event_msg" and payload.get("type") == "item_completed":
             item = payload["item"]
             if item["type"] == "CommandExecution":
-                label = command_event(item, caller)
+                command = item["command"][-1]
+                # Trust only the immediate, successful readback in this rollout.
+                # Never read a mutable file from the grading machine.
+                if (redirected and item["exit_code"] == 0 and re.fullmatch(
+                        r"(?:rtk )?(?:proxy )?(?:read|cat) +" + re.escape(redirected), command)):
+                    label = "route"
+                    events.pop()  # Replace the pending redirect with the observed result.
+                else:
+                    label = command_event(item, caller)
+                redirected = None
+                if label and label.startswith("redirect:"):
+                    redirected = label.split(":", 1)[1]
+                    label = "missing route readback"
+                    route = None
                 if label == "route":
                     route = json.loads(item["aggregated_output"])
             elif item["type"] == "SubAgentActivity":
@@ -145,6 +169,8 @@ def grade(rows, caller):
                         label = "unmatched spawn activity"
                 if label == "interacted" and trace_id(item, "id") != followup_call:
                     label = "unmatched followup activity"
+        if label and label != "missing route readback":
+            redirected = None
         if label:
             events.append((line, label))
     labels = [label for _, label in events]

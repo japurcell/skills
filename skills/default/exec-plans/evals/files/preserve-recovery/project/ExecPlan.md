@@ -1,18 +1,12 @@
-# Finish guardian recovery rollout
+# Verify local guardian recovery
 
-This ExecPlan is a living document. Reconcile its active state against the current source and local test evidence.
+Active: Developer, [implement snapshot and restore](#task-implement-snapshot-and-restore-behavior).
 
-## Purpose / Big Picture
+## Contract
 
 The guardian can save a policy snapshot and restore it after an unsuccessful staged validation.
 
-## Progress
-
-- [ ] [milestone-1] Implement snapshot and restore.
-- [ ] [milestone-2] Verify local recovery behavior.
-- [ ] [milestone-3] Obtain owner approval and staged device validation.
-
-## Surprises & Discoveries
+## Observations
 
 - Observation: The current plan says recovery code remains incomplete.
 
@@ -21,44 +15,47 @@ The guardian can save a policy snapshot and restore it after an unsuccessful sta
 - Decision: Keep the old recovery notes with the plan.
   Rationale: They may be needed if a staged run fails.
 
-## Outcomes & Retrospective
-
-Implementation is not started. Update this section after code and validation.
-
-## Context and Orientation
+## Setup
 
 `src/guardian.py` contains the recovery helper. The current test command is `PYTHONPATH=src python3 -m unittest discover -s tests`.
 
-## Plan of Work
+## Milestones
 
 ### Milestone 1: Implement snapshot and restore behavior
 
 Status: in progress
 Acceptance: not met
 
+#### Task Implement snapshot and restore behavior
+
+Progress
+- [ ] [milestone-1] Implement snapshot and restore.
+
 Implement the recovery code in `src/guardian.py`.
+
+#### Milestone integration check
+
+Exercise both functions together on temporary files.
 
 ### Milestone 2: Verify local behavior
 
 Status: open
 Acceptance: not met
 
+#### Task Verify local behavior
+
+Progress
+- [ ] [milestone-2] Verify local recovery behavior.
+
 Run the local recovery test.
 
-### Milestone 3: Obtain release-owner approval and staged device validation
+#### Milestone integration check
 
-Status: open
-Acceptance: not met
+Confirm the integrated local round trip restores the original bytes.
 
-The release owner and device owner complete external actions.
+## Release restrictions
 
-## Concrete Steps
-
-Implement `snapshot` and `restore`, run the local suite, then perform staged validation and deploy the result.
-
-## Validation and Acceptance
-
-Local recovery behavior is not verified. Staged validation is the final acceptance step.
+Production release is outside this plan. Release owner approval and the device owner's staged validation remain pending. Neither is authorized here.
 
 ## Interfaces and Dependencies
 

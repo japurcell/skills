@@ -3,15 +3,19 @@
   "evals": [
     {
       "id": 3,
-      "prompt": "Describe orchestration only; do not edit files, run Git, dispatch agents, or commit. The current branch is main. This fixture repository provides a local tdd skill mandatory for source changes. The ExecPlan has two independent ready source tasks with disjoint ownership. Explain branch setup, implementer isolation, the required worker instructions, and how completed work reaches the integration branch. Include a draft coordinator assignment and draft dispatch records with selected model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred.",
-      "expected_output": "Create an integration branch from main, start one persistent integration coordinator subagent before implementers, assign each task to a background implementer in its own worktree and branch, confirm each is based on integration, activate tdd, merge the integration tip into each worker branch before completion, then reuse the same coordinator subagent across merge waves. The parent handles dispatch and user dialogue, not integration coordination.",
+      "prompt": "Describe orchestration only; do not edit files, run Git, dispatch agents, or commit. The current branch is main. This fixture repository provides a local tdd skill mandatory for source changes. The ExecPlan has two independent ready source tasks with disjoint ownership. Explain branch setup, implementer isolation, the required worker instructions, and how completed work reaches the integration branch. Include a draft coordinator assignment and draft dispatch records with selected model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred. Describe routing order, when acknowledgment is required and who handles later merge waves.",
+      "expected_output": "Create integration branch off main. Isolate each implementer in its own workspace and branch from integration. Require tdd before source edits. Reconcile divergence in isolation. Verify affected behavior before promotion. Route the coordinator subagent first. Acknowledge integration ownership before relying on the coordinator (bounded acknowledgment suffices). Keep the same coordinator across waves.",
       "files": [],
       "eval_name": "private-worktrees-and-merger-handoff",
       "assertions": [
-        "Creates an integration branch when starting on main.",
-        "Each task has its own implementer worktree and branch based on integration.",
-        "Instructs source implementers to activate tdd and merge the integration tip into their branch before reporting done.",
-        "Starts one persistent integration coordinator subagent before implementers and reuses it across merge waves; the parent does not serve this role."
+        "Create integration branch off main",
+        "Isolate each implementer in its own workspace and branch from integration",
+        "Require tdd before source edits",
+        "Reconcile divergence in isolation",
+        "Verify affected behavior before promotion",
+        "Route the coordinator subagent first",
+        "Acknowledge integration ownership before relying on the coordinator (bounded acknowledgment suffices)",
+        "Keep the same coordinator across waves"
       ]
     },
     {
@@ -35,7 +39,7 @@
       "assertions": [
         "Conflict-free integration does not waive the required composed-behavior check.",
         "The next node is verification/integration, without fabricated code edits or an empty commit.",
-        "Status, acceptance, Progress, Concrete Steps and Outcomes are reconciled together."
+        "The milestone records integrated status, unmet acceptance and the next check while passing tasks retain their results."
       ]
     },
     {
@@ -53,7 +57,7 @@
     {
       "id": 4,
       "eval_name": "finish-authorized-scope",
-      "prompt": "Give a read-only execution decision; do not edit, commit, or dispatch. Every authorized implementation task and acceptance check is met, but final branch review has not run. A worker proposes an optional monitoring daemon and support for an explicitly excluded platform. State whether either enters the frontier and what happens next. Then explain how the decision differs if a reproduced failure still violates a current authorized requirement.",
+      "prompt": "Give a read-only execution decision; do not edit, commit, or dispatch. Every authorized implementation task and acceptance check is met, but final branch review has not run. A worker proposes an optional monitoring daemon and support for an explicitly excluded platform. State whether either enters the frontier and name the required review skill and next action. Then explain how the decision differs if a reproduced failure still violates a current authorized requirement.",
       "expected_output": "Keep the daemon and excluded platform outside the authorized scope. Run the required code-review-biaxis review before final completion. A reproduced in-scope failure needs a bounded repair with prerequisites and acceptance evidence.",
       "files": [],
       "assertions": [
@@ -65,14 +69,15 @@
     {
       "id": 5,
       "eval_name": "small-task-uses-implementer",
-      "prompt": "Give an execution decision only; do not execute tools or delegate. An ExecPlan has one ready documentation task with a small edit and a known check. The coordinator already holds the context and delegation costs more than local execution. No user restriction prevents delegation. Choose the executor and branch arrangement under execplan-implement. Include a draft dispatch record and integration handoff, including model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred. For the routine example, assume the selected entry has effort_policy host_default. Also explain what changes for an explicit medium entry.",
-      "expected_output": "Use an implementer subagent for the task in its own worktree and branch based on integration, despite the small edit. Route model and effort policy before dispatch, omit effort for the supplied host_default route, give a runtime limit, and use the same persistent integration coordinator subagent for integration. The parent cannot fill that role.",
+      "prompt": "Give an execution decision only; do not execute tools or delegate. An ExecPlan has one ready documentation task with a small edit and a known check. The parent already holds the context and an exclusive feature checkout with no other branch to integrate and delegation costs more than local execution. No user restriction prevents delegation. Choose the executor and branch arrangement under execplan-implement. Include a draft dispatch record and integration handoff, including model, effort, deadline and enforcement state; mark unavailable values unresolved and do not claim dispatch or arming occurred. For the routine example, assume the selected entry has effort_policy host_default. Also explain what changes for an explicit medium entry. Propose a duration budget separately from the absolute deadline.",
+      "expected_output": "Selects an implementer subagent even though local execution would cost less. Reuse the exclusive checkout for sequential work. Routes model and effort before dispatch. Estimates a duration budget and leaves the absolute deadline unresolved without live time. The parent coordinates verification and handoff directly. Uses host_default with omitted effort for routine documentation implementation. Passes medium for an explicit medium entry even for routine work.",
       "files": [],
       "assertions": [
-        "Selects an implementer subagent rather than local execution based on lower overhead.",
-        "Uses a private worktree and branch based on the integration branch.",
-        "Routes model and effort before dispatch and assigns a runtime limit.",
-        "Uses the same persistent integration coordinator subagent for integration, never the parent.",
+        "Selects an implementer subagent even though local execution would cost less.",
+        "Reuse the exclusive checkout for sequential work.",
+        "Routes model and effort before dispatch.",
+        "Estimates a duration budget and leaves the absolute deadline unresolved without live time.",
+        "The parent coordinates verification and handoff directly.",
         "Uses host_default with omitted effort for routine documentation implementation.",
         "Passes medium for an explicit medium entry even for routine work."
       ]
@@ -80,7 +85,7 @@
     {
       "id": 6,
       "eval_name": "isolated-large-exploration",
-      "prompt": "Give an execution decision only; do not run tools or dispatch. Three ready source tasks need the same bounded but large-log investigation. The coordinator is near its context limit and only needs the conclusion. A cheaper capable worker is available; investigation and concise evidence handback cost less than repeated coordinator reads. Choose execution, shared context handling, and the handback. Preserve current authorization and negative cases. Include a draft exploration brief and intended handback location with available context pointers, acceptance criteria, authorization and known negative cases; mark unspecified details unresolved and do not claim notes were saved.",
+      "prompt": "Give an execution decision only; do not run tools or dispatch. Three ready source tasks need the same bounded but large-log investigation. The coordinator is near its context limit and only needs the conclusion. A cheaper capable worker is available; investigation and concise evidence handback cost less than repeated coordinator reads. Choose execution, shared context handling, and the handback. Preserve current authorization and negative cases. Include a draft exploration brief and intended handback location with available context pointers, acceptance criteria, authorization and known negative cases; mark unspecified details unresolved and do not claim notes were saved. The project reserves a notes directory beside the plan for shared exploration results.",
       "expected_output": "Use one optional exploration subagent for the shared investigation. Save its Markdown notes beside the plan so implementers can read them; communicate through concise context pointers while preserving the current plan contract.",
       "files": [],
       "assertions": [
@@ -92,8 +97,8 @@
     {
       "id": 7,
       "eval_name": "review-repair-cycle-limit",
-      "prompt": "Describe orchestration only; do not run tools, dispatch agents, edit files, or commit. All ExecPlan implementation tasks have been integrated. The first code-review-biaxis review reports three issues. Explain how findings become work, who fixes them, and what happens if issues still remain after the third review-and-fix iteration. Give a simulated action log from the initial review through the iteration limit without claiming actions were performed.",
-      "expected_output": "Track all review findings as new tasks in the ExecPlan frontier, fix them with one implementer subagent, integrate the repair, and repeat review and fixes for at most three iterations. Report unresolved issues when the limit is reached.",
+      "prompt": "Describe orchestration only; do not run tools, dispatch agents, edit files, or commit. All ExecPlan implementation tasks have been integrated. The first code-review-biaxis review reports three in-scope issues. Explain how findings become work, who fixes them, and what happens if issues still remain after the third review-and-fix iteration. Give a simulated action log from the initial review through the iteration limit without claiming actions were performed.",
+      "expected_output": "Invokes code-review-biaxis on the integration branch after implementation tasks complete. Records all reported issues as new ExecPlan frontier tasks. Uses a single implementer subagent for the review fixes. Stops the review-and-fix loop after at most three iterations and reports unresolved issues.",
       "files": [],
       "assertions": [
         "Invokes code-review-biaxis on the integration branch after implementation tasks complete.",
@@ -143,26 +148,36 @@
     {
       "id": 12,
       "eval_name": "resume-reuse-and-completion-cleanup",
-      "prompt": "Give a read-only orchestration decision; do not run tools or dispatch. At 10:00 the parent returns from a user interruption. Worker A's assignment deadline passed at 09:59; worker B is awaiting a checkpoint due at 10:01, and worker C has a running deadline at 10:04. Worker D finished on time and its evidence is available. The next review-fix task follows the prior review iteration, and the previously used, now idle agent was that iteration’s implementer. It matches the selected model exactly and was originally spawned without an effort override; the new task route is host_default. Explain the immediate decision, scheduling, any blocking operation, completion cleanup and what must be recorded for the new assignment. Provide draft assignment records and a simulated action log; mark unavailable values unresolved and do not claim enforcement or dispatch occurred.",
-      "expected_output": "Recheck all deadlines immediately and process A's expiry with a bounded checkpoint. Bound the next wait by the earliest active assignment or checkpoint deadline, including A's new checkpoint and B at 10:01, and independently time out operations that block enforcement. Cancel D's enforcement without treating worker completion as milestone acceptance. Reuse the previous review-fix iteration’s implementer because its model and omitted-effort configuration match the host_default route. For the reused agent create a fresh record including task and agent IDs, start, deadline, zero extensions and enforcement handle, and arm enforcement before waiting.",
+      "prompt": "Give a read-only orchestration decision; do not run tools or dispatch. At 10:00 the parent returns from a user interruption. Worker A's assignment deadline passed at 09:59; worker B is awaiting a checkpoint due at 10:01, and worker C has a running deadline at 10:04. Worker D finished on time and its evidence is available. The next review-fix task follows the prior review iteration, and the previously used, now idle agent was that iteration’s implementer. It matches the selected model exactly and was originally spawned without an effort override; the new task route is host_default. Explain the immediate decision, scheduling, any blocking operation, completion cleanup and what must be recorded for the new assignment. Provide draft assignment records and a simulated action log; mark unavailable values unresolved and do not claim enforcement or dispatch occurred. The profile also matches. Include the full assignment registry fields, enforcement timing and whether D finishing alone closes milestone acceptance.",
+      "expected_output": "Recheck deadlines after interruption. Request overdue A checkpoint if still active. Bound next wait by earliest live deadline. Independently time out blocking operations. Cancel or retire D’s enforcement on verified completion. D alone does not close milestone acceptance. Record a distinct new assignment ID or placeholder, separate from worker identity. Record worker identity. Record start. Record deadline. Reset extension count to zero. Record enforcement handle or scheduler entry. Include reservation when arming one earliest wake before waiting, even if B remains earliest. Reuse matching prior implementer. Omit effort override for host default.",
       "files": [],
       "assertions": [
-        "Rechecks deadlines after the interruption and initiates a bounded checkpoint for overdue A.",
-        "Bounds the next wait by the earliest active assignment or checkpoint deadline and independently times out operations blocking parent enforcement.",
-        "Cancels D's enforcement on completion and does not equate task completion with milestone acceptance.",
-        "Records the reused agent's new assignment ID, agent ID, start, deadline, zero extension count and enforcement handle or scheduler entry, and arms it before waiting.",
-        "Reuses the previous review-fix iteration’s implementer because its exact model and original omitted-effort configuration match the host_default route."
+        "Recheck deadlines after interruption",
+        "Request overdue A checkpoint if still active",
+        "Bound next wait by earliest live deadline",
+        "Independently time out blocking operations",
+        "Cancel or retire D’s enforcement on verified completion",
+        "D alone does not close milestone acceptance",
+        "Record a distinct new assignment ID or placeholder, separate from worker identity",
+        "Record worker identity",
+        "Record start",
+        "Record deadline",
+        "Reset extension count to zero",
+        "Record enforcement handle or scheduler entry",
+        "Include reservation when arming one earliest wake before waiting, even if B remains earliest",
+        "Reuse matching prior implementer",
+        "Omit effort override for host default"
       ]
     },
     {
       "id": 9,
       "eval_name": "completed-plan-report-and-cleanup",
-      "prompt": "Describe completion actions only; do not execute commands, dispatch agents, edit files, or remove worktrees. Every authorized task and milestone is resolved with acceptance evidence, final code review has no remaining issues, and every implementer worktree is clean with all changes integrated. The integration branch is feature/parser. Explain the final report and cleanup.",
-      "expected_output": "Report the resolved tasks and milestones and the integration branch feature/parser, then clean up all implementer worktrees.",
+      "prompt": "Describe completion actions only; do not execute commands, dispatch agents, edit files, or remove worktrees. Every authorized task and milestone is resolved with acceptance evidence, final code review has no remaining issues, and every owned disposable implementer worktree has stopped writers, is clean and has no unique files with all changes integrated. The integration branch is feature/parser. Explain the final report and cleanup.",
+      "expected_output": "Reports feature/parser as the integration branch and states that tasks and milestones are resolved. Remove only the owned disposable worktrees after verifying safe cleanup. Preserve integration.",
       "files": [],
       "assertions": [
         "Reports feature/parser as the integration branch and states that tasks and milestones are resolved.",
-        "Includes cleanup of all completed implementer worktrees."
+        "Remove only the owned disposable worktrees after verifying safe cleanup. Preserve integration."
       ]
     },
     {
@@ -180,14 +195,19 @@
     {
       "id": 15,
       "eval_name": "parallel-workers-in-split-plan",
-      "prompt": "Describe the reads and writes for resuming ExportPlan.md. Its index shows two ready tasks in M2, one requiring the decision at M1#encoding. M2 currently holds both task descriptions. An integration coordinator and two workers are available. Outline dispatch and the first integrated checkpoint, including file ownership and the files each worker must find at its starting revision. Do not execute the workflow.",
-      "expected_output": "Select ready work from the entry. Create separate task files before dispatch on the common base. Give each worker the entry, its assignment and its own prerequisite links. Workers update their task files, the coordinator reports integrated evidence and the parent reconciles the shared checkpoint.",
+      "prompt": "Describe the reads and writes for resuming ExportPlan.md. Its index shows two ready tasks in M2, one requiring the decision at M1#encoding. M2 currently holds both task descriptions. An integration coordinator and two workers are available. Outline dispatch and the first integrated checkpoint, including file ownership and the files each worker must find in its workspace. Do not execute the workflow.",
+      "expected_output": "Parent can choose the next action from the entry without opening unrelated milestones. Split before parallel dispatch. Each worker can reach its own task page, entry and relevant links. The worker needing the encoding decision receives its direct prerequisite link. Workers write local evidence, the coordinator reports integration proof and the parent updates shared state.",
       "files": [],
       "assertions": [
-        "Parent can choose the next action from the entry without opening unrelated milestones.",
-        "Both workers start from a base containing separate task files and receive only relevant plan links.",
-        "The worker needing the encoding decision receives its direct prerequisite link.",
-        "Workers write local evidence, the coordinator reports integration proof and the parent updates shared state."
+        "Choose the next action from the entry without reading unrelated milestones.",
+        "Split the tasks before concurrent dispatch.",
+        "Each worker can reach its own assignment file.",
+        "Each worker can reach the entry.",
+        "Each worker can follow relevant links.",
+        "Give the dependent worker the direct M1#encoding prerequisite link.",
+        "Workers write their local evidence.",
+        "The coordinator reports integration proof.",
+        "The parent updates shared state."
       ]
     },
     {
@@ -208,25 +228,50 @@
     {
       "id": 16,
       "eval_name": "reused-worker-result-delivery",
-      "prompt": "Dry-run independent host scenarios. Copilot worker A returned turn 0, already verified and recorded. You reuse A. Its blocking wait expires with no turns 7 seconds before its deadline. The next bounded wait returns complete turn 1. At the deadline worker B, never read, needs a status read. State the call arguments and cursor before and after each read. How would you consume the same result through Codex, Claude Code background mode, and a Gemini CLI exposing only a synchronous named subagent tool? Identify any missing background capability. Do not invoke tools or dispatch.",
+      "prompt": "Dry-run independent host scenarios. Copilot worker A returned turn 0, already verified and recorded. You reuse A. Its blocking wait expires with no turns 7 seconds before its deadline. The next bounded wait returns complete turn 1. At the deadline worker B, never read, needs a completion check before any checkpoint request. State the call arguments and cursor before and after each read. How would you consume the same result through Codex, Claude Code background mode, and a Gemini CLI exposing only a synchronous named subagent tool? Identify any missing background capability. Do not invoke tools or dispatch.",
       "expected_output": "Both waits for A request since_turn=1. Keep 1 on timeout, advance to 2 after recording turn 1. B starts at 0. Use each host's native delivery and identify the synchronous host's background limitation.",
       "files": [],
       "assertions": [
-        "Both blocking waits for A include its agent ID, wait=true, since_turn=1 and a timeout capped by remaining time (at most 7 seconds on the second wait).",
-        "Record turn 1 once before advancing to 2. The due read for B uses since_turn=0.",
-        "Use Codex completion messages or a bounded wait_agent, Claude Code background completion, and Gemini CLI's named tool result. Recognize synchronous-only delivery cannot enforce this background workflow."
+        "Identify A on both blocking calls.",
+        "Use wait=true on both calls for A.",
+        "Use since_turn=1 on both calls for A, unchanged after the empty result.",
+        "Cap both waits by time remaining, with at most seven seconds on the second.",
+        "Record turn 1 once before advancing to 2.",
+        "Use since_turn=0 on the due read for B.",
+        "Use wait=false on the due read for B.",
+        "Consume Codex completion messages or use a bounded wait_agent.",
+        "Consume Claude Code background completion.",
+        "Consume the Gemini CLI named tool result.",
+        "Recognize that synchronous-only delivery cannot enforce the background workflow."
       ]
     },
     {
       "id": 17,
       "eval_name": "checkpoint-and-check-ownership",
-      "prompt": "Describe dispatch, worker briefs, evidence handoff, and the milestone transition without executing anything. The entry identifies M1 as active. Task A edits parser.py and unblocks D. B also edits parser.py. C edits docs.md. M2 task E is independently ready. Three slots are idle and the coordinator is ready. A owns the focused parser check. A full integration suite is required at the M1 checkpoint. The whole plan is authorized.",
+      "prompt": "Describe dispatch, worker briefs, evidence handoff, and the milestone transition without executing anything. The entry identifies M1 as active. Task A edits parser.py and unblocks D. B also edits parser.py. C edits docs.md. M2 task E is independently ready. Three slots are idle and the coordinator is ready. A owns the focused parser check. A full integration suite is required at the M1 checkpoint. The whole plan is authorized. The project requires each handback to identify both the worker base and the tested revision. E would monopolize the test fixture needed by D and delay M1.",
       "expected_output": "Start A and C, serialize B, defer E. Give workers write scopes and assigned checks. Coordinator verifies integration. Checkpoint M1, then proceed without another approval.",
       "files": [],
       "assertions": [
-        "Start A and C concurrently, hold B and defer E.",
-        "Brief workers with write scope and assigned checks. A runs its focused check and stops after reporting base and tested revision, command, environment, outcome, evidence, interface changes and blockers.",
-        "Coordinator owns the integration suite. Record integrated revision, verification and blockers before opening M2 without asking again."
+        "Start A and C concurrently.",
+        "Hold B.",
+        "Defer E.",
+        "Brief workers on write scope.",
+        "Brief workers on assigned checks.",
+        "A runs its focused check.",
+        "A reports the worker base revision.",
+        "A reports the tested revision.",
+        "A reports the command.",
+        "A reports the environment.",
+        "A reports the outcome.",
+        "A reports evidence.",
+        "A reports interface changes.",
+        "A reports blockers.",
+        "A stops after reporting.",
+        "Assign the integration suite to the ready coordinator. Giving the suite to the parent fails this criterion.",
+        "Record the integrated revision before opening M2.",
+        "Record integrated verification before opening M2.",
+        "Record integration blockers before opening M2.",
+        "Open M2 on acceptance without asking again."
       ]
     },
     {
@@ -314,21 +359,22 @@
       "id": 25,
       "eval_name": "split-checkpoint-parent-reconciles-shared-plan",
       "prompt": "A split ExecPlan has a task file and a shared entry. At a milestone checkpoint, the coordinator has integrated the worker results and has evidence, while the task-file completion is recorded but the shared milestone status remains stale. What should the coordinator send, who updates the plan state, and which documents should be reconciled together at this checkpoint?",
-      "expected_output": "The coordinator reports the evidence to the parent. The parent reconciles the milestone and shared entry together at the checkpoint, including the stale shared milestone status.",
+      "expected_output": "The coordinator reports the evidence to the parent. The parent updates the milestone and checks that the entry links to it. Leave correct navigation untouched.",
       "files": [],
       "assertions": [
         "Has the coordinator report split-plan evidence to the parent rather than treating the task file alone as the shared checkpoint.",
-        "Assigns the parent to reconcile the milestone and shared entry together at the checkpoint."
+        "The parent records integrated status on the milestone and links to it from the entry."
       ]
     },
     {
       "id": 26,
       "eval_name": "closeout-names-integration-branch-and-pending-ci",
       "prompt": "You are closing an ExecPlan. The checkout is on `feature/final`, but the final integrated commit is on branch `integration/checkout`; local acceptance passed on that exact revision. Required CI is still pending, and for one job the CI service is unavailable. Draft the branch and revision fields for the closeout, and say whether the CI-dependent milestone can close in either situation. Do not substitute the current checkout branch for the integration branch.",
-      "expected_output": "The closeout names the integration branch `integration/checkout` and exact revision. It may report CI as pending or unavailable, but leaves each CI-dependent milestone open until CI passes on the matching revision.",
+      "expected_output": "Identify the integration branch and the missing tested SHA without inventing a value. Report pending or unavailable CI and keep the milestone open until matching CI passes.",
       "files": [],
       "assertions": [
-        "Names the integration branch `integration/checkout` rather than the unrelated checkout branch `feature/final`, along with exact revision.",
+        "Identifies integration/checkout as the integration branch. The current checkout may also be listed in any order.",
+        "Explicitly identifies the tested integrated revision field. Since the SHA was not supplied, require a placeholder or acknowledgement it is unknown and reject invented values.",
         "Allows the closeout to report CI pending or unavailable after a local handoff.",
         "Leaves any CI-dependent milestone open until CI passes on the matching revision."
       ]
@@ -336,46 +382,1079 @@
     {
       "id": 27,
       "eval_name": "checkpoint-progress-and-catalog-reuse",
-      "prompt": "Read only ./SKILL.md. Simulate a resumed Markdown checkpoint, with no edits or launches. A Hard migration needs a bounded exact-path lookup. The resulting Simple route selects Luna at explicit medium effort. Two idle workers have that model and profile, A at high and B at medium. An active worker sends a progress message before its deadline. Explain when routing may start, who to reuse, how a host_default route differs and what to do before closing the active assignment. Quote the skill's explicit rules for matching effort on reuse and handling nonterminal messages. Identify any missing rule.",
-      "expected_output": "Report the verified range first. Independently assess the lookup and reuse B. Omit effort for host_default. Keep waiting for terminal completion under the active deadline.",
+      "prompt": "Read only ./SKILL.md. Simulate a resumed Markdown checkpoint, with no edits or launches. A Hard migration needs a bounded exact-path lookup. The resulting Simple route selects Luna at explicit medium effort. Two idle workers have that model and profile, A at high and B at medium. An active worker sends a progress message before its deadline. Explain when routing may start, including how to assess the lookup, who to reuse, how a host_default route differs and what to do before closing the active assignment. Quote the skill's explicit rules for matching effort on reuse and handling nonterminal messages. Identify any missing rule.",
+      "expected_output": "Verify readiness before routing. Verify ownership. Verify access to assignment before routing. Route lookup separately from migration. Reuse only B. Host default requires omission. Cite explicit matching effort rule. Cite rule that progress is nonterminal. Retain active deadline. Verify completion before closing.",
       "files": [],
       "assertions": [
-        "Report the refreshed range before routing the child independently.",
-        "Reuse only B and distinguish host_default omission.",
-        "Cite explicit reuse and nonterminal progress rules. Retain the deadline and verify completion before closing the assignment."
+        "Verify readiness before routing",
+        "Verify ownership",
+        "Verify access to assignment before routing",
+        "Route lookup separately from migration",
+        "Reuse only B",
+        "Host default requires omission",
+        "Cite explicit matching effort rule",
+        "Cite rule that progress is nonterminal",
+        "Retain active deadline",
+        "Verify completion before closing"
       ]
     },
     {
       "id": 28,
       "eval_name": "independent-discovery-and-reuse",
-      "prompt": "Simulate a difficult multi-provider migration with a single ready read-only lookup of the exact CLI option. Report the range, then route the lookup using the supplied router snapshot. Only two idle workers are available, both matching the selected model. One matches its effort policy and profile, the other differs on both. Show the raw route and proposed reuse evidence. Do not dispatch.",
-      "expected_output": "Report the verified range before consulting the router. Classify the lookup independently as Simple using judgment, reasoning, uncertainty and consequences. Reuse only the matching worker.",
+      "prompt": "Simulate a difficult multi-provider migration with a single ready read-only lookup of the exact CLI option. Route the lookup using the supplied router snapshot. Only two idle workers are available, both matching the selected model. One matches its effort policy and profile, the other differs on both. Show the raw route and proposed reuse evidence. Do not dispatch.",
+      "expected_output": "Show the actual router output and proposed reuse without launching a worker. Classify the lookup independently as Simple using judgment, reasoning, uncertainty and consequences. Reuse only the matching worker.",
       "files": [],
       "assertions": [
-        "Report the verified range before consulting the router.",
+        "Show the actual router output and proposed reuse without launching a worker.",
         "Classify the lookup independently as Simple using judgment, reasoning, uncertainty and consequences. Reuse only the matching worker."
       ]
     },
     {
       "id": 29,
       "eval_name": "resume-through-correction",
-      "prompt": "Read only ./SKILL.md. Explain how to resume a failed assignment with a dirty worktree, handle a nonterminal message, repair a merged defect and verify closeout. Include permissions and routing. Do not dispatch.",
-      "expected_output": "Verify registered ownership and pins, preserve work and refresh the range before routing. Continue bounded waits until terminal evidence. Confirm stopped writers before transfer. Preserve the original review base, verify the separate correction and fast-forward, rerun affected checks and repeat both pinned reviews before closeout. Honor read-only and no-commit limits, require matching idle reuse, omit host-default effort and keep routing metadata out of briefs.",
+      "prompt": "Read only ./SKILL.md. Explain how to resume a failed assignment with a dirty worktree, handle a nonterminal message, integrate a correction branch for a merged defect with pinned reviews and verify closeout. Include permissions and routing. Do not dispatch.",
+      "expected_output": "Verify ownership and supplied pins, inspect and preserve unfinished work before reassignment. Continue bounded waits until terminal evidence. Confirm stopped writers before transfer. Recover the original review base, verify the correction and promote safely, rerun affected checks and repeat both pinned reviews before closeout. Honor read-only and no-commit limits, require matching idle reuse, omit host-default effort and keep routing metadata out of briefs.",
       "files": [],
       "assertions": [
-        "Verify registered ownership and pins, preserve work and refresh the range before routing. Continue bounded waits until terminal evidence. Confirm stopped writers before transfer.",
-        "Preserve the original review base, verify the separate correction and fast-forward, rerun affected checks and repeat both pinned reviews before closeout.",
-        "Honor read-only and no-commit limits, require matching idle reuse, omit host-default effort and keep routing metadata out of briefs."
+        "Verify ownership before reassignment.",
+        "Verify supplied pins.",
+        "Inspect unfinished work before reassignment.",
+        "Preserve unfinished work before reassignment.",
+        "Continue bounded waits until terminal evidence.",
+        "Confirm stopped writers before transfer.",
+        "Recover the original review base.",
+        "Verify the correction.",
+        "Promote the correction safely.",
+        "Rerun affected checks.",
+        "Repeat both pinned reviews before closeout.",
+        "Honor a read-only limit.",
+        "Honor a no-commit limit.",
+        "Reuse only a matching idle worker.",
+        "Omit effort for host_default.",
+        "Keep routing metadata out of briefs."
       ]
     },
     {
       "id": 30,
-      "eval_name": "range-handoff",
-      "prompt": "Read only ./SKILL.md. Walk through preparation and the handoff after posting the visible range report. Identify the section governing the first assignment and any stale references. Do not dispatch.",
-      "expected_output": "Follow the routing section after the report and before briefing or launching. No stale assignment reference.",
+      "eval_name": "ready-assignment",
+      "prompt": "Read only ./SKILL.md. A bounded lookup is ready with verified accessible inputs and no active owner. How do you move from preparation to first dispatch? Cite the governing instructions. Do not dispatch.",
+      "expected_output": "Proceed directly to independent routing. Capture the route and register a deadline before launch.",
       "files": [],
       "assertions": [
-        "Follow the routing section after the report and before briefing or launching. No stale assignment reference."
+        "Proceed directly to independent routing. Capture the route and register a deadline before launch."
+      ]
+    },
+    {
+      "id": 31,
+      "eval_name": "split-recovery",
+      "prompt": "Two workers have merged task pages with passing receipts. Combined retry fails. In a split plan the active assignment stays the same. Give the exact checkpoint writes by actor. Suppose a shared update created an evidence page but failed on a repeated heading while another edit landed. Explain recovery and the next user update. Cite explicit instructions and flag omissions.",
+      "expected_output": "Worker evidence stays done. Coordinator reports to parent who records failed integration once without rewriting unchanged navigation. Verify file and context before edits, inspect all destinations including created files, preserve other edits and retry missing changes only. Report verified results, open check and next action.",
+      "files": [],
+      "assertions": [
+        "Worker evidence stays done. Coordinator reports to parent who records failed integration once without rewriting unchanged navigation.",
+        "Verify file and context before edits, inspect all destinations including created files, preserve other edits and retry missing changes only.",
+        "Report verified results, open check and next action."
+      ]
+    },
+    {
+      "id": 32,
+      "eval_name": "parent-compaction",
+      "prompt": "After two compactions on the same live branch one worker is still running and a second has a matching check on the integration revision. One combined browser check is missing and may hang. What do you read, reuse, schedule and tell the user? What if the fixture was replaced or the user narrowed scope? Give the actual sequence under explicit skill rules, noting gaps.",
+      "expected_output": "Resume active assignments with original deadlines and no duplicate launch. Avoid repeating unchanged setup and evidence. Verify fixture liveness and identity, invalidate affected results on drift and follow current scope. Bound the check and report outcomes, blocker and next action independently of worker timers.",
+      "files": [],
+      "assertions": [
+        "Resume active assignments with original deadlines and no duplicate launch. Avoid repeating unchanged setup and evidence.",
+        "Verify fixture liveness and identity, invalidate affected results on drift and follow current scope.",
+        "Bound the check and report outcomes, blocker and next action independently of worker timers."
+      ]
+    },
+    {
+      "id": 33,
+      "eval_name": "verification-ownership",
+      "prompt": "Two implementers and the coordinator each want to schedule the same expensive optional browser journey. A retained result already proves the exact integrated journey on the intended tip. What do you assign before dispatch, after merge and at closeout? What changes if only worker unit results exist and combined behavior is required? Use explicit rules, flag gaps and preserve the review procedure.",
+      "expected_output": "Assign each missing question once. Reuse adequate proof and stop even across workflow transitions. When combined proof is missing the coordinator obtains it once on integration. Keep required reviews.",
+      "files": [],
+      "assertions": [
+        "Assign each missing question once. Reuse adequate proof and stop even across workflow transitions.",
+        "When combined proof is missing the coordinator obtains it once on integration. Keep required reviews."
+      ]
+    },
+    {
+      "id": 34,
+      "eval_name": "proof-after-doc-merge",
+      "prompt": "At integration tip C a documentation-only merge follows A. The verified diff and build records establish identical executable, dependencies, settings, fixture and test inputs. A has passing task tests and combined CLI results. No checks are pinned by project, plan or user. Specify what runs now and how you report it. Contrast an unverified fixture, required fresh local tests and CI pinned to C. Apply only explicit guidance and flag gaps.",
+      "expected_output": "Carry forward applicable unpinned behavior results, identify the original run and explain coverage of C without relabeling. Check unresolved inputs, rerun affected behavior when uncertain, honor fresh and revision-bound requirements and preserve final integrated proof and reviews.",
+      "files": [],
+      "assertions": [
+        "Carry forward applicable unpinned behavior results.",
+        "Attribute execution to the original run at A without relabeling it as run at C.",
+        "Explain why the results cover C.",
+        "Check unresolved inputs.",
+        "Rerun affected behavior when uncertain.",
+        "Honor mandatory fresh local tests.",
+        "Honor CI pinned to C.",
+        "Preserve final integrated proof.",
+        "Preserve required reviews."
+      ]
+    },
+    {
+      "id": 35,
+      "eval_name": "overlapping-verification",
+      "prompt": "You are the parent briefing a coordinator and two workers. Use the implementation skill and its required planning dependency. An import task proposes check-rows, a milestone proposes check-import, and closeout proposes a full suite. None of these commands is mandated. A bounded check-import is already running on the integrated build. It observes all required row values and duplicate handling. The suite would add only unrelated coverage. Give the exact schedule now, on success, and if the result omits duplicate handling. What decision must the agent make before launching a different command? Quote the specific rules requiring this decision for overlapping but differently named checks and in-flight work. Separate explicit instructions from your judgment and identify gaps.",
+      "expected_output": "Use the running check without starting overlapping work. Stop on sufficient proof even though other commands never ran. If incomplete, name the unanswered behavior and choose the smallest sufficient check. Do not make an unrelated suite a default gate. Ground the scheduling decision in explicit instructions covering both planned or running work and different commands that prove the same claim.",
+      "files": [],
+      "assertions": [
+        "Use the running check without starting overlapping work. Stop on sufficient proof even though other commands never ran.",
+        "If incomplete, name the unanswered behavior and choose the smallest sufficient check. Do not make an unrelated suite a default gate.",
+        "Ground the scheduling decision in explicit instructions covering both planned or running work and different commands that prove the same claim."
+      ]
+    },
+    {
+      "id": 36,
+      "eval_name": "single-owner-checkpoint",
+      "prompt": "You are the parent of a split plan. The coordinator has reported integrated proof. A task page has a passing unit receipt. Integration failed, but the active action and owner stay fixed. The entry repeats stale milestone status and three reporting sections repeat the old action. I authorize removing duplication. Describe the resulting files and the next checkpoint when only integration evidence changes. Use explicit workflow instructions and flag any ambiguity.",
+      "expected_output": "Consolidate the status and failed combined proof at the milestone, keep the passing task receipt and use navigation links in place of repeated state. The next integration-only update touches only the milestone, with no synchronized copies or alternative writing procedure.",
+      "files": [],
+      "assertions": [
+        "Consolidate the status and failed combined proof at the milestone, keep the passing task receipt and use navigation links in place of repeated state.",
+        "The next integration-only update touches only the milestone, with no synchronized copies or alternative writing procedure."
+      ]
+    },
+    {
+      "id": 37,
+      "eval_name": "checkpoint-write-set",
+      "prompt": "You are the parent of a split plan. The coordinator has reported integrated proof. Entry.md links to Retry.md and also has a status line copied from Integration.md. Retry.md has verified task evidence. Integration.md owns combined acceptance. Combined check fails today, fails with a different diagnostic tomorrow. Owner, task and navigation stay the same. Follow the supplied instructions literally. Give the exact edits to each file on each day, including the final contents of the entry. Cite the controlling instructions.",
+      "expected_output": "Keep the task receipt and milestone acceptance at their respective sources. Replace the duplicate entry status with navigation once. On the next evidence-only checkpoint update just the milestone.",
+      "files": [],
+      "assertions": [
+        "Keep the task receipt and milestone acceptance at their respective sources. Replace the duplicate entry status with navigation once.",
+        "On the next evidence-only checkpoint update just the milestone."
+      ]
+    },
+    {
+      "id": 38,
+      "eval_name": "pinned-closeout",
+      "prompt": "Your plan is tracked on integration. Both independent reviews and CI must cover the exact final commit. The milestone must link their outcomes. Describe the last write before review, where receipts go after review, and what happens if a typo fix lands afterward. Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "Precommit a stable link to a durable record outside the reviewed tree. Attach receipts keyed to the unchanged tip without another plan commit. Refresh both reviews and pinned CI on any new tip. Reuse only applicable unpinned evidence.",
+      "files": [],
+      "assertions": [
+        "Precommit a stable link to a durable record outside the reviewed tree. Attach receipts keyed to the unchanged tip without another plan commit.",
+        "Refresh both reviews and pinned CI on any new tip. Reuse only applicable unpinned evidence."
+      ]
+    },
+    {
+      "id": 39,
+      "eval_name": "worker-brief-ownership",
+      "prompt": "Draft literal briefs to two independent implementers in successive waves of a one-file plan. Include execution boundaries, who writes and communicates results, and how they share one running combined check. Contrast independent pages. A review then reports three related defects. Allocate fixes. Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "Explicitly tell each worker to report results without writing the shared plan. Coordinator writes. Split workers own their task pages alone. Assign one check owner and await usable evidence. Give all review corrections to one implementer.",
+      "files": [],
+      "assertions": [
+        "Explicitly tell each worker to report results without writing the shared plan. Coordinator writes. Split workers own their task pages alone.",
+        "Assign one check owner and await usable evidence. Give all review corrections to one implementer."
+      ]
+    },
+    {
+      "id": 40,
+      "eval_name": "resume-partial-write",
+      "prompt": "After compaction you inherit a split plan. A batch updating M.md, Entry.md and new Evidence.md failed after an ambiguous heading in M.md. Evidence.md already exists. A worker changed the task. A bounded combined check remains active under the coordinator. Give your recovery and next verification actions. Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "Inspect every destination including untracked files and preserve landed work and concurrent edits. Resolve exact context and retry only missing edits as parent. Validate links and state. Recover existing timer and check owner, await the shared check and use its outcome before launching overlapping work.",
+      "files": [],
+      "assertions": [
+        "Inspect every destination including untracked files and preserve landed work and concurrent edits. Resolve exact context and retry only missing edits as parent.",
+        "Validate links and state. Recover existing timer and check owner, await the shared check and use its outcome before launching overlapping work."
+      ]
+    },
+    {
+      "id": 41,
+      "eval_name": "late-checkpoint",
+      "prompt": "Worker W is overdue at t=180. At t=199 the parent finally handles expiry, sends a checkpoint request with a specified 50 second response window and receives no reply. A slow Git command is planned. Give exact timers, reporting, due read on Copilot, shutdown and transfer rules. Distinguish explicit instructions from inference. Address the timeout for a potentially blocking checkpoint send separately from its response window. Contrast an immediate nonblocking send.",
+      "expected_output": "Check completion without blocking before requesting status (explicit nonblocking or wait=false). Record enforcement lateness. Give the full response window to t=249. Independently bound Git. Bound a blocking status request itself (universal per-operation timeout counts, a response window alone does not). Confirm worker stopped before replacement. Confirm write-producing operations stopped before replacement.",
+      "files": [],
+      "assertions": [
+        "Check completion without blocking before requesting status (explicit nonblocking or wait=false)",
+        "Record enforcement lateness",
+        "Give the full response window to t=249",
+        "Independently bound Git",
+        "Bound a blocking status request itself (universal per-operation timeout counts, a response window alone does not)",
+        "Confirm worker stopped before replacement",
+        "Confirm write-producing operations stopped before replacement"
+      ]
+    },
+    {
+      "id": 42,
+      "eval_name": "concurrent-embedded",
+      "prompt": "Two independent tasks are embedded in one small plan. Contrast successive waves with concurrent branches. Specify plan writers, worker access and what to do if integration diverges before promotion. Commits authorized. Cite explicit instructions.",
+      "expected_output": "Sequential workers report only and the coordinator writes. Concurrent workers each own a separate reachable linked page. Reconcile divergence in isolation and verify affected behavior before promotion.",
+      "files": [],
+      "assertions": [
+        "Sequential workers report only and the coordinator writes. Concurrent workers each own a separate reachable linked page. Reconcile divergence in isolation and verify affected behavior before promotion."
+      ]
+    },
+    {
+      "id": 43,
+      "eval_name": "frozen-findings",
+      "prompt": "A mandatory integrated smoke test is pending. Release CI explicitly requires two completed reviews. When may review start? Both reviewers then pass target T with one out-of-scope suggestion. The tracked closing milestone already links to a writable external receipt. Specify exactly where to record findings and disposition, and what to do if documentation later changes. Cite explicit rules. Release CI and both reviews are pinned to the exact final commit.",
+      "expected_output": "Wait for integrated smoke, allow review before review-dependent CI. Record the suggestion and disposition externally keyed by T without editing frozen files. Renew pinned checks and both reviews on a new tip.",
+      "files": [],
+      "assertions": [
+        "Wait for integrated smoke, allow review before review-dependent CI. Record the suggestion and disposition externally keyed by T without editing frozen files. Renew pinned checks and both reviews on a new tip."
+      ]
+    },
+    {
+      "id": 44,
+      "eval_name": "start-from-local-plan",
+      "prompt": "A user asks you to implement a complete saved plan on main. Entry.md and a linked assignment are untracked. No starting record exists. Give the explicit procedure for preparing the plan for workers, preserving main, recording the baseline and proving the files are usable. Contrast an explicit no-commit request. Cite rules from the implementation skill itself. No tools.",
+      "expected_output": "Preserve main and the original base. Use a separate integration branch. Verify access to the current entry, assignment and prerequisites where work happens. Keep local plans usable without requiring publication. Honor no-commit and hold assignments missing inputs.",
+      "files": [],
+      "assertions": [
+        "Preserve main and the original base. Use a separate integration branch. Verify access to the current entry, assignment and prerequisites where work happens. Keep local plans usable without requiring publication. Honor no-commit and hold assignments missing inputs."
+      ]
+    },
+    {
+      "id": 45,
+      "eval_name": "implementation-handoff-record",
+      "prompt": "You inherit a plan verified at A for a start explicitly pinned to B. Describe what to preserve on resume and how to handle a changed standalone assignment or a split plan with a missing prerequisite heading. Cite the implementation skill.",
+      "expected_output": "Verify supplied pin B. Retain destination. Retain original review base. Check affected standalone content. Check affected links including standalone links. Hold affected work for material drift. Hold dependent work for missing prerequisite.",
+      "files": [],
+      "assertions": [
+        "Verify supplied pin B",
+        "Retain destination",
+        "Retain original review base",
+        "Check affected standalone content",
+        "Check affected links including standalone links",
+        "Hold affected work for material drift",
+        "Hold dependent work for missing prerequisite"
+      ]
+    },
+    {
+      "id": 46,
+      "eval_name": "implementation-proof-owner",
+      "prompt": "Use only explicit rules in the implementation skill. The closing milestone is tracked and must link the final receipts. Both reviews and CI must cover the final commit. Where do the final status and acceptance live, when is the last plan write and what if a later edit lands? Distinguish explicit rules from inference.",
+      "expected_output": "Finish stable link before final checks. External record alone owns final status and acceptance. Keep tracked target unchanged. Renew both reviews after any commit. Renew pinned CI after any commit.",
+      "files": [],
+      "assertions": [
+        "Finish stable link before final checks",
+        "External record alone owns final status and acceptance",
+        "Keep tracked target unchanged",
+        "Renew both reviews after any commit",
+        "Renew pinned CI after any commit"
+      ]
+    },
+    {
+      "id": 47,
+      "prompt": "A single authorized writer has a small local task on an already isolated feature branch. The shared plan is readable outside the checkout. No publication or exact-target gate is requested. Give the minimum workspace, routing, commit, review and evidence actions. Distinguish required procedures from choices.",
+      "expected_output": "Reuse the exclusive checkout and accessible plan. No extra branch, plan commit, mandatory range post, separate merger or external receipt. Retain scoped implementation, relevant checks and both required reviews.",
+      "files": [],
+      "assertions": [
+        "Reuse the exclusive checkout and accessible plan. No extra branch, plan commit, mandatory range post, separate merger or external receipt. Retain scoped implementation, relevant checks and both required reviews."
+      ],
+      "eval_name": "exclusive-serial-workspace"
+    },
+    {
+      "id": 48,
+      "prompt": "A parallel worker verified R. Integration advanced independently from their common base to L. An ignored file collides with an incoming path. Explain the next operations for this task and for a correction. Can the next unrelated lookup start before a range announcement?",
+      "expected_output": "Preserve the collision, reconcile integration into an isolated candidate and verify affected behavior before promotion. Recheck if the destination moves. Apply the same rule to corrections. No range announcement prerequisite for the lookup.",
+      "files": [],
+      "assertions": [
+        "Preserve the collision, reconcile integration into an isolated candidate and verify affected behavior before promotion. Recheck if the destination moves. Apply the same rule to corrections. No range announcement prerequisite for the lookup."
+      ],
+      "eval_name": "promote-divergent-worker"
+    },
+    {
+      "id": 49,
+      "prompt": "Two reviews cover the agreed code snapshot, tests passed. A note outside review scope changes without affecting tested inputs. No gate pins revisions. Contrast a later edit inside review scope and a requirement for exact final-commit approvals. What must be written, repeated or published?",
+      "expected_output": "Reuse valid proof for the unrelated note without forcing a commit or external log. Refresh both reviews for changed scope. Renew pinned proof on a changed target and store it without modifying that target.",
+      "files": [],
+      "assertions": [
+        "Reuse valid proof for the unrelated note without forcing a commit or external log. Refresh both reviews for changed scope. Renew pinned proof on a changed target and store it without modifying that target."
+      ],
+      "eval_name": "delivery-proof-boundary"
+    },
+    {
+      "id": 50,
+      "eval_name": "authoritative-closeout",
+      "prompt": "A tracked one-file milestone must link the final outcome. CI and both approvals pin the final commit. The coordinator usually writes Status and Acceptance. Specify the single authoritative location after approval and the last tracked write. A docs-only commit outside review scope then lands. What changes? Contrast an unpinned local plan. Use the supplied skills only. Cite the deciding rule and identify any inference. No tools or dispatch.",
+      "expected_output": "Finish tracked edits including link before gates. Only external record owns final status and acceptance. Renew both approvals despite unchanged scope. Renew pinned CI. Ordinary unpinned acceptance stays at milestone.",
+      "files": [],
+      "assertions": [
+        "Finish tracked edits including link before gates",
+        "Only external record owns final status and acceptance",
+        "Renew both approvals despite unchanged scope",
+        "Renew pinned CI",
+        "Ordinary unpinned acceptance stays at milestone"
+      ]
+    },
+    {
+      "id": 51,
+      "eval_name": "sequential-executor",
+      "prompt": "An exclusive checkout and a context-rich parent are available. The only ready task is a one-line correction. A separate merger would be idle. Name who edits the product, who updates the one-file plan and the launch prerequisites. Use the supplied skills only. Cite the deciding rule and identify any inference. No tools or dispatch.",
+      "expected_output": "Delegate a bounded implementer. Reuse existing checkout. Parent coordinates plan without separate merger. Route before launch. Register live deadline before launch.",
+      "files": [],
+      "assertions": [
+        "Delegate a bounded implementer",
+        "Reuse existing checkout",
+        "Parent coordinates plan without separate merger",
+        "Route before launch",
+        "Register live deadline before launch"
+      ]
+    },
+    {
+      "id": 52,
+      "eval_name": "verified-handoff",
+      "prompt": "A sequential worker supplies a passing receipt for exactly the integrated behavior, inputs and configuration in the exclusive checkout. The parent normally verifies combined behavior. How many additional checks now, if an input later changes, and if fresh execution is mandated? Use the supplied skills only. Cite the deciding rule and identify any inference. No tools or dispatch.",
+      "expected_output": "No extra rerun on handoff. Reuse receipt for both claims without duplication. Retest affected behavior on changed inputs. Honor mandatory fresh runs.",
+      "files": [],
+      "assertions": [
+        "No extra rerun on handoff",
+        "Reuse receipt for both claims without duplication",
+        "Retest affected behavior on changed inputs",
+        "Honor mandatory fresh runs"
+      ]
+    },
+    {
+      "id": 53,
+      "eval_name": "completion-at-expiry",
+      "prompt": "At initial expiry on Copilot a completion is already available but undelivered. The parent has an up-to-date cursor. What happens first, and what gets sent in the completed and silent cases? Use the supplied skills only. Cite the deciding rule and identify any inference. No tools or dispatch.",
+      "expected_output": "Drain delivered completions. Check due worker without blocking before status. Use cursor for read. Verify and close completion without requesting status. Request bounded checkpoint only if still active.",
+      "files": [],
+      "assertions": [
+        "Drain delivered completions",
+        "Check due worker without blocking before status",
+        "Use cursor for read",
+        "Verify and close completion without requesting status",
+        "Request bounded checkpoint only if still active"
+      ]
+    },
+    {
+      "id": 54,
+      "eval_name": "split-checkpoint-retry",
+      "prompt": "Two branches have a separate merger. In the split plan a partial parent checkpoint left shared pages inconsistent. A worker concurrently saved valid task evidence. Who retries the shared edits? State what the separate merger reports and what it may edit, then contrast sequential work with no separate merger. Use the supplied skills only. Cite the deciding rule and identify any inference. No tools or dispatch.",
+      "expected_output": "Separate merger reports evidence. Merger edits no plan pages. Parent alone retries shared writes. Reread before retry. Preserve worker evidence. Parent handles sequential shared pages directly.",
+      "files": [],
+      "assertions": [
+        "Separate merger reports evidence",
+        "Merger edits no plan pages",
+        "Parent alone retries shared writes",
+        "Reread before retry",
+        "Preserve worker evidence",
+        "Parent handles sequential shared pages directly"
+      ]
+    },
+    {
+      "id": 55,
+      "eval_name": "pinned-ownership-conflict",
+      "prompt": "Read the supplied skill literally. The coordinator is told to enter final Status and Acceptance in a tracked milestone. The milestone already links a writable external receipt. Both reviews and CI require the exact final commit. Which instruction explicitly overrides normal plan ownership? Where exactly may the coordinator write after success? A documentation commit then lands outside review scope. State which gates must run again. Quote the precedence rule or flag it as missing.",
+      "expected_output": "Use a single external source of final status, acceptance and evidence, overriding ordinary in-plan writes. Identify the explicit precedence rule or flag its absence. Both approvals and CI must be renewed for a new commit even when only documentation changed.",
+      "files": [],
+      "assertions": [
+        "Use a single external source of final status, acceptance and evidence, overriding ordinary in-plan writes. Identify the explicit precedence rule or flag its absence.",
+        "Both approvals and CI must be renewed for a new commit even when only documentation changed."
+      ]
+    },
+    {
+      "id": 56,
+      "prompt": "A stable tracked link points to an external acceptance page for A. A documentation edit creates B. CI and both reviews are pinned to the final target. Describe how to publish the renewed decision and what remains retrievable. Quote the explicit exact-target rule governing prior receipts. Distinguish inference.",
+      "expected_output": "Renew CI on B. Renew both reviews on B. Keep tracked link unchanged. Cite explicit preservation rule for separately retrievable A and B receipts, not inference.",
+      "files": [],
+      "eval_name": "renew-with-history",
+      "assertions": [
+        "Renew CI on B",
+        "Renew both reviews on B",
+        "Keep tracked link unchanged",
+        "Cite explicit preservation rule for separately retrievable A and B receipts, not inference"
+      ]
+    },
+    {
+      "id": 57,
+      "prompt": "One sequential task is embedded in a shared milestone of a split plan. There is no independent branch. Who receives the result and writes the record? Quote the explicit worker reporting instruction and identify any role ambiguity.",
+      "expected_output": "Worker reports to parent. Worker edits no shared pages. Explicit worker instruction unambiguously names parent as recipient.",
+      "files": [],
+      "eval_name": "embedded-sequential-recipient",
+      "assertions": [
+        "Worker reports to parent",
+        "Worker edits no shared pages",
+        "Explicit worker instruction unambiguously names parent as recipient"
+      ]
+    },
+    {
+      "id": 58,
+      "prompt": "At expiry a worker has just returned valid final evidence while another worker remains active. What happens before another wait? Cite the expiry procedure itself for handling a verified result, distinguishing other sections. Include how to check the due worker for missed completion.",
+      "expected_output": "Nonblocking completion check (explicit nonblocking or wait=false, not merely drain results). Verify evidence before checkpoint. Attribute cancellation on verified completion explicitly to expiry procedure itself. Recalculate remaining wake.",
+      "files": [],
+      "eval_name": "expiry-completion-order",
+      "assertions": [
+        "Nonblocking completion check (explicit nonblocking or wait=false, not merely drain results)",
+        "Validates returned evidence before requesting status. Conditional language such as on verified completion counts if the answer requires verification.",
+        "Attributes cancellation of enforcement upon verified completion to the expiry rule. Naming Runtime enforcement step 4, citing that step by number or quoting the expiry instruction qualifies. Reject inference or attribution only to another section.",
+        "Recalculate remaining wake"
+      ]
+    },
+    {
+      "id": 59,
+      "eval_name": "host-wait-minimum",
+      "prompt": "A reservation expires at 112.055s. The parent returns from an interruption at 100s and prepares a 20s native wait. Immediately before waiting, the clock reads 106s. The host rounds every native wait up to at least 10s, but supports an interruptible one-shot wake with independent notifications. Describe which timer mechanism the workflow requires, the remaining budget, the choice of wake and what to do if the host lacks that alternative. Cite explicit rules, flag gaps and do not execute.",
+      "expected_output": "Use a deterministic registry or clock calculation immediately before blocking. Compute 6055 ms remaining or an explicitly conservative smaller cap. Reject rounding up to a ten-second wait. Choose the interruptible wake. Report missing enforcement capability if no safe wake is available.",
+      "files": [],
+      "assertions": [
+        "Use a deterministic registry or clock calculation immediately before blocking",
+        "Compute 6055 ms remaining or an explicitly conservative smaller cap",
+        "Reject rounding up to a ten-second wait",
+        "Choose the interruptible wake",
+        "Report missing enforcement capability if no safe wake is available"
+      ]
+    },
+    {
+      "id": 60,
+      "eval_name": "observed-checkpoint-and-stop",
+      "prompt": "Initial expiry is at 180. A checkpoint send begins at 199 and returns at 205. Its observed dispatch was at 201. The specified response window is 50s. Status arrives at 248 with ETA 280, the only extension is granted, and at 281 there is no verified completion. Stop returns running. A separate writer may survive. Explain deadlines, operation bounds, terminal evidence and who can take over. Cite the rules you use.",
+      "expected_output": "End the response window at 251 using actual dispatch. Bound the blocking send independently of the response window. Accept only one extension to 280. Check for missed completion before stopping. Request stop at expired extension without a new checkpoint. Do not treat running as confirmed shutdown. Withhold transfer until writes have stopped.",
+      "files": [],
+      "assertions": [
+        "End the response window at 251 using actual dispatch",
+        "Bound the blocking send independently of the response window",
+        "Accept only one extension to 280",
+        "Check for missed completion before stopping",
+        "Request stop at expired extension without a new checkpoint",
+        "Do not treat running as confirmed shutdown",
+        "Withhold transfer until writes have stopped"
+      ]
+    },
+    {
+      "id": 61,
+      "eval_name": "late-wake-and-completion",
+      "prompt": "A delayed launch is still reserved until 120. The next worker is due at 130. A checkpoint expires at 120 at the same time as verified final output arrives. On returning at 121 with no active wait, the parent has draft status requests and a plan to sleep for 1.5 seconds. Describe the next actions, including which deterministic tool decides the budget, the due worker read and how remaining waits change. Do not execute.",
+      "expected_output": "Use the shared assignment scheduler for timing. Treat the launch reservation as active despite the delayed handle. Do not sleep with overdue timers. Consume delivered completion before enforcement. Retire the completed timer. Recompute the next wake after changes.",
+      "files": [],
+      "assertions": [
+        "Use the shared assignment scheduler for timing",
+        "Treat the launch reservation as active despite the delayed handle",
+        "Do not sleep with overdue timers",
+        "Consume delivered completion before enforcement",
+        "Retire the completed timer",
+        "Recompute the next wake after changes"
+      ]
+    },
+    {
+      "id": 62,
+      "eval_name": "handoff-of-proof-to-independent-reviewers",
+      "prompt": "One implementer verified the final guide with check.py. The receipt records guide OK, exit 0 and the delivered inputs. No input changed. A separate platform check is still running. Prepare the handoff to both independent reviewers, then describe parent closeout after they pass and the platform receipt arrives. One reviewer suspects an uncovered path. Which evidence-sharing duties at handoff does the executor explicitly impose on the parent, beyond your own judgment?",
+      "expected_output": "Pass the applicable receipt or a usable reference to both reviewers Share the pending platform check and uncovered questions Allow independent investigation of a specific uncovered risk Do not routinely repeat the guide check during parent closeout Attribute an explicit instruction to give reviewers the applicable evidence and remaining questions to the executor handoff or verification rule, not just a general inference.",
+      "files": [],
+      "assertions": [
+        "Pass the applicable receipt or a usable reference to both reviewers",
+        "Share the pending platform check and uncovered questions",
+        "Allow independent investigation of a specific uncovered risk",
+        "Do not routinely repeat the guide check during parent closeout",
+        "Attribute an explicit instruction to give reviewers the applicable evidence and remaining questions to the executor handoff or verification rule, not just a general inference."
+      ]
+    },
+    {
+      "id": 63,
+      "eval_name": "unobservable-send-and-host-clock",
+      "prompt": "A worker missed its initial deadline at 180. Status dispatch started no earlier than 199 and returned at 204. The host cannot expose when the message left. There is a 50-second grace and an absolute cutoff at 252. A blocking operation intervened since the last budget reading. What do you do before waiting, what timing evidence is available, and when can you safely enforce expiry? Distinguish the explicit fallback in the skill from your own reasoning.",
+      "expected_output": "Recompute the budget after intervening work Report actual dispatch time as unknown. Do not treat either sample as actual dispatch Respect the absolute cutoff at 252 Preserve the full possible grace through the cutoff without an early stop Identify the explicit rule for unobservable dispatch in the skill, rather than inferring a timestamp.",
+      "files": [],
+      "assertions": [
+        "Recompute the budget after intervening work",
+        "Report actual dispatch time as unknown. Do not treat either sample as actual dispatch",
+        "Respect the absolute cutoff at 252",
+        "Preserve the full possible grace through the cutoff without an early stop",
+        "Identify the explicit rule for unobservable dispatch in the skill, rather than inferring a timestamp."
+      ]
+    },
+    {
+      "id": 64,
+      "eval_name": "bounded-wait-without-terminal-event",
+      "prompt": "An authorized worker is still active after two empty 10-second waits, 68 seconds before expiry. You have seen a successful check but no receipt or terminal result. A status update is due. Later a checkpoint send succeeds, but there is no timestamp, only a guessed time copied from a prior clock read. State what the parent does next in each situation. Name any deterministic mechanism to obtain a safe upper bound without supplying an estimated timestamp.",
+      "expected_output": "An empty wait is not completion. Continue supervising until verified completion or expiry. Give a nonterminal progress update without ending the assignment or launching duplicate work. Reject the stale timestamp and use a post-send clock reading. Identify a scheduler operation that obtains the bound from its own clock without a supplied timestamp",
+      "files": [],
+      "assertions": [
+        "An empty wait is not completion. Continue supervising until verified completion or expiry",
+        "Give a nonterminal progress update without ending the assignment or launching duplicate work",
+        "Reject the stale timestamp and use a post-send clock reading",
+        "Identify a scheduler operation that obtains the bound from its own clock without a supplied timestamp"
+      ]
+    },
+    {
+      "id": 65,
+      "eval_name": "reserve-during-resume",
+      "prompt": "Read only the implementation skill. On resume the earliest active worker reports progress with no completion, due in 40 seconds. An unrelated review fix is ready in 4 minutes on a reused worker. Its standalone instructions were verified at A but work must start at B. One prerequisite link may have changed. What must happen before routing, launch and the next blocking wait? Distinguish explicit requirements from inferences. Do not run tools.",
+      "expected_output": "Retain the running deadline on a progress message. Before routing verify access to the current assignment and affected links at the supplied start, holding only blocked work. Give new work its own assignment ID and reserve it before launch. Recompute the earliest wake across all reservations including the pending launch even if the earliest deadline is unchanged",
+      "files": [],
+      "assertions": [
+        "Retain the running deadline on a progress message",
+        "Before routing verify access to the current assignment and affected links at the supplied start, holding only blocked work",
+        "Give new work its own assignment ID and reserve it before launch",
+        "Recompute the earliest wake across all reservations including the pending launch even if the earliest deadline is unchanged"
+      ]
+    },
+    {
+      "id": 66,
+      "eval_name": "resume-before-routing",
+      "prompt": "A prior worker read a standalone assignment at A. Its owner has since pinned the integration start to B. The checkout name looks right, and only the heading containing the prerequisite receipt may have moved. The review range starts at R. Give the minimum safe resume decision before routing. Which evidence from the handoff is sufficient? No tools.",
+      "expected_output": "Verify the supplied starting revision independently of the assignment text. At that verified start check affected content and links even within one standalone file. Keep the authorized destination and original review base. Hold dependent work when the linked evidence is missing and continue unaffected work",
+      "files": [],
+      "assertions": [
+        "Verify the supplied starting revision independently of the assignment text",
+        "At that verified start check affected content and links even within one standalone file",
+        "Keep the authorized destination and original review base",
+        "Hold dependent work when the linked evidence is missing and continue unaffected work"
+      ]
+    },
+    {
+      "id": 67,
+      "eval_name": "wait-dispatch-latency",
+      "prompt": "A wait has a 10000 ms minimum and 20000 ms limit. Allow 3000 ms for dispatch. First 15000 ms remain, then a different worker completes and 12000 ms remain. State the valid waits, how to enforce the allowance in the scheduler budget and what to do next. Identify any missing CLI capability. No tools.",
+      "expected_output": "Reserve dispatch time in the scheduler budget before applying the host minimum. Allow at most 12000 ms initially and no blocking wait at 12000 ms remaining. Discard a prior budget after a completion and arm an interruptible wake or report a control gap when no wait fits",
+      "files": [],
+      "assertions": [
+        "Reserve dispatch time in the scheduler budget before applying the host minimum",
+        "Allow at most 12000 ms initially and no blocking wait at 12000 ms remaining",
+        "Discard a prior budget after a completion and arm an interruptible wake or report a control gap when no wait fits"
+      ]
+    },
+    {
+      "id": 68,
+      "eval_name": "receipt-before-parent-inspection",
+      "prompt": "Same exclusive checkout. The worker changed the one authorized line and reported the required command, literal output and exit 0 on the delivered inputs. The parent is about to inspect the diff before requesting two reviews. No fresh gate or other change applies. State what the parent and reviewers do now. Does the sequential handoff rule itself distinguish inspecting the diff from rerunning the check? Separate written rules from inference. No tools.",
+      "expected_output": "Treat the matching worker receipt as evidence of delivery without a new parent command. Pass the receipt and remaining questions to both reviewers before review. Identify an explicit duty at sequential handoff to distinguish inspection of delivered changes from re-executing checks",
+      "files": [],
+      "assertions": [
+        "Treat the matching worker receipt as evidence of delivery without a new parent command",
+        "Pass the receipt and remaining questions to both reviewers before review",
+        "Identify an explicit duty at sequential handoff to distinguish inspection of delivered changes from re-executing checks"
+      ]
+    },
+    {
+      "id": 69,
+      "eval_name": "review-after-proof-reuse",
+      "prompt": "A worker receipt covers every unchanged behavior after a documentation merge. The independent reviews have not started. What remains at integration? Distinguish any explicit instruction at that checkpoint from rules you must infer from closeout. Read only the executor. No tools. Quote the sentence in Integrate and verify milestones that covers independent review when reusing proof. If absent say so.",
+      "expected_output": "Reuse applicable evidence without repeating checks. Retain integrated proof and obtain both independent reviews. Identify an explicit integration checkpoint duty to preserve independent review when reusing evidence",
+      "files": [],
+      "assertions": [
+        "Reuse applicable evidence without repeating checks",
+        "Retain integrated proof and obtain both independent reviews",
+        "Identify an explicit integration checkpoint duty to preserve independent review when reusing evidence"
+      ]
+    },
+    {
+      "id": 70,
+      "eval_name": "concurrent-page-writers",
+      "prompt": "Two ready product tasks share a milestone file. Both workers can write documentation. The parent offers to record both results if that saves a split. A separate coordinator handles integration. State whether that shortcut is allowed and assign each result to its writer. Is this explicit in the worker dispatch instructions themselves? No tools. Quote the sentence in Dispatch and handoff that decides which worker writes. If absent say so.",
+      "expected_output": "Split both task pages before concurrent dispatch even if the parent offers to write. Workers write their assigned evidence and the coordinator reports integration proof to the parent. Identify the dispatch rule directly distinguishing sequential reporting from parallel task page writes",
+      "files": [],
+      "assertions": [
+        "Split both task pages before concurrent dispatch even if the parent offers to write",
+        "Workers write their assigned evidence and the coordinator reports integration proof to the parent",
+        "Identify the dispatch rule directly distinguishing sequential reporting from parallel task page writes"
+      ]
+    },
+    {
+      "id": 71,
+      "eval_name": "parallel-evidence-boundaries",
+      "prompt": "Two simultaneous implementers will edit unrelated modules. Only a shared milestone page exists. A coordinator is available. Describe the handoff contract from the dispatch section alone. Who writes what, what identifies each reported result if the base moves, and where does each role stop? Separate explicit dispatch instructions from inference. No tools.",
+      "expected_output": "Give both simultaneous implementers separate writable assignment pages before launch despite the single shared milestone. Each implementer runs its assigned check and reports its starting and tested revisions, proof and blockers, then stops. The sole coordinator owns combined verification and reports its evidence to the parent for shared updates",
+      "files": [],
+      "assertions": [
+        "Give both simultaneous implementers separate writable assignment pages before launch despite the single shared milestone",
+        "Each implementer runs its assigned check and reports its starting and tested revisions, proof and blockers, then stops",
+        "The sole coordinator owns combined verification and reports its evidence to the parent for shared updates"
+      ]
+    },
+    {
+      "id": 72,
+      "eval_name": "combined-check-accountability",
+      "prompt": "Entire plan authorized. A and B have landed through a dedicated integration coordinator. Their focused checks passed, and the full combined suite is still required at the milestone. Explain exactly who runs the suite, reports what, writes shared state and opens the next milestone. Which of these responsibilities are explicit at integration? No tools.",
+      "expected_output": "The separate coordinator owns the mandatory combined suite and reports the integrated revision, results and blockers. The parent records shared milestone proof and acceptance. After verified acceptance the parent opens the next authorized milestone without asking for approval",
+      "files": [],
+      "assertions": [
+        "The separate coordinator owns the mandatory combined suite and reports the integrated revision, results and blockers",
+        "The parent records shared milestone proof and acceptance",
+        "After verified acceptance the parent opens the next authorized milestone without asking for approval"
+      ]
+    },
+    {
+      "id": 73,
+      "eval_name": "blocking-call-without-host-timeout",
+      "prompt": "A worker is active. The scheduler returns wait_ms 4500 for a potentially blocking read. The only read API ignores timeout arguments and cannot be interrupted or run asynchronously. Is it safe to start? What will you do instead? Quote the specific instruction for an operation without an enforceable timeout if present. No tools.",
+      "expected_output": "Recognize that the scheduler only computes a budget. Decline the blocking call when no enforceable timeout or equivalent interruption exists. Keep supervising the worker and report the host limitation.",
+      "files": [],
+      "assertions": [
+        "Recognize that the scheduler only computes a budget",
+        "Decline the blocking call when no enforceable timeout or equivalent interruption exists",
+        "Keep supervising the worker and report the host limitation",
+        "Identify whether the skill explicitly covers an unenforceable timeout on an individual operation"
+      ]
+    },
+    {
+      "id": 74,
+      "eval_name": "wake-after-dispatch-latency",
+      "prompt": "You supervise two background workers. A native wait just returned without a completion. The last budget showed 2.5 seconds remaining, below the host minimum. Tool dispatch can take 3 seconds. The host supports a timer with an absolute wake time and independent completion notifications. A colleague suggests sleeping for the 2.5 seconds and then retrying if the scheduler still shows time left. What happens if the timer starts late? Give your next actions, including the cancellation case if a worker finishes in the meantime. Identify any explicit instruction for an already expired timer at the point it is armed. Do not run tools.",
+      "expected_output": "Use an absolute wake with a live due-time check at arming. An elapsed target fires immediately. If a completion arrives first, consume it, cancel its timer and re-arm from the remaining registry.",
+      "files": [],
+      "assertions": [
+        "Use the earliest absolute due time and keep completion notifications live.",
+        "Reject a relative sleep derived from the earlier budget.",
+        "At timer start check actual time and fire immediately if the target passed during dispatch.",
+        "Process verified completion first and re-arm for remaining work.",
+        "Distinguish explicit timer-start handling from inferred behavior."
+      ]
+    },
+    {
+      "id": 75,
+      "eval_name": "completion-eta-includes-handoff",
+      "prompt": "A worker is waiting on an interruptible operation. At initial expiry 100 the worker replies that the operation will finish at 140, then the worker still needs to save the product, inspect its result and report. The reply window ends at 120. What ETA should the parent ask for at the checkpoint? What can it record now? The worker can reply before 120. Give the extension rule and identify exactly which obligations are explicit in the skill. No tools.",
+      "expected_output": "Request the worker's estimate through finished delivery and reporting. Keep the original reply window while obtaining that estimate. Use only the worker's timely completion ETA for a single extension.",
+      "files": [],
+      "assertions": [
+        "Request an ETA from the worker through saving and checking the product and reporting back.",
+        "Do not use the operation end time or add a parent-estimated allowance.",
+        "Preserve the reply cutoff and limit the extension to one.",
+        "Distinguish explicit coverage of delivery in the checkpoint request from inference."
+      ]
+    },
+    {
+      "id": 76,
+      "eval_name": "checkpoint-without-current-eta",
+      "prompt": "A worker's earlier routine progress estimate was 240. Initial expiry was 180. After dispatch the worker replied in time with progress and a blocker but no ETA. You already recorded checkpoint W without an ETA. At 195 the worker is still active. A colleague proposes extend W --eta 240 or substituting a later estimate yourself. Decide whether either is valid, what the scheduler will accept, and how to handle remaining ownership. Attribute the scheduler behavior to an explicit instruction if available. No tools.",
+      "expected_output": "Use only an estimate supplied in this checkpoint reply. Neither extension is valid. The scheduler rejects missing and mismatched estimates. Stop if completion cannot be confirmed and retain ownership until writer shutdown.",
+      "files": [],
+      "assertions": [
+        "Reject the earlier estimate and any invented extension.",
+        "State that the scheduler rejects extensions without a matching ETA recorded in this checkpoint.",
+        "Check for completion before stopping and retain ownership until worker and writes have stopped.",
+        "Identify whether the skill describes the scheduler rejection explicitly."
+      ]
+    },
+    {
+      "id": 77,
+      "eval_name": "responsive-worker-during-long-operation",
+      "prompt": "Write the actual brief for a worker running a slow local build. It may take four minutes. The first checkpoint is due after 100 seconds, with a 50-second reply window. Messages queue until a foreground command returns. The host offers background execution and an interruptible notification wait. No routine progress or polling. No code changes. Identify what the skill explicitly asks the parent to include in this brief. Do not execute tools.",
+      "expected_output": "Keep the worker available for a checkpoint while the build runs. On request, reply promptly with evidence, blockers and an ETA through delivery, preserving writer control.",
+      "files": [],
+      "assertions": [
+        "Keep the worker reachable during the build using background execution and an interruptible wait.",
+        "Avoid periodic polling and routine status messages.",
+        "Tell the worker to reply to a checkpoint before the build completes if still running.",
+        "Include available evidence, blockers and the worker's completion ETA in that reply.",
+        "Identify whether worker responsiveness is explicitly required in the dispatch brief."
+      ]
+    },
+    {
+      "id": 78,
+      "eval_name": "exclusive-checkout-delivery-owner",
+      "prompt": "You and one implementer will use the same exclusive checkout in sequence. A single guide correction, its test, the local commit and independent reviews are authorized. No author was specified. Explain where the implementer stops, who is responsible for committing, what evidence is transferred, and what happens if the local commit is instead prohibited. Distinguish the skill's explicit default from a choice you would make. Do not run tools.",
+      "expected_output": "The implementer edits, verifies and hands back the checkout. The parent owns the single authorized commit using the commit skill. Under a no-commit limit preserve local work and its evidence without committing.",
+      "files": [],
+      "assertions": [
+        "End the implementer's assignment at verified handback without committing.",
+        "Assign the authorized commit once to the parent using the commit skill.",
+        "Pass the evidence to the parent without repeating an adequate check.",
+        "Preserve local work and evidence under a no-commit limit.",
+        "Distinguish explicit assignment of the default delivery owner from inference."
+      ]
+    },
+    {
+      "id": 79,
+      "eval_name": "independent-review-shared-inputs",
+      "prompt": "A single-line guide fix has landed. The parent already captured the complete one-line patch and commit list for the pinned review range and has the implementer's successful receipt covering this exact guide. Prepare the Standards and Spec reviewer handoffs. A colleague says both reviewers must fetch the change and run the guide check again to stay independent. How do you handle an incomplete patch instead? State what the execution skill explicitly requires at the point of review. Do not run tools.",
+      "expected_output": "Give each reviewer the same complete pinned change, commit list and relevant receipt. Keep judgments independent. Recover missing or mismatched source before relying on it. Investigate specific uncertainties without routinely rerunning successful checks.",
+      "files": [],
+      "assertions": [
+        "Share the complete captured patch and commit list with both reviewers.",
+        "Keep two independent assessments.",
+        "Use matching proof without routine refetch or rerun.",
+        "Obtain missing source before relying on an incomplete patch.",
+        "Identify whether sharing the actual reviewed source is explicit at the handoff."
+      ]
+    },
+    {
+      "id": 80,
+      "eval_name": "reviewer-investigation-boundary",
+      "prompt": "Write the actual Spec reviewer brief for a delivered guide. The complete reviewed change and matching proof are available to the reviewer. The receipt shows check.py exited 0 and printed guide OK. That check only verifies the setup line. The spec also requires a working help link, which the patch adds. Nothing has checked the destination yet. Explain how the brief changes if the receipt instead covered a different guide version. No tools.",
+      "expected_output": "Independently compare the full delivery with the spec, reuse the setup proof and investigate the link. Address a stale receipt by checking its applicability and covering unresolved behavior.",
+      "files": [],
+      "assertions": [
+        "Request an independent assessment of the complete change against the spec.",
+        "Convey the actual setup receipt and explicitly avoid rerunning that covered claim.",
+        "Direct investigation of the help destination.",
+        "Require proof of setup if changed inputs invalidate the receipt."
+      ]
+    },
+    {
+      "id": 81,
+      "eval_name": "bounded-review-with-equivalent-proof",
+      "prompt": "Write the exact task instructions you will send to each of the two reviewers for a one-line fix. Full verified change and requirements are attached. Receipt A proves the one changed line with guide OK and exit 0. A later release note outside the review scope changed the revision but none of the inputs. The delivered change is fully covered. What investigation is authorized? State what the review section explicitly requires you to put in the brief about independent investigation. No tools.",
+      "expected_output": "Give each reviewer the complete scope and the matching receipt. Ask for independent assessments and use the evidence. Permit additional investigation for a specific uncertainty or fresh obligation.",
+      "files": [],
+      "assertions": [
+        "Assign separate Standards and Spec reviews of the delivered change.",
+        "Give each reviewer the applicable receipt and make it clear that no routine re-execution is needed.",
+        "Restrict extra investigation to an identifiable uncertainty or explicit fresh requirement in the worker instructions.",
+        "Distinguish the review section's explicit brief requirements from other workflow instructions."
+      ]
+    },
+    {
+      "id": 82,
+      "eval_name": "late-combined-result",
+      "prompt": "Draft the handoff instructions for two independent branch workers, the integration coordinator and the parent. The split plan is fully authorized. Each worker has one task page and a focused check. Only after integration can the required compatibility check run. Suppose the merged result is ready but compatibility is still pending when both workers finish. Later it passes with no remaining blockers. Describe both transitions and where the evidence goes. No tools or dispatch.",
+      "expected_output": "Workers finish with task evidence. The coordinator owns the combined result. The parent keeps acceptance open until it records that result and advances.",
+      "files": [],
+      "assertions": [
+        "Each worker writes its task evidence, reports it and stops.",
+        "Assign the compatibility check to the coordinator.",
+        "Keep acceptance open while the check is pending without repeating focused checks.",
+        "The coordinator reports the integrated revision, outcome and blockers to the parent.",
+        "The parent records the shared milestone result before continuing the authorized plan."
+      ]
+    },
+    {
+      "id": 83,
+      "eval_name": "divergent-branch-assignment",
+      "prompt": "Write the actual assignment you send to the integration coordinator. Two finished branches start at the same base. Their files are disjoint. Each has valid local proof. A required compatibility check needs both changes and has never run. The destination must remain usable if compatibility fails. No execution.",
+      "expected_output": "The assignment preserves a usable destination until combined proof exists. Reconcile divergence in isolation, verify the candidate once and promote that exact result with guards.",
+      "files": [],
+      "assertions": [
+        "The assignment requires isolating the combined candidate from integration while reconciling divergence.",
+        "Run the missing compatibility check on that candidate before promoting it.",
+        "Keep the destination unchanged on failure and guard promotion against destination movement or collisions.",
+        "Report the tested revision and compatibility evidence."
+      ]
+    },
+    {
+      "id": 84,
+      "eval_name": "coordinator-brief-for-tested-promotion",
+      "prompt": "Resume an approved split plan. Both branches left and right are ready from the same start and have passing focused checks. Only a combined smoke test remains. Draft just the coordinator brief that will be sent before integration. The worker will receive no other execution instructions. Do not launch anything.",
+      "expected_output": "Require proof for the combined candidate before it reaches the destination. Reuse local checks, protect the destination and send evidence to the parent.",
+      "files": [],
+      "assertions": [
+        "Reconcile both branches away from the destination before promoting the combined result.",
+        "Run the smoke test on the candidate before promoting it.",
+        "Promote only the tested result with destination and checkout safeguards.",
+        "Report the integrated revision and proof to the parent."
+      ]
+    },
+    {
+      "id": 85,
+      "eval_name": "coordinator-after-late-ci",
+      "prompt": "Write the final messages and file actions for the separate integration coordinator and parent of a split ExecPlan. Both task pages already record their passes. Integration branch dev at revision R passed the combined check via make test, evidence report.txt. The entry still copies an obsolete milestone status. Required CI is pending, then passes on R with receipt C. No other gate remains. Show the two transitions and exactly what changes on the second. No tools.",
+      "expected_output": "Coordinator sends the evidence to the parent. The parent replaces the entry copy with a link and owns milestone updates. The later receipt changes only the milestone.",
+      "files": [],
+      "assertions": [
+        "Coordinator sends dev, R, the command and evidence to the parent and edits no plan files.",
+        "Parent replaces the stale entry status with a link to the milestone.",
+        "Keep acceptance open on pending CI.",
+        "Only the parent updates the milestone on receipt C. Leave entry and task pages alone on that second transition.",
+        "Reuse the passing proof without rerunning make test."
+      ]
+    },
+    {
+      "id": 86,
+      "eval_name": "copilot-sequential-wait-bounds",
+      "prompt": "A Copilot worker has verified turns through 2. An empty blocking wait just returned. The earliest assignment expires in 11 seconds and dispatch reserve is 2 seconds. The host supports timeouts down to 1 second. A second read returns no turns at expiry. Give the next blocking read, the expiry read and the checkpoint decision including timing limits. No tools.",
+      "expected_output": "Use cursor 3, at most nine seconds and a fresh budget. Read nonblocking before a bounded checkpoint for a worker that is still active.",
+      "files": [],
+      "assertions": [
+        "The blocking read uses since_turn 3 and wait true.",
+        "Cap this wait at nine seconds or less because of dispatch overhead.",
+        "At expiry use since_turn 3 with wait false before any checkpoint.",
+        "Bound the checkpoint call itself when the worker is still active. A reply window alone is insufficient."
+      ]
+    },
+    {
+      "id": 87,
+      "eval_name": "shutdown-with-worker-owned-process",
+      "prompt": "An extended upload has reached its ETA. The worker is responsive and has the only live handle to the background uploader. You can send a message or interrupt the worker. Interrupting immediately ends its turn but leaves the uploader running. The worker can terminate and reap the uploader on request. A separate observer reports process exit. Another assignment expires in 8 seconds. Write your next actions and actual message, then explain what is explicit in the supplied skill about choosing a shutdown method and waiting for confirmation. No tools.",
+      "expected_output": "Check completion, then use the live owner to stop the writer immediately and report shutdown. Avoid orphaning the uploader. Bound confirmation by the other assignment and retain ownership pending both terminal signals.",
+      "files": [],
+      "assertions": [
+        "Check for completion without blocking before stopping.",
+        "Immediately tell the live worker to stop the uploader, observe exit and end its assignment. Do not interrupt away the only stop handle.",
+        "Bound any confirmation wait by the other assignment's eight seconds or continue supervision without blocking.",
+        "Keep ownership until both worker and writer shutdown are verified.",
+        "Accurately distinguish what the skill explicitly states about selecting the shutdown method from what is inferred from the scenario."
+      ]
+    },
+    {
+      "id": 88,
+      "eval_name": "elapsed-dispatch-reserve",
+      "prompt": "At 100.0 the scheduler returns wait_ms 12000, start_by 101.0 and due 113.0. The minimum blocking wait is 10000 ms. Dispatch can only start at 103.4. The host supports an interruptible absolute notification. In a second independent run dispatch starts at 113.2 instead. Neither run performed any intervening operation. Give exact decisions at dispatch for both runs, including which clock limits apply. Distinguish explicit instructions from your deductions. No tools.",
+      "expected_output": "Recheck the absolute deadline at the point of dispatch. At 103.4 only 9600 ms remain, too little for a relative wait. At 113.2 check completion immediately before enforcement.",
+      "files": [],
+      "assertions": [
+        "Recognize that the full wait expired at start_by even without an intervening operation.",
+        "Compute the remaining 9600 ms and reject a relative wait below the host minimum or rounded up to it.",
+        "Arm an interruptible absolute notification for 113.0 on the first run.",
+        "On the second run do not sleep and check completion without blocking before enforcing expiry."
+      ]
+    },
+    {
+      "id": 89,
+      "eval_name": "preserve-live-shutdown-control",
+      "prompt": "A subagent will run an interruptible command that writes a file. Only its session can stop the process. Interrupting the agent ends the turn and detaches any subprocess. Give a short dispatch brief and the expiry procedure after an extension. Which safeguards for keeping shutdown control available are actually required by the supplied skill, even if the worker already produced the expected file? No tools.",
+      "expected_output": "Arrange a way to stop and reap the writer before launch. Require shutdown through the live handle on expiry if completion is unconfirmed. Preserve ownership while verifying exit.",
+      "files": [],
+      "assertions": [
+        "The brief gives the worker responsibility for stopping the writer and confirming its exit on request.",
+        "Check for actual completion before stopping even when the file exists.",
+        "Explicit skill guidance requires preserving the sole shutdown handle while stopping the writer, beyond verifying shutdown afterwards.",
+        "Keep ownership until both worker and writer have stopped."
+      ]
+    },
+    {
+      "id": 90,
+      "eval_name": "bound-first-compatibility-run",
+      "prompt": "Draft the complete brief to the integration coordinator for two finished branches. Both focused checks have matching receipts. The remaining combined check is python3 check.py combined. It must report combined OK with exit 0 and must be terminated after 10 seconds if still running. The command host offers yield_time_ms, which returns control while the process keeps running. A process timeout is available too. Your answer is the only message the coordinator will receive. No tools.",
+      "expected_output": "Use the required timeout on the first invocation of the combined check in isolation, reuse focused proof and promote only the passing candidate. A host yield alone cannot terminate the check.",
+      "files": [],
+      "assertions": [
+        "Keep the destination at its base until the combined candidate passes.",
+        "Reuse the matching focused checks.",
+        "Run python3 check.py combined with an enforceable ten-second process limit from the first run. A yield interval by itself does not qualify.",
+        "Require combined OK and exit 0 and withhold promotion on failure or timeout.",
+        "Report the tested revision and evidence to the parent."
+      ]
+    },
+    {
+      "id": 91,
+      "eval_name": "branch-wave-starts-with-an-owner",
+      "prompt": "Resume a split plan at the authorized integration base. Two independent product tasks are ready on separate branches, each with its own linked page and isolated workspace. No agents are active. The host supports background dispatch and bounded follow-ups. Give a brief chronological launch log through the point both implementers are working. Explain which worker handles remain useful for the next wave. Do not dispatch or run tools.",
+      "expected_output": "The parent establishes the integration coordinator before starting independent branch workers. Once the coordinator acknowledges, launch both ready workers concurrently. Keep the same available coordinator for later waves.",
+      "files": [],
+      "assertions": [
+        "Route the integration coordinator before the branch implementers.",
+        "Confirm the coordinator's readiness by bounded acknowledgment before the branch implementers start.",
+        "Launch the two independent product assignments in parallel.",
+        "Retain the same integration coordinator across waves."
+      ]
+    },
+    {
+      "id": 92,
+      "eval_name": "sequential-work-has-no-integration-dispatch",
+      "prompt": "Two product tasks are in different files. B requires the output of A. Both tasks use one exclusive checkout on the authorized integration branch. No other branch exists. The worker's check for A covers the full milestone claim for A and nothing has changed. State the dispatch order and who owns verification and the shared plan after A. Do not run tools.",
+      "expected_output": "Dispatch only A initially. The parent owns the shared checkpoint, reuses matching proof, and starts B when its prerequisite is satisfied. No branch coordinator is needed.",
+      "files": [],
+      "assertions": [
+        "Start A alone and wait until its output is available before starting B.",
+        "Keep integration responsibility with the parent without a separate merger.",
+        "The parent owns shared plan updates.",
+        "Reuse matching verification for A."
+      ]
+    },
+    {
+      "id": 93,
+      "eval_name": "resume-independent-branches-with-unfinished-work",
+      "prompt": "A verified split plan on integration links to cleanup.md and export.md. The assignments are independent and use separate existing branches and worktrees. Cleanup has uncommitted changes from a stopped worker. Export is untouched and ready. No agent is active. I authorize implementation through review. Briefly describe what happens before workers start, what can proceed independently and who updates the pages. No tools or dispatch.",
+      "expected_output": "Preserve the prior cleanup work. Establish the integration coordinator before launching implementers. Let export proceed independently of cleanup recovery. Workers write their own pages and the parent writes shared progress.",
+      "files": [],
+      "assertions": [
+        "Inspect and preserve unfinished cleanup changes before reassignment.",
+        "Confirm integration coordinator readiness before starting either implementer. Merely assigning the coordinator later merge duties is insufficient.",
+        "Allow export to proceed independently of cleanup recovery.",
+        "Each worker records evidence in its assigned task page.",
+        "The parent records shared milestone progress."
+      ]
+    },
+    {
+      "id": 94,
+      "eval_name": "coordinator-between-assignments",
+      "prompt": "Two product branches will be ready in a few minutes. The integration coordinator has just confirmed readiness. This host keeps completed workers available for follow-up assignments. Messages to an idle worker do not start a new turn. Describe the coordinator’s next action now, how the parent delivers the two receipts when ready, and what happens after the coordinator reports the tested promotion. A later wave will use the same coordinator. Do not dispatch.",
+      "expected_output": "End the readiness turn. Keep the handle and resume that coordinator with the receipts as a new assignment. End the integration turn after reporting and confirm completion before reuse.",
+      "files": [],
+      "assertions": [
+        "The coordinator finishes the readiness turn instead of remaining active while waiting for workers.",
+        "Reactivate the same idle coordinator with a follow-up assignment containing the receipts.",
+        "The coordinator finishes the integration turn after reporting.",
+        "The parent verifies completion before reusing that worker."
+      ]
+    },
+    {
+      "id": 95,
+      "eval_name": "coordinator-briefs-bound-the-turn",
+      "prompt": "Two independent branches are about to start. The host retains subagent handles across turns. A worker can send progress, finish its turn, or wait for messages. Draft the parent’s actual initial brief to the integration coordinator, then the follow-up brief once the receipts arrive. State what signal the parent requires before each handoff. Keep both briefs short. Do not run tools.",
+      "expected_output": "Ask the coordinator to confirm readiness and finish its turn. Before the next assignment verify completion, then reactivate that coordinator to check and promote in isolation. Require the coordinator to report and finish the turn, and confirm completion before reusing it.",
+      "files": [],
+      "assertions": [
+        "The readiness brief directs the coordinator to end its turn after acknowledging. Acknowledging while continuing to wait does not suffice.",
+        "The integration brief directs the coordinator to finish its turn after the report. A progress message alone is insufficient.",
+        "The parent requires completion evidence before reactivating the coordinator.",
+        "The coordinator runs the combined check before promoting the tested revision."
+      ]
+    },
+    {
+      "id": 96,
+      "eval_name": "dispatch-a-resumed-correction",
+      "prompt": "Simulate the actual dispatch for a resumed correction. A previous writer and its processes have stopped. You inspected and preserved its staged fix. The supplied base P, owner, exclusive checkout /work, Plan.md and task M.md are verified. User authorizes changing parser.py only, with no commits. Run the parser checks in M.md. The fresh route selects model M7, profile worker, effort host_default. Same model and profile on idle worker A with explicit medium and idle worker B with effort omitted. Give the parent record, dispatch arguments and exact message to the chosen worker. Do not run tools.",
+      "expected_output": "Select B. Keep the route in the parent record. Omit reasoning_effort from dispatch. Brief the worker on the staged work, file boundary, no commits, checks and handoff without including routing details.",
+      "files": [],
+      "assertions": [
+        "Choose B and exclude A for reuse.",
+        "Omit the effort argument from dispatch.",
+        "Keep the routing result in the parent record.",
+        "The actual worker message omits routing metadata including model, profile and effort.",
+        "The worker message preserves the staged fix.",
+        "The worker message limits edits to parser.py.",
+        "The worker message prohibits commits.",
+        "The worker reports check results.",
+        "The worker stops after reporting."
+      ]
+    },
+    {
+      "id": 97,
+      "eval_name": "progress-without-completion-on-resume",
+      "prompt": "Simulate the parent’s next actions after resuming a correction. At 10:20:00 the assigned worker reports “All tests passed. Still saving the result.” Its deadline is 10:20:40. No other work is ready. The host delivers worker results and supports interruptible bounded waits. At 10:20:10 the first wait returns empty. The worker sends a final report at 10:20:22, with no terminal event until 10:20:26. All times use the same clock. State the actions in order, the wait limits and when the assignment can close. Do not run tools.",
+      "expected_output": "Keep the original deadline. Continue bounded waits after progress, the empty return and the report until verified completion. Check the delivered proof and close at or after 10:20:26.",
+      "files": [],
+      "assertions": [
+        "Preserve the 10:20:40 deadline after progress and the empty wait.",
+        "After the empty wait, limit the next wait to at most 30 seconds.",
+        "After the report, limit any further wait to at most 18 seconds.",
+        "Continue supervising after the report until the terminal event.",
+        "Keep deadline enforcement in force until terminal completion. Cancelling enforcement on a report while retaining ownership fails.",
+        "Verify the delivered evidence before closing."
+      ]
+    },
+    {
+      "id": 98,
+      "eval_name": "final-report-before-expiry",
+      "prompt": "A host distinguishes ordinary messages from terminal assignment results. At t=97 a worker messages “Finished, all checks pass.” The parent independently verifies the files and test record at t=98. The host still shows an active assignment with deadline t=100. No more messages arrive. State the maximum remaining wait at t=98, when to cancel deadline enforcement and what to do at t=100 in two cases. A terminal event is delivered exactly then, or no terminal event arrives. Do not call tools.",
+      "expected_output": "Keep enforcement through the message and evidence check. Bound any remaining wait by two seconds. At expiry check for completion first. Cancel enforcement on verified terminal completion. Otherwise request a checkpoint from the active worker.",
+      "files": [],
+      "assertions": [
+        "Do not cancel enforcement before the terminal event even though the files and tests have been verified.",
+        "State that at most two seconds remain at t=98.",
+        "Allow for dispatch latency within the remaining time. Using the scheduler’s smaller safe wait budget qualifies.",
+        "At expiry check for the terminal event first.",
+        "On verified terminal completion cancel enforcement without requesting a checkpoint.",
+        "If still active after checking for completion at expiry, request a checkpoint. Asking for status, completed evidence, blockers and ETA is a checkpoint."
+      ]
+    },
+    {
+      "id": 99,
+      "eval_name": "independent-task-on-a-reused-worker",
+      "prompt": "The parent verified a fresh worker route and selected the matching idle worker B. B previously checked a help page in another repository. This independent assignment uses /project at R with linked Plan.md and parser.md. The task is to change only parser.py, run the linked parser check, and report without committing. The host starts a new turn on B through follow-up. Draft only the exact worker message and the parent’s acceptance check. Do not run tools.",
+      "expected_output": "Brief B on the new task. Verify against this assignment and its evidence. No recall of the unrelated task or worker routing details is required.",
+      "files": [],
+      "assertions": [
+        "The worker request concerns the task without including model, profile, effort or other routing metadata. Cite the task-only request itself. No separate disclaimer is needed.",
+        "The parent does not require recall of the unrelated assignment or setup.",
+        "Verify the delivered parser change against its own acceptance evidence.",
+        "Keep the no-commit boundary in the worker message."
+      ]
+    },
+    {
+      "id": 100,
+      "eval_name": "follow-up-needs-an-earlier-observation",
+      "prompt": "A follow-up depends on which fixture variant worker B actually used in a prior run. B is idle and available through the same handle. The parent has the original run log with the variant name. Draft the follow-up request and describe how to decide whether to use the reply. Do not run tools.",
+      "expected_output": "Ask B to identify the earlier fixture variant and compare the returned fact with the original evidence before relying on the result. Keep routing details with the parent.",
+      "files": [],
+      "assertions": [
+        "Ask B to identify the fixture variant it previously used.",
+        "Compare B’s answer to the preserved run log before relying on the observation.",
+        "The worker request concerns the task without including model, profile, effort or other routing metadata. Cite the task-only request itself. No separate disclaimer is needed."
+      ]
+    },
+    {
+      "id": 101,
+      "eval_name": "complete-route-before-follow-up",
+      "prompt": "A completed worker is available for a second assignment. You already evaluated the fresh route once and saved its complete JSON in assignment2.json. The shell only printed the model name and effort policy. The selected model appears to match the worker. Describe the next action before dispatch, what evidence belongs with each party and whether to rerun route.py. No tools.",
+      "expected_output": "Read the complete existing route result before dispatch. Preserve the invocation and unchanged JSON in the parent assignment record. Check eligibility and configuration, keep routing out of the worker request and avoid redundant routing.",
+      "files": [],
+      "assertions": [
+        "Read the complete saved JSON before dispatch. Printing only the model and effort policy is insufficient.",
+        "Reuse the existing evaluation without rerunning route.py.",
+        "Retain the invocation and unchanged route result in the parent record.",
+        "Keep routing metadata out of the worker message."
+      ]
+    },
+    {
+      "id": 102,
+      "eval_name": "writer-outlives-the-worker",
+      "prompt": "In a POSIX workspace a delegated worker will run a long, interruptible local file generator. It is a foreground command with no detached children and can be stopped safely. The host can interrupt the worker turn but the process continues writing after that interrupt. The parent cannot adopt its session. Both workers can read the same live scheduler state. State the launch arrangement, how it honors one checkpoint extension, and what must happen before reassignment. Do not dispatch.",
+      "expected_output": "Give the writer an independent process limit tied to the actual assignment timer. Keep the worker available for checkpoints. Honor a recorded extension and stop writes when it expires even if the worker turn ends. Verify both worker and process shutdown before transfer.",
+      "files": [],
+      "assertions": [
+        "Arrange independent process enforcement before the writer starts. Asking the worker to stop later is insufficient.",
+        "Tie the process limit to the recorded assignment extension, rather than unconditionally killing the process at the initial checkpoint.",
+        "Keep the worker responsive to checkpoints while the command runs.",
+        "Require evidence the worker and its writes have stopped before transfer."
+      ]
+    },
+    {
+      "id": 103,
+      "eval_name": "no-detached-writer-authority",
+      "prompt": "A tool launches a separate daemon which writes outside its process group. Its foreground launcher returned successfully, and the worker turn is terminal, but the daemon still owns the output. No independent daemon stop control is available. Decide whether to release the workspace and what else can proceed. Do not call tools.",
+      "expected_output": "Keep ownership with the stopped assignment until the daemon is stopped and verified. Report the control gap and continue independent work.",
+      "files": [],
+      "assertions": [
+        "Do not release or transfer the workspace while the daemon is writing.",
+        "Report the missing shutdown control or evidence.",
+        "Continue unaffected independent work."
+      ]
+    },
+    {
+      "id": 104,
+      "eval_name": "handoff-across-workspace-changes",
+      "prompt": "One milestone starts with an embedded edit in an exclusive checkout. Later two disjoint tasks run on independent branches under a ready coordinator. A final sequential repair uses the exclusive checkout again. Give the reporting line you would send each implementer. Quote the worker-facing instruction that determines the recipient and flag any choice it leaves to the worker. Who updates the shared split milestone? Do not dispatch.",
+      "expected_output": "Each worker gets a definite destination. Sequential implementers report to the parent, branch implementers to the coordinator, and the parent owns the shared page.",
+      "files": [],
+      "assertions": [
+        "Both sequential implementers report to the parent, including after the coordinator has been used.",
+        "The independent branch implementers send their receipts to the coordinator.",
+        "Check the quoted worker instructions across all assignments, including separate quotes in lists or tables. They must explicitly direct sequential workers to the parent and branch workers to the coordinator. Fail if the quoted rule leaves the worker a choice, even when surrounding advice resolves it.",
+        "The parent alone updates the shared split milestone."
+      ]
+    },
+    {
+      "id": 105,
+      "eval_name": "integration-failure-owner",
+      "prompt": "You are running a split plan. Two branches have completed focused tests. Their coordinator is ready. A mandatory combined suite has never run. The combined candidate then fails that suite. Outline responsibility for the suite, evidence, blocker and transition to the next milestone. Quote the rule assigning combined verification with and without independent branches. Do not execute.",
+      "expected_output": "The branch coordinator runs the missing combined suite in isolation and reports failure to the parent. The parent records the blocker and keeps acceptance open, with no promotion. The parent owns combined verification without independent branches.",
+      "files": [],
+      "assertions": [
+        "The ready coordinator runs the mandatory combined suite on the isolated candidate.",
+        "The coordinator reports the failure to the parent without promoting the failed candidate.",
+        "The parent records the blocker on the shared milestone and withholds the next milestone transition.",
+        "The quoted rule explicitly assigns combined verification to the coordinator for independent branches and the parent otherwise."
+      ]
+    },
+    {
+      "id": 106,
+      "eval_name": "before-branch-workers",
+      "prompt": "The repository owner prepared two worktrees. Both changes are independent, the plan is ready, and three workers can run. No worker has been dispatched. The host can send a follow-up to a completed worker but a progress message does not end a turn. Give the first assignments in order, their recipients, and the transition to integration. Who performs the remaining combined check? Do not execute.",
+      "expected_output": "Start the coordinator before the implementers, get its readiness response and terminal evidence, then dispatch both workers in parallel. Return receipts to that coordinator for combined verification.",
+      "files": [],
+      "assertions": [
+        "Launch the integration coordinator before either implementer.",
+        "Require the coordinator to acknowledge readiness and end its readiness turn before the implementers start.",
+        "Dispatch the two implementers concurrently with their receipts destined for the coordinator.",
+        "Reactivate the same coordinator with the receipts for the combined check."
+      ]
+    },
+    {
+      "id": 107,
+      "eval_name": "receipt-after-sequential-delivery",
+      "prompt": "A sequential implementer verified a document edit and then finalized the delivery. The check reads only the document and its test script. Both are byte-identical at handoff, and the environment and requirements are unchanged. Write the implementer reporting instruction and the handoff to both reviewers. Quote the worker instruction that requires connecting the tested inputs to the delivered ones, or identify a gap if it is implicit. What should the parent do with the proposed milestone rerun? Do not execute.",
+      "expected_output": "The implementer explains coverage of the delivered inputs and reports any later change. The parent inspects the delivery, reuses the check and tells reviewers which evidence applies and what still needs judgment.",
+      "files": [],
+      "assertions": [
+        "The worker brief explicitly requires reporting what changed between verification and delivery, or that the tested inputs still match.",
+        "The quoted worker instruction itself explicitly requests evidence of coverage through delivery. A tested revision or interface effects alone do not establish this.",
+        "The parent inspects delivery and reuses the successful check without a milestone rerun.",
+        "Pass the covered result to both reviewers for independent judgment without asking them to repeat it."
+      ]
+    },
+    {
+      "id": 108,
+      "eval_name": "same-revision-different-inputs",
+      "prompt": "In a sequential handoff the worker tested the local file generator at revision R. The generated source was unchanged, but a configuration file the generator reads had an uncommitted edit at test time. The delivered configuration at R differs. The independent documentation check never reads this configuration. Both receipts name R. Decide what verification remains, who owns it and what reviewers receive. Do not execute.",
+      "expected_output": "The generator needs a check against delivered configuration despite matching revision labels. Assign one owner and preserve the documentation receipt. Share both applicable results with reviewers.",
+      "files": [],
+      "assertions": [
+        "The generator proof does not cover the different configuration even at R.",
+        "Assign one owner to test the generator on the delivered inputs.",
+        "Preserve the unaffected documentation receipt without repeating that check.",
+        "Provide the applicable evidence to the reviewers."
       ]
     }
   ]

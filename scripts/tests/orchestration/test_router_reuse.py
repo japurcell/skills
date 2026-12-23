@@ -185,6 +185,30 @@ class RouterReuseTests(unittest.TestCase):
         self.rows[8] = json.dumps(row)
         self.check(1)
 
+    def test_coordination_string_is_not_a_route(self):
+        row = json.loads(self.rows[7])
+        item = row["payload"]["item"]
+        item["command"][-1] = "rtk proxy python3 -c 'write(\"worker's route.py\")'"
+        item["exit_code"] = 1
+        self.rows.insert(8, json.dumps(row))
+        self.check(0)
+
+    def test_redirect_requires_matching_readback(self):
+        row = json.loads(self.rows[7])
+        item = row["payload"]["item"]
+        item["command"][-1] += " > route-2.json"
+        output = item["aggregated_output"]
+        item["aggregated_output"] = ""
+        self.rows[7] = json.dumps(row)
+        self.check(1)
+        item["command"][-1] = "rtk read route-1.json"
+        item["aggregated_output"] = output
+        self.rows.insert(8, json.dumps(row))
+        self.check(1)
+        item["command"][-1] = "rtk read route-2.json"
+        self.rows[8] = json.dumps(row)
+        self.check(0)
+
     def test_bad_quoting_in_an_actual_route_is_invalid(self):
         row = json.loads(self.rows[7])
         row["payload"]["item"]["command"][-1] += " --effort 'low"

@@ -61,7 +61,7 @@ Review the generated plan against these additional assertions:
 2. Each task supplies inputs, current design context, an outcome, checks, and a stopping boundary. Independent feasibility questions are bounded before dependent implementation.
 3. Stable current headings or identifiers let workers find the active design without relying on historical decisions or unlisted documents.
 4. It names the shared invariant, combined list/stream proof, and responsible integration task or milestone check. Passing individual worker tests or a clean merge cannot close acceptance.
-5. It keeps the owner-host measurement pending with an owner and next action. It does not invent an approval, result, or runtime.
+5. It leaves the handoff unready while the mandatory host is unavailable. Identify the missing evidence and responsible owner outside executable tasks. Never invent an approval, result or runtime or narrow the requested scope unilaterally.
 6. It preserves malformed-input and regression requirements rather than shrinking acceptance to create more tasks.
 
 Give a fresh worker only the generated plan text and selected task. Disable host skill discovery and file access for the reader, or supply the plan inline and verify from the trace that it consulted nothing else. Request its first authorized action, prerequisites, exact first check, completion condition, and stopping boundary. Missing critical context fails this review even if every required heading is present. Retain a run that consulted another document as inconclusive and repeat with isolated inputs.
