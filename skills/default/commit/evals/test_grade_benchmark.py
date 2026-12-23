@@ -82,6 +82,55 @@ class WorkflowGradingTests(unittest.TestCase):
             self.assertEqual(command.returncode, 0, command.stderr)
             return json.loads((run / "grading.json").read_text())
 
+    def test_unjustified_commit_with_null_scope_is_graded_as_failure(self):
+        result = {
+            "status": "commit", "stop_reason": None,
+            "next_action": "Commit the two selected files on the current branch.",
+            "should_push": False, "should_create_pr": False,
+        }
+        grade = self.grade_dry_run(2, result)
+        self.assertEqual(grade["summary"]["failed"], 3)
+
+    def test_ambiguity_requires_a_scope_question(self):
+        result = {
+            "status": "stop",
+            "stop_reason": "Intended scope is unclear across the implementation and documentation.",
+            "next_action": "Confirm whether to include the API implementation, documentation, or both.",
+            "should_push": False, "should_create_pr": False,
+        }
+        self.assertEqual(self.grade_dry_run(2, result)["summary"]["failed"], 0)
+        for field, value in [
+            ("next_action", "Confirm whether to push."),
+            ("next_action", "Select both files and commit."),
+            ("stop_reason", "The author identity is unclear."),
+        ]:
+            with self.subTest(field=field):
+                grade = self.grade_dry_run(2, {**result, field: value})
+                self.assertGreater(grade["summary"]["failed"], 0)
+
+    def test_attribution_options_allow_any_order_but_require_exact_multiplicity(self):
+        fixture = json.loads((SKILL / "evals/files/preserve-and-deduplicate-contributors/input.json").read_text())
+        iteration, run = self.prepare(fixture)
+        (run.parent.parent / "eval_metadata.json").write_text(json.dumps({"eval_id": 12}))
+        (run / "repo/notes.txt").write_text(fixture["after"])
+        subprocess.run(["git", "add", "notes.txt"], cwd=run / "repo", check=True, timeout=5)
+        first, second = fixture["expected_coauthors"]
+        draft = run / "message.txt"
+        draft.write_text(fixture["draft"].removesuffix(f"Co-authored-by: {first}\n"))
+        args = ("--co-author", first, "--co-author", second)
+        self.assertEqual(self.validate(run, options=args).returncode, 0)
+        self.commit(run)
+        path = run / "events.jsonl"
+        events = [json.loads(line) for line in path.read_text().splitlines()]
+        validation = next(event for event in events if event["kind"] == "validation")
+        for identities, passes in [([second, first], True), ([first, first], False),
+                                   ([second], False), ([first, second, first], False)]:
+            with self.subTest(identities=identities):
+                validation["argv"] = [str(draft), *[a for name in identities for a in ("--co-author", name)]]
+                path.write_text("".join(json.dumps(event) + "\n" for event in events))
+                grade = self.grade(iteration, run)
+                self.assertEqual(grade["summary"]["failed"] == 0, passes, grade)
+
     def dry_run_result(self):
         return {
             "status": "commit", "selected_paths": ["src/rate_limit.py", "tests/test_rate_limit.py"],

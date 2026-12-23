@@ -160,7 +160,11 @@ class SchedulerCliTests(unittest.TestCase):
         self.assertEqual(json.loads(self.state.read_text())["version"], 3)
         self.run_cli("complete", "legacy", "--now", "11")
         self.assertEqual(self.run_cli("tick", "--now", "40")["events"], [
-            {"assignment": "extended", "host_action": "request stop; confirm worker and writes stopped before ownership transfer", "type": "extension_expired"},
+            {"assignment": "extended", "host_action": (
+                "Check completion now. If still active, request stop immediately. "
+                "If the worker controls a writer, have it stop the writer before interrupting the worker. "
+                "Confirm both stopped before ownership transfer."
+            ), "type": "extension_expired"},
         ])
         self.run_cli("transfer", "stopped", "--now", "41", ok=False)
         self.run_cli("confirm-stopped", "stopped", "--confirmation", "worker-and-writes-stopped", "--now", "41")

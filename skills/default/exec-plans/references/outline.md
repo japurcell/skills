@@ -1,90 +1,28 @@
-# Annotated ExecPlan outline
+# ExecPlan layout
 
-Keep the nine sections from Purpose through Validation. Add recovery,
-interface and artifact sections as needed. Replace the note-lookup example
-and its checks with the project's actual contract. Never infer assignment
-details from examples when a task ID is all you have.
+Use one Markdown document until size or independent assignments call for separate pages. In chat use one fenced `md` block with indented examples. Adapt the example to the real code. Never infer assignments from an example or ID.
 
-Name the visible result in the title. For example, "Retry a contact import
-without creating duplicate contacts" tells the reader what happens on retry.
-When introducing a design choice, name the data it acts on, describe what it
-does, and explain what would go wrong without it. Give necessary code names
-alongside that explanation where they first appear. For example, "With the
-`threading.Lock` held, one worker checks whether a report exists, builds it if
-needed, and saves it before another worker can check."
-If the design relies on a special property, such as one call taking the same
-lock twice, explain where that happens and why.
+## Contract and entry
 
-## Purpose, progress, and decisions
+Name the visible outcome in the title. Give the path, governing principles, benefit, scope, constraints and setup. Trace an input through the relevant files for a newcomer. Keep decisions with the contract they govern, with stable IDs. Define interfaces, recovery and any release restrictions where they apply.
 
-    # <Action-oriented title>
+Use an Active line with owner, action and a direct link to the task heading. When nothing remains, state completion. Keep production restrictions outside executable milestones. In a small plan a local heading link suffices. The task holds the exact next step. For example:
 
-    This ExecPlan is a living document. Keep Progress, Surprises & Discoveries,
-    Decision Log, and Outcomes & Retrospective current. Name this plan's
-    repository-relative path and the applicable planning guidance.
+    # Find a note by title without changing CLI output
 
-    ## Purpose / Big Picture
-
-    State the user benefit, observable outcome, scope and constraints.
-    Cite the governing principles by name in this overview.
-    State what the executor can finish and prove independently. Keep
-    separate release restrictions visible outside the executable work.
-
-    ## Progress
-
-    Use `[milestone-1]` tags matching headings such as `Milestone 1`; never use `M1` as the tag or heading ID. Date completed work, keep pending work unchecked, and name the task when an entry tracks task progress. Split
-    partly complete work into done and remaining entries.
-    Link each active area to its task, last verified result, owner,
-    blocker if any and exact next unfinished step.
-
-    - [ ] [milestone-1] CompareLookup: Build a candidate title index beside the existing lookup.
-    - [ ] [milestone-1] CompareLookup: Compare both lookups on the same notes and record the results.
-    - [ ] [milestone-1] ConnectLookup: Connect the verified index to the notes command.
-    - [ ] [milestone-1] Verify the integrated command on unique, missing, and duplicate titles.
-
-    ## Surprises & Discoveries
-
-    Record discoveries, evidence, affected steps and checks to repeat.
-
-    - Observation: <finding>
-      Evidence: <actual command, output, or source location>
+    Active: Index developer, [compare title lookups](#task-comparelookup).
+    [Status and acceptance](#milestone-1-use-an-index-to-find-a-note-by-title).
 
     ## Decision Log
 
-    For each alternative, record the strongest objection, evidence for or
-    against it and remaining risks. Give the independent reviewer's ranking
-    and rationale, how it influenced the choice and any substantive changes
-    to scope or approach.
+    ### D1: Exact title comparison
 
-    - Decision: <choice>
-      Rationale: <why it meets the requirements or resolves an ambiguity>
-      Date/Author: <actual date and contributor>
+    Preserve the existing title comparison for unique, absent and duplicate
+    titles. Record the real alternatives, evidence and rationale here.
 
-    ## Outcomes & Retrospective
+## Milestones and tasks
 
-    Compare results with the purpose. State remaining work and evidence,
-    distinguish completed implementation from pending acceptance or owner
-    actions, and state whether release or rollout acceptance remains pending.
-    Link to reusable lessons saved in durable project guidance.
-
-    ## Context and Orientation
-
-    List setup commands, working directories and required tool versions.
-    Trace one input through the current code to the result.
-    Explain the relevant current state to a reader unfamiliar with the
-    project. Name key files and modules by full repository-relative path,
-    explain how they connect, and define non-obvious terms and assumptions.
-    Include needed context from earlier work directly here.
-
-## Milestones, tasks, and integration
-
-    ## Plan of Work
-
-    Order edits as they should be made. For each step, name the affected file
-    and function, what to add or change, and its prerequisites and evidence.
-    Describe new files and distinct milestones. For difficult inseparable work,
-    state risks and entry points, and keep necessary negative cases in its
-    shared acceptance contract.
+Tag every Progress item, including open recovery and integration checks, with the milestone number as shown. Reserve checkboxes for Progress. Give each task its own instructions, dated results and remaining work. For partial success split the checked result from the open step. Record the tested inputs, command, literal output and exit status beside the relevant check. Point to prior evidence directly. Place combined proof only at the milestone. For example, if a retry check also serves as task acceptance, the task links to the milestone check. Keep the failure output and recovery step there alone.
 
     ### Milestone 1: Use an index to find a note by title
     Status: open
@@ -95,12 +33,23 @@ lock twice, explain where that happens and why.
     note's path and exits 0. A missing or duplicate title prints its existing
     diagnostic to stderr, leaves stdout empty, and exits 1.
 
-    #### Task CompareLookup: Compare a candidate index with the working lookup
+    #### Task CompareLookup
 
-    Prerequisites: the project contains the current lookup and its passing
+    Progress
+    - [ ] [milestone-1] CompareLookup: Compare both lookups.
+
+    Prerequisites: D1 above applies. The project contains the current lookup and its passing
     contract tests. The index developer adds build_index and find_indexed
     in a separate src/title_index.py. Keep src/notes.py:find_title and the
-    command that calls it unchanged throughout this task.
+    command that calls it unchanged throughout this task. Group all paths by
+    title without losing duplicates. Match find_title(notes: list[tuple[str, str]],
+    title: str) -> str, including errors. Define these in src/title_index.py:
+
+        def build_index(notes: list[tuple[str, str]]) -> dict[str, list[str]]:
+            ...
+
+        def find_indexed(index: dict[str, list[str]], title: str) -> str:
+            ...
 
     In tests/test_title_index.py, add one comparison test each for a unique,
     missing, and duplicate title. Use the same list of (title, path) pairs
@@ -111,64 +60,30 @@ lock twice, explain where that happens and why.
     results or errors. Record the comparison and stop with both functions
     available. If a case disagrees, rework the candidate and repeat CompareLookup.
 
-    #### Task ConnectLookup: Use the verified index in the command
+    #### Task ConnectLookup
+
+    Progress
+    - [ ] [milestone-1] ConnectLookup: Connect the verified index.
 
     Prerequisites: CompareLookup's passing comparison and tested index. The CLI
     developer updates src/notes_cli.py to build the index and call
     find_indexed. Preserve the existing output and exit behavior.
 
-    Add subprocess coverage for all three title cases in tests/test_notes_cli.py.
-    From the project root, run
-    `python3 -m unittest discover -v -s tests -p test_notes_cli.py`.
-    Confirm that each case ran and passed. Record the result and stop. Milestone acceptance requires the combined check below. If behavior changes, restore
-    the call to find_title and rerun the command tests.
+    Add subprocess coverage for the three cases in tests/test_notes_cli.py.
+    Also exercise the CLI entry point with a spy on its imported find_indexed
+    and assert that it receives the built index and requested title. Output
+    equality alone cannot prove adoption. Link to the shared run below for
+    this task's proof. Stop once adoption and command behavior are verified.
 
     #### Milestone integration check
 
-    After ConnectLookup, run `python3 -m unittest discover -s tests`
-    from the project root. The CLI tests exercise the actual command and
-    check stdout, stderr, and exit status for all three title cases. Record
-    the integrated result before checking the final Progress entry and
-    setting Status: done and Acceptance: met.
+    Progress
+    - [ ] [milestone-1] Verify the integrated command.
 
-## Verification, recovery, and interfaces
+    Run `python3 -m unittest discover -v -s tests` once from the project root.
+    Confirm the adoption assertion and all subprocess cases ran and passed
+    with the expected stdout, stderr and exit status. Record the receipt here.
+    On a regression restore find_title for safety. Keep adoption and acceptance
+    open, repair the candidate, reconnect it and repeat affected checks.
 
-    ## Concrete Steps
-
-    Lead with the next unfinished, authorized action and its owner.
-    State exact commands and working directories, followed by short expected
-    output where useful. Mark observed results as evidence. Remove completed
-    implementation instructions or label them completed as work proceeds.
-
-    ## Validation and Acceptance
-
-    State each observable outcome and decisive evidence here. Separate
-    expected from actual results. Keep existing unmet obligations visible.
-    Require integrated proof for combined behavior.
-
-    ## Idempotence and Recovery
-
-    Give safe retry, cleanup, backup, or rollback steps, with triggers,
-    owners, approvals, and retention conditions.
-
-    ## Interfaces and Dependencies
-
-    Name required dependencies and why they fit. Specify stable interfaces,
-    types, paths, and failure behavior; give exact signatures for new or changed entry points:
-
-    In src/title_index.py, define:
-
-        def build_index(notes: list[tuple[str, str]]) -> dict[str, list[str]]:
-            ...
-
-        def find_indexed(index: dict[str, list[str]], title: str) -> str:
-            ...
-
-    Group paths by title without losing duplicates. Match the existing
-    src/notes.py lookup, find_title(notes: list[tuple[str, str]], title: str)
-    -> str. Return the unique path and preserve the existing errors for
-    missing or ambiguous titles.
-
-    ## Artifacts and Notes
-
-    Explain linked artifacts and preserve unique evidence before archival.
+If both tasks pass but subsequent integration fails on duplicate titles, keep both task receipts. Record the failure, owner and corrective action at the integration check. Leave acceptance unmet. Route to a correction assignment when one is ready.

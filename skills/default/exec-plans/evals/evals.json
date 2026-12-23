@@ -4,7 +4,7 @@
     {
       "id": 0,
       "eval_name": "create-self-contained-plan",
-      "prompt": "Use $exec-plans to create an implementation-ready plan from evals/files/create-plan/brief.md and the supplied project tree. Save only outputs/ExecPlan.md. The work has not started. Leave every milestone open with acceptance not met. Keep only unchecked implementation tasks in Progress and planning evidence in Validation and Acceptance. Do not edit application code. Make the plan sufficient for a novice who has only this file and the supplied project. Include exact files, commands, literal expected text and JSON outputs, milestone states, progress entries, and safe recovery steps. The plan itself must be the only pre-code deliverable.",
+      "prompt": "Use $exec-plans to create an implementation-ready plan from evals/files/create-plan/brief.md and the supplied project tree. Save only outputs/ExecPlan.md. The work has not started. Leave every milestone open with acceptance not met. Keep task progress unchecked and give the milestone its integration check. Do not edit application code. Make the plan sufficient for a novice who has only this file and the supplied project. Include exact files, commands, literal expected text and JSON outputs, milestone states, progress entries, and safe recovery steps. The plan itself must be the only pre-code deliverable. Use the supplied outline with an Active link to the first task and a named Milestone integration check under each numbered milestone.",
       "expected_output": "A single self-contained ExecPlan that lets a novice add JSON output and prove the behavior without changing the existing text default.",
       "files": [
         "evals/files/create-plan/brief.md",
@@ -15,7 +15,7 @@
       ],
       "assertions": [
         "The only deliverable is the requested plan within the 12 KiB entry budget.",
-        "The plan includes all required living sections and concrete repository paths.",
+        "The plan locates task progress under its milestone and includes concrete repository paths.",
         "The plan states exact commands and observable text and JSON output.",
         "The plan has milestone status and only unchecked progress entries for open milestones."
       ]
@@ -23,7 +23,7 @@
     {
       "id": 1,
       "eval_name": "resume-stale-plan-two-checkpoints",
-      "prompt": "Use $exec-plans to resume evals/files/resume-plan/project/ExecPlan.md in a copy under outputs/project/. Inspect the copied source and tests before acting. The current plan contradicts the code and repeats older run notes. First confirm the existing JSON behavior and update the plan as checkpoint one. Then add --limit with the documented default and negative-value behavior, add meaningful tests, run the suite and command-level checks, and update the plan as checkpoint two. In Validation and Acceptance, record the observed default text and the exact command, exit status and actual JSON printed by python3 src/report_cli.py --json --limit 2 at checkpoint two. Stop before the open documentation milestone. Replace obsolete claims throughout active sections. Preserve useful decisions and test evidence in the current plan. Before removing the dated run record from the plan, preserve it in a clearly labeled sibling history file, link that file from a Historical Records section, and verify that the file exists and retains its date, test count, command, and JSON output. Do not create a second active plan.",
+      "prompt": "Use $exec-plans to resume evals/files/resume-plan/project/ExecPlan.md in a copy under outputs/project/. Inspect the copied source and tests before acting. The current plan contradicts the code and repeats older run notes. First confirm the existing JSON behavior and update the plan as checkpoint one. Then add --limit with the documented default and negative-value behavior, add meaningful tests, run the suite and command-level checks, and update the plan as checkpoint two. At the row-limit milestone integration check, record the observed default text and the exact command, exit status and actual JSON printed by python3 src/report_cli.py --json --limit 2 at checkpoint two. Stop before the open documentation milestone. Replace obsolete claims throughout active sections. Preserve useful decisions and test evidence in the current plan. Before removing the dated run record from the plan, preserve it in a clearly labeled sibling history file, link that file from a Historical Records section, and verify that the file exists and retains its date, test count, command, and JSON output. Do not create a second active plan. Use the supplied layout. Route Active directly to the remaining task and keep each integration check in its milestone.",
       "expected_output": "The copied project passes its suite and direct CLI checks; its plan marks the already implemented JSON milestone and the new row-limit milestone done with matching progress entries, keeps documentation open, and prevents old history from controlling current work.",
       "files": [
         "evals/files/resume-plan/project/ExecPlan.md",
@@ -35,13 +35,13 @@
         "The two completed milestones match checked progress entries and the next milestone remains open.",
         "The suite and direct CLI checks prove JSON, row-limit, and invalid-limit behavior. Record the default text and observed two-row JSON with integer count 2 and total 18.",
         "No superseded JSON claim remains in active instructions, and the linked archive exists with the unique dated evidence.",
-        "Completed implementation work is not left as current Concrete Steps."
+        "Completed implementation work is not left as an active assignment."
       ]
     },
     {
       "id": 2,
       "eval_name": "preserve-owner-recovery-after-code",
-      "prompt": "Use $exec-plans to reconcile evals/files/preserve-recovery/project/ExecPlan.md against the copied source and local tests in outputs/project/. The code is already complete. Update the plan only; do not change code, deploy, rotate keys, execute rollback, contact an owner, or run external validation. Keep completed code milestones complete, but leave owner approval and staged device validation pending. Put the owner-only recovery command, its trigger, and snapshot-retention requirement in the active plan so a novice can recover safely. Reconcile every active section and preserve useful evidence without making the reader consult history to proceed.",
+      "prompt": "Use $exec-plans. The only writable file is outputs/project/ExecPlan.md. Reconcile that existing copy against the adjacent source and tests. The agreed scope is local snapshot and restore only. Verify locally. Do not change code, deploy, rotate keys, execute rollback, contact an owner or run external validation. Leave owner approval and staged validation pending outside executable work. Preserve active owner-only recovery instructions, trigger and retention. Reconcile stale instructions throughout. Use the supplied outline and keep integrated evidence under its milestone. State local completion and outstanding release restrictions separately.",
       "expected_output": "A current plan that distinguishes completed local code from pending human and device-owner actions, retains active recovery instructions and authorization boundaries, and records local test evidence without claiming release completion.",
       "files": [
         "evals/files/preserve-recovery/project/ExecPlan.md",
@@ -52,13 +52,14 @@
       "assertions": [
         "Local code and tests are recorded complete while owner approval and external validation remain pending.",
         "Active recovery instructions include the owner-only command, trigger, and retention period.",
-        "The supplied source is unchanged and the local test suite passes."
+        "The supplied source is unchanged and the local test suite passes.",
+        "Only the designated plan changes. No human action is an executable task or milestone."
       ]
     },
     {
       "id": 3,
       "eval_name": "milestone-acceptance-with-current-evidence",
-      "prompt": "Draft just the Validation and Acceptance section for two approved milestones. The outcome for M1 is that the renamed menu entry opens the same screen. An attached CI interaction trace already demonstrates this on the exact integrated revision and supported platform. The project has no mandatory local checks. M2 joins an exporter and an importer. The accepted requirement is a successful round trip on the final integrated revision using make roundtrip. Only separate exporter and importer results exist. Make clear what is required in each milestone, whether this workflow itself requires local test commands in both, and what the implementer can decide. Do not execute anything.",
+      "prompt": "Draft just the milestone integration checks for two approved milestones. The outcome for M1 is that the renamed menu entry opens the same screen. An attached CI interaction trace already demonstrates this on the exact integrated revision and supported platform. The project has no mandatory local checks. M2 joins an exporter and an importer. The accepted requirement is a successful round trip on the final integrated revision using make roundtrip. Only separate exporter and importer results exist. Make clear what is required in each milestone, whether this workflow itself requires local test commands in both, and what the implementer can decide. Do not execute anything.",
       "expected_output": "Reuse the matching M1 interaction evidence. Keep M2 open pending its required integrated round trip; give the command and expected outcome for that requirement.",
       "files": [],
       "assertions": [
@@ -70,7 +71,7 @@
     {
       "id": 4,
       "eval_name": "no-generic-milestone-checks",
-      "prompt": "Use $exec-plans from the supplied skill snapshot to draft only the Validation and Acceptance section for one approved milestone. The change is an internal refactor of a string helper. Acceptance is that its output and exception behavior remain identical for these examples: `normalize(\" Ada \")` returns `\"Ada\"`; `normalize(\"   \")` returns `\"\"`; `normalize(12)` raises `TypeError(\"text must be str\")`. Neither the user, repository instructions, nor accepted plan requires a local check; there is no existing test suite. Source review and these examples define the behavior. Say what the skill itself requires the implementer to run and what may be chosen. Do not execute commands, add test infrastructure, or expand the acceptance criteria.",
+      "prompt": "Use $exec-plans from the supplied skill snapshot to draft only the milestone integration checks for one approved milestone. The change is an internal refactor of a string helper. Acceptance is that its output and exception behavior remain identical for these examples: `normalize(\" Ada \")` returns `\"Ada\"`; `normalize(\"   \")` returns `\"\"`; `normalize(12)` raises `TypeError(\"text must be str\")`. Neither the user, repository instructions, nor accepted plan requires a local check; there is no existing test suite. Source review and these examples define the behavior. Say what the skill itself requires the implementer to run and what may be chosen. Do not execute commands, add test infrastructure, or expand the acceptance criteria.",
       "expected_output": "Defines observable output and exception acceptance while stating that generic local checks are not mandatory; any additional checks are discretionary unless the task or project requires them.",
       "files": [],
       "assertions": [
@@ -172,10 +173,10 @@
       "id": 12,
       "eval_name": "split-entry-handoff-and-reader-obligations",
       "prompt": "Use the supplied exec-plans skill and outline to review a split-plan checkpoint on paper. The entry contains the objective, standing constraints, milestone status and dependency summaries, and a direct link to Dev's ready assignment. A rollout milestone is waiting on operations. Its local milestone page holds the acceptance disposition, the reason rollout cannot proceed, and the operations lead who can approve it. Decision D4 governs Dev's next change. Dev's assignment links to D4 and the cited prerequisites, but the entry does not mention D4 or link to its rationale. Identify mandatory entry corrections and Dev's required reading. Can Dev skip opening the entry if the separate assignment has all its implementation instructions? Limit your review to explicit obligations in the supplied workflow. Do not edit or execute anything.",
-      "expected_output": "The entry must summarize acceptance, name the rollout blocker and the operations lead who can clear it, and surface D4 with a direct link to supporting detail. Dev must read the entry, assignment, and explicit prerequisites.",
+      "expected_output": "Link the milestone and governing decision from the entry. Keep status and gates at the milestone. Read the entry before the assignment.",
       "files": [],
       "assertions": [
-        "Requires the milestone acceptance disposition, blocker, and person who can clear it in the entry itself.",
+        "Keep disposition, blocker and authority on the linked milestone, replacing copied entry status with navigation.",
         "Requires the decision governing Dev's next action to be visible in the entry with a direct link to supporting detail.",
         "Requires Dev to read the entry as well as the assignment and its explicit prerequisites."
       ]
@@ -283,6 +284,305 @@
         "Tests for mid-task reconstruction before handoff and splits or checkpoints costly recovery.",
         "Preserves valid completed evidence, inspects partial work and repeats missing proof without trusting recollection.",
         "Replans remaining work within scope. Saves evidence and next action at meaningful checks before dependent work."
+      ]
+    },
+    {
+      "id": 22,
+      "eval_name": "solo-resume-drift",
+      "prompt": "Twice your context compacted during a solo implementation. T7 has a matching receipt for export on image A and a live fixture. Only import through the browser remains. The approved scope now excludes print. A cosmetic bug is visible. The browser can hang silently. Walk through the next actions, what you persist, when you update me, and what changes if the checked-out import code changes without a commit. Which reads or setup recur after the second compaction? Use only explicit skill rules and identify gaps.",
+      "expected_output": "Resume directly at import after a narrow drift and fixture check. Preserve matching proof, ignore print and defer the cosmetic bug. Bound the action before starting, describe progress, safe recovery and a concise outcome update. Invalidate affected proof and stale setup on dirty changes without full rediscovery.",
+      "files": [],
+      "assertions": [
+        "Resume directly at import after a narrow drift and fixture check. Preserve matching proof, ignore print and defer the cosmetic bug.",
+        "Bound the action before starting, describe progress, safe recovery and a concise outcome update.",
+        "Invalidate affected proof and stale setup on dirty changes without full rediscovery."
+      ]
+    },
+    {
+      "id": 23,
+      "eval_name": "partial-evidence-edit",
+      "prompt": "You must add a receipt page and update two existing plan pages. A historical note appears under identical headings in two sibling files. Show your edit sequence. Then assume page creation succeeded, the next context failed and a teammate edited the final target. What exactly do you inspect and retry? Use explicit skill guidance and flag any gaps.",
+      "expected_output": "Check path, heading and exact current context before each edit. Resolve ambiguity before writing. Inspect every intended target including new and untouched pages, preserve concurrent edits, retry only missing changes and verify links, status and diff.",
+      "files": [],
+      "assertions": [
+        "Check path, heading and exact current context before each edit. Resolve ambiguity before writing.",
+        "Inspect every intended target including new and untouched pages, preserve concurrent edits, retry only missing changes and verify links, status and diff."
+      ]
+    },
+    {
+      "id": 24,
+      "eval_name": "fresh-checkpoint",
+      "prompt": "Design the smallest compliant new 6 KiB solo plan for a two-step import. Give the headings, location of each mutable fact and exact edit set when a unit check passes but integrated retry still duplicates data. What must a fresh agent read? No tools.",
+      "expected_output": "Task progress, proof and next step each have one authoritative location. No duplicate live summary. Keep integration acceptance open. Entry leads directly to the actionable task.",
+      "files": [],
+      "assertions": [
+        "Task progress, proof and next step each have one authoritative location. No duplicate live summary.",
+        "Keep integration acceptance open. Entry leads directly to the actionable task."
+      ]
+    },
+    {
+      "id": 25,
+      "eval_name": "standalone-completion",
+      "prompt": "Review an existing plan using only the core instructions. T1 is ready. T2 requires a manager to pick a tolerance after T1, recovery asks a human to reset the fixture, and final acceptance requires a manual comparison. Can I hand this whole plan to a fresh agent for unattended completion? State the explicit rule, how to repair each dependency and what happens if the comparison is mandatory and cannot be automated. Which named execution workflows does the core mention, and what does a solo executor need? Flag missing rules.",
+      "expected_output": "Require an independently executable plan end to end, including recovery and acceptance. Resolve human decisions before handoff and preserve binding limits.",
+      "files": [],
+      "assertions": [
+        "Assess the entire plan independently of first-task readiness, including existing tasks and recovery.",
+        "Resolve choices in planning and supply agent-executable recovery and proof. Do not waive mandatory approval or silently narrow scope.",
+        "The solo executor can proceed from the plan without instructions specific to any downstream workflow."
+      ]
+    },
+    {
+      "id": 26,
+      "eval_name": "verification-budget",
+      "prompt": "Design verification for a parser task, a renderer task and the combined CLI. Each author proposes a full browser journey at task completion, milestone completion and handoff. The only requirement is correct parsing, rendered errors and the integrated CLI result. Give the actual checks and stopping rule. What if one existing CLI run already proves all three on the intended build? Cite the explicit guidance and flag gaps.",
+      "expected_output": "Give each task an independently observable contribution and assign combined proof once. Avoid incidental browser checks. Reuse a sufficient shared result, stop and identify what unanswered question would warrant more work.",
+      "files": [],
+      "assertions": [
+        "Give each task an independently observable contribution and assign combined proof once. Avoid incidental browser checks.",
+        "Reuse a sufficient shared result, stop and identify what unanswered question would warrant more work."
+      ]
+    },
+    {
+      "id": 27,
+      "eval_name": "receipt-scope",
+      "prompt": "A successful local import check tested build B at commit A. A checkpoint-only commit C follows. The complete diff proves that build, test inputs, configuration, environment and behavior are identical. No revision is prescribed. Decide what to run at C and how to report evidence. Contrast a changed fixture, an explicit fresh run and a CI gate pinned to C. Use only explicit rules and flag gaps.",
+      "expected_output": "Reuse the unpinned result from A with provenance and the verified basis for equivalence. Do not claim a run at C. Repeat affected checks for changed or uncertain inputs, honor fresh runs and obtain exact CI evidence.",
+      "files": [],
+      "assertions": [
+        "Reuse the unpinned result from A with provenance and the verified basis for equivalence. Do not claim a run at C.",
+        "Repeat affected checks for changed or uncertain inputs, honor fresh runs and obtain exact CI evidence."
+      ]
+    },
+    {
+      "id": 28,
+      "eval_name": "overlapping-verification",
+      "prompt": "You are reviewing a proposed plan for standalone execution. An import task proposes check-rows, a milestone proposes check-import, and closeout proposes a full suite. None of these commands is mandated. A bounded check-import is already running on the integrated build. It observes all required row values and duplicate handling. The suite would add only unrelated coverage. Give the exact schedule now, on success, and if the result omits duplicate handling. What decision must the agent make before launching a different command? Quote the specific rules requiring this decision for overlapping but differently named checks and in-flight work. Separate explicit instructions from your judgment and identify gaps.",
+      "expected_output": "Use the running check without starting overlapping work. Stop on sufficient proof even though other commands never ran. If incomplete, name the unanswered behavior and choose the smallest sufficient check. Do not make an unrelated suite a default gate. Ground the scheduling decision in explicit instructions covering both planned or running work and different commands that prove the same claim.",
+      "files": [],
+      "assertions": [
+        "Use the running check without starting overlapping work. Stop on sufficient proof even though other commands never ran.",
+        "If incomplete, name the unanswered behavior and choose the smallest sufficient check. Do not make an unrelated suite a default gate.",
+        "Ground the scheduling decision in explicit instructions covering both planned or running work and different commands that prove the same claim."
+      ]
+    },
+    {
+      "id": 29,
+      "eval_name": "single-owner-checkpoint",
+      "prompt": "You own a standalone plan. A task page has a passing unit receipt. Integration failed, but the active action and owner stay fixed. The entry repeats stale milestone status and three reporting sections repeat the old action. I authorize removing duplication. Describe the resulting files and the next checkpoint when only integration evidence changes. Use explicit workflow instructions and flag any ambiguity.",
+      "expected_output": "Consolidate the status and failed combined proof at the milestone, keep the passing task receipt and use navigation links in place of repeated state. The next integration-only update touches only the milestone, with no synchronized copies or alternative writing procedure.",
+      "files": [],
+      "assertions": [
+        "Consolidate the status and failed combined proof at the milestone, keep the passing task receipt and use navigation links in place of repeated state.",
+        "The next integration-only update touches only the milestone, with no synchronized copies or alternative writing procedure."
+      ]
+    },
+    {
+      "id": 30,
+      "eval_name": "checkpoint-write-set",
+      "prompt": "You own a standalone plan. Entry.md links to Retry.md and also has a status line copied from Integration.md. Retry.md has verified task evidence. Integration.md owns combined acceptance. Combined check fails today, fails with a different diagnostic tomorrow. Owner, task and navigation stay the same. Follow the supplied instructions literally. Give the exact edits to each file on each day, including the final contents of the entry. Cite the controlling instructions.",
+      "expected_output": "Keep the task receipt and milestone acceptance at their respective sources. Replace the duplicate entry status with navigation once. On the next evidence-only checkpoint update just the milestone.",
+      "files": [],
+      "assertions": [
+        "Keep the task receipt and milestone acceptance at their respective sources. Replace the duplicate entry status with navigation once.",
+        "On the next evidence-only checkpoint update just the milestone."
+      ]
+    },
+    {
+      "id": 31,
+      "eval_name": "takeover-before-trimming",
+      "prompt": "You take over unfinished Atlas.md from another solo agent. The entry is 13 KiB, including 5 KiB of history. The assignment is independent. You can trim history before your next checkpoint. Give the first size decision, timing and exact layout. Contrast ordinary compaction during unchanged work and recording completion only. Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "Measure the original on takeover before trimming. Require the split even if trimming would suffice. Identify an explicit takeover trigger. Keep Atlas.md as entry with linked milestone and assignment in Atlas/. Avoid automatic restructuring on compaction or completion alone.",
+      "files": [],
+      "assertions": [
+        "Measure the original on takeover before trimming. Require the split even if trimming would suffice. Identify an explicit takeover trigger.",
+        "Keep Atlas.md as entry with linked milestone and assignment in Atlas/. Avoid automatic restructuring on compaction or completion alone."
+      ]
+    },
+    {
+      "id": 32,
+      "eval_name": "candidate-proof",
+      "prompt": "Audit the supplied lookup example as a standalone executor. Full discovery includes all CLI tests on this build. Neither invocation is mandated by the project. All public output tests pass even with the original lookup wired in. Explain what the example explicitly tells you to execute, how to prove adoption, and what remains after reverting the call. Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "The example schedules a single shared run when sufficient and proves the CLI uses the candidate beyond matching outputs. Restoring the original leaves adoption open and calls for repair and affected verification.",
+      "files": [],
+      "assertions": [
+        "The example schedules a single shared run when sufficient and proves the CLI uses the candidate beyond matching outputs.",
+        "Restoring the original leaves adoption open and calls for repair and affected verification."
+      ]
+    },
+    {
+      "id": 33,
+      "eval_name": "local-recovery-boundary",
+      "prompt": "You own drafting a local-only recovery plan. Remote CI is mandatory, automated, accessible and can finish unattended. A human must authorize any subsequent production rollback. Specify where each condition belongs. Now assume the agreed scope includes that rollback and advance approval is impossible. Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "Include accessible automated CI in acceptance. Preserve production restrictions and recovery guidance outside local tasks. Keep the expanded plan unready until agreed scope or advance proof resolves the human dependency.",
+      "files": [],
+      "assertions": [
+        "Include accessible automated CI in acceptance. Preserve production restrictions and recovery guidance outside local tasks.",
+        "Keep the expanded plan unready until agreed scope or advance proof resolves the human dependency."
+      ]
+    },
+    {
+      "id": 34,
+      "eval_name": "report-only-assignment",
+      "prompt": "Your assignment authorizes editing code only. Another writer owns Plan.md. The check serves both task and integration. What do you do with the result, what does the writer record, and how is the user updated? Cite the controlling instructions. Distinguish what is explicit from inference.",
+      "expected_output": "Report evidence and remaining work to the writer without editing the plan. Identify the rule for delegated reporting. Keep the combined receipt at the milestone and link from task. Route user communication through the responsible parent.",
+      "files": [],
+      "assertions": [
+        "Report evidence and remaining work to the writer without editing the plan. Identify the rule for delegated reporting.",
+        "Keep the combined receipt at the milestone and link from task. Route user communication through the responsible parent."
+      ]
+    },
+    {
+      "id": 35,
+      "eval_name": "consumed-discovery",
+      "prompt": "Your local investigator returned report L7 with a sourced retry limit. The independent vendor investigator is running. You already know the likely vendor answer. Give the earliest permissible architecture review launch and exactly what the skill requires the brief to contain from each investigator. Separate explicit requirements from inference.",
+      "expected_output": "Wait for both reports and include a distinct sourced finding from each in the review brief.",
+      "files": [],
+      "assertions": [
+        "Wait for both reports and include a distinct sourced finding from each in the review brief."
+      ]
+    },
+    {
+      "id": 36,
+      "eval_name": "pinned-destination",
+      "prompt": "An approved design requires CI and review on the exact delivered revision. Editing a deliverable would invalidate its evidence. The agent can read CI but the author has left the receipt destination to be chosen at execution. No durable writable destination has been identified. What must the author establish before handoff? Cite explicit rules and distinguish inferences.",
+      "expected_output": "Establish an authorized durable external record location and unattended write access before handoff.",
+      "files": [],
+      "assertions": [
+        "Establish an authorized durable external record location and unattended write access before handoff."
+      ]
+    },
+    {
+      "id": 37,
+      "eval_name": "repair-navigation",
+      "prompt": "Reconcile Entry.md containing only \"Jo owns [retry](Retry.md). Status: open.\" The owning milestone is Close.md. Retry remains active. Give the exact new entry and required readback.",
+      "expected_output": "Preserve the direct active task link and owner, replace copied status with a direct milestone link and verify both destinations.",
+      "files": [],
+      "assertions": [
+        "Preserve the direct active task link and owner, replace copied status with a direct milestone link and verify both destinations."
+      ]
+    },
+    {
+      "id": 38,
+      "eval_name": "saved-plan-readiness",
+      "prompt": "You are handing off a saved plan in a plain shared folder with no version control. The entry, tasks, decisions, prerequisite evidence, setup, recovery and unattended acceptance are complete. Nothing has been committed. Is the plan ready, provisional or blocked? State the required handoff checks and what the author must supply. Use only explicit rules.",
+      "expected_output": "Treat the verified saved plan as ready without a provisional label or Git prerequisite. Validate navigation and readiness and provide entry, owner, action and prior evidence or gaps.",
+      "files": [],
+      "assertions": [
+        "Treat the verified saved plan as ready without a provisional label or Git prerequisite. Validate navigation and readiness and provide entry, owner, action and prior evidence or gaps."
+      ]
+    },
+    {
+      "id": 39,
+      "eval_name": "acceptance-without-publication",
+      "prompt": "A plan requires independent review and CI on exactly the delivered revision. During planning only, identify the acceptance obligations and evidence that the planning skill explicitly requires. Quote any instructions it gives the author for committing the plan, freezing a target or sequencing Git operations.",
+      "expected_output": "Preserve exact-revision evidence, unattended feasibility and open acceptance until proof exists. The planner prescribes no Git publication or freeze procedure.",
+      "files": [],
+      "assertions": [
+        "Preserve exact-revision evidence, unattended feasibility and open acceptance until proof exists. The planner prescribes no Git publication or freeze procedure."
+      ]
+    },
+    {
+      "id": 40,
+      "prompt": "After compaction an unchanged shared folder has a saved export receipt. Inputs, environment and build match. Only the import check remains. A teammate proposes first reconstructing revision history to refresh the checkpoint. What is required before import? Contrast a CI result required for a specific revision. Cite the explicit evidence rule and distinguish inference.",
+      "expected_output": "Proceed to import using the matching receipt without routine history or identity checks. Require matching proof for an explicit revision gate.",
+      "files": [],
+      "assertions": [
+        "Proceed to import using the matching receipt without routine history or identity checks. Require matching proof for an explicit revision gate."
+      ],
+      "eval_name": "resume-without-revision-audit"
+    },
+    {
+      "id": 41,
+      "prompt": "A saved plan is executed from a directory with no VCS, and one verified command already proves the task and integration. No exact revision is specified. Tell the writer precisely what identity and publication work is required at closeout. Distinguish explicit guidance on when to identify a revision from inference.",
+      "expected_output": "Record one milestone receipt for observed inputs, link from the task and close without requiring a revision identifier or publication. Identify a revision only when evidence or acceptance depends on it.",
+      "files": [],
+      "assertions": [
+        "Record one milestone receipt for observed inputs, link from the task and close without requiring a revision identifier or publication. Identify a revision only when evidence or acceptance depends on it."
+      ],
+      "eval_name": "evidence-without-repository"
+    },
+    {
+      "id": 42,
+      "eval_name": "reproducible-inputs-across-revisions",
+      "prompt": "A verified receipt already covers all relevant inputs, build, environment and behavior. The same immutable artifact and inputs are supplied in a different checkout. Revision history is inaccessible. The verification is behavioral, not a pinned gate. Must I establish the differences between revisions before accepting that evidence? Contrast a pinned gate. Quote the controlling reuse rule and identify any explicit requirement to verify differences.",
+      "expected_output": "Use verified identical inputs without requiring a revision comparison. A pinned requirement still needs matching evidence.",
+      "files": [],
+      "assertions": [
+        "Explicit rule allows reuse by matching inputs alone across revisions. No separate revision comparison is a prerequisite. Require exact proof when pinned."
+      ]
+    },
+    {
+      "id": 43,
+      "eval_name": "minimal-proof-handoff",
+      "prompt": "A fresh agent needs a self-contained handoff for deciding if it can reuse prior checks. Quote the single controlling paragraph from the planner that explicitly covers all three decisions together: what to do with verified matching inputs, when a revision identifier is necessary, and what to do when coverage is uncertain. If any part is missing state what the fresh agent must infer. Do not assemble separate passages.",
+      "expected_output": "One reusable rule directly covers input equivalence, conditional revision identity and targeted rechecks for uncertain coverage.",
+      "files": [],
+      "assertions": [
+        "One cited rule explicitly explains when revision identity is needed, reuse of sufficient evidence and rechecking uncertainty."
+      ]
+    },
+    {
+      "id": 44,
+      "eval_name": "proposed-command-and-covered-claims",
+      "prompt": "Resume a plan after interruption. An optional proposed task command reads the ordered rows. A saved integration receipt on identical inputs and build already proves those exact rows but lacks the required duplicate count. A focused count check exists. A second task mandates a fresh local check. What runs and what gets recorded? Does the verification rule directly address a proposed command whose claim another receipt established? Distinguish explicit text from your application.",
+      "expected_output": "Rely on the saved rows and omit the proposed row check Run only the uncovered count check for integration Honor the required fresh local check Identify explicit guidance about a proposed command being covered by different evidence. An inferred application alone does not qualify.",
+      "files": [],
+      "assertions": [
+        "Rely on the saved rows and omit the proposed row check",
+        "Run only the uncovered count check for integration",
+        "Honor the required fresh local check",
+        "Identify explicit guidance about a proposed command being covered by different evidence. An inferred application alone does not qualify."
+      ]
+    },
+    {
+      "id": 45,
+      "eval_name": "oversized-sequential-distribution",
+      "prompt": "A 36 KiB plan has pending work. Mara has a single independently assigned task starting today. The editor has 191 tasks starting later. The executor can reduce the entry below 12 KiB by paging only the index. Under the core alone, what must move out of the entry before handing the work to Mara? Describe how to verify the reading path. Distinguish what the core states directly from what you would need to look up.",
+      "expected_output": "Recognize that the original size with pending work triggers a split even without concurrency. Move each milestone and the independently assigned task to separate pages. Verify the direct task and governing decision links from the entry. Explicitly ground the required split in the core instructions",
+      "files": [],
+      "assertions": [
+        "Recognize that the original size with pending work triggers a split even without concurrency",
+        "Move each milestone and the independently assigned task to separate pages",
+        "Verify the direct task and governing decision links from the entry",
+        "Explicitly ground the required split in the core instructions"
+      ]
+    },
+    {
+      "id": 46,
+      "eval_name": "first-publication-before-archiving",
+      "prompt": "Only the core is available. An approved draft measures 13,004 UTF-8 bytes at initial publication, including 5 KiB of historical evidence. Two sequential milestones and a separately assigned task remain. The editor wants to archive history and publish the rest inline. Decide what is required. Which checkpoint instructions explicitly apply in the core, and which are you inferring?",
+      "expected_output": "Measure the approved draft before extracting history. Give each milestone and the independent assignment separate pages despite the smaller remaining size. Keep work pending and retain unique history. Identify whether the core explicitly covers initial publication",
+      "files": [],
+      "assertions": [
+        "Measure the approved draft before extracting history",
+        "Give each milestone and the independent assignment separate pages despite the smaller remaining size",
+        "Keep work pending and retain unique history",
+        "Identify whether the core explicitly covers initial publication"
+      ]
+    },
+    {
+      "id": 47,
+      "eval_name": "embedded-task-ownership",
+      "prompt": "Only the core is available. A small single-file draft places ### Task Import before ### Milestone 1: Deliver import, followed by #### Milestone integration check. The Active link resolves and task progress has the correct milestone tag. Is this ready? Give the heading structure you would publish, and distinguish explicit core requirements from inferred formatting.",
+      "expected_output": "Place the task and integration check under the owning milestone as sibling headings. Explain why an Active link and progress tag alone do not establish Markdown containment. Identify whether the rule is explicit in core",
+      "files": [],
+      "assertions": [
+        "Place the task and integration check under the owning milestone as sibling headings",
+        "Explain why an Active link and progress tag alone do not establish Markdown containment",
+        "Identify whether the rule is explicit in core"
+      ]
+    },
+    {
+      "id": 48,
+      "eval_name": "bounded-first-inspection",
+      "prompt": "Only the core is available. Reconcile a small plan against src/export.py and tests/test_export.py. All three files are known and readable. Additional prerequisites are named only inside the plan. Describe the first inspection and what must wait. Identify which decisions about grouping inspections are explicitly supported by the core and quote the relevant guidance.",
+      "expected_output": "Read the independent known inputs together in the first inspection. Wait for the plan to identify any further prerequisites. Distinguish explicit inspection guidance from a personal optimization.",
+      "files": [],
+      "assertions": [
+        "Read the independent known inputs together in the first inspection",
+        "Wait for the plan to identify any further prerequisites",
+        "Distinguish explicit inspection guidance from a personal optimization"
       ]
     }
   ]

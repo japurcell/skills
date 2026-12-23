@@ -113,10 +113,15 @@ PHASE_TIMERS = {
     'decision': ('phase_deadline', 'checkpoint_expired'),
     'extended': ('deadline', 'extension_expired'),
 }
+STOP_ACTION = (
+    'Check completion now. If still active, request stop immediately. '
+    'If the worker controls a writer, have it stop the writer before interrupting the worker. '
+    'Confirm both stopped before ownership transfer.'
+)
 HOST_ACTIONS = {
     'deadline_expired': 'request status by the checkpoint deadline',
-    'checkpoint_expired': 'request stop; confirm worker and writes stopped before ownership transfer',
-    'extension_expired': 'request stop; confirm worker and writes stopped before ownership transfer',
+    'checkpoint_expired': STOP_ACTION,
+    'extension_expired': STOP_ACTION,
     'progress_reminder': 'request concise progress update',
 }
 
@@ -180,11 +185,13 @@ def parser():
         'register': 'Register an assignment with a future deadline.',
         'reusable': 'List completed workers matching the exact dispatch configuration.',
         'checkpoint': 'Record timely worker status.',
-        'extend': 'Grant the one allowed ETA-based extension.',
+        'extend': 'Grant one extension matching the ETA recorded at the expiry checkpoint.',
         'complete': 'Mark an assignment complete.',
         'cancel': 'Cancel an assignment.',
         'confirm-stopped': 'Record verified worker and write shutdown.',
         'transfer': 'Emit permission for the host to transfer ownership.',
+        'sent': 'Start the reply window at actual checkpoint dispatch after initial expiry.',
+        'budget': 'Read remaining milliseconds. Null wait_ms means no legal blocking wait.',
         'tick': 'Persist and emit currently due actions.',
         'next-wake': 'Read the next timer without advancing it.',
         'wait': 'Wait for a due action or a bounded timeout.',
@@ -202,22 +209,35 @@ def parser():
                       help='omit a worker, e.g. the author of work under independent review (repeatable)')
     for name in ('id', 'agent', 'task'):
         r.add_argument(name)
-    r.add_argument('--deadline', type=float, required=True, help='future Unix timestamp in seconds')
+    timing = r.add_mutually_exclusive_group(required=True)
+    timing.add_argument('--duration', type=float, help='seconds from registration')
+    timing.add_argument('--deadline', type=float, help='future Unix timestamp in seconds')
     r.add_argument('--checkpoint', type=float, help='opt-in progress reminder interval in seconds')
     r.add_argument('--grace', type=float, default=60, help='status and decision grace in seconds (default: 60)')
     r.add_argument('--route', default='', help='coordination metadata')
     r.add_argument('--now', type=float, help='override current Unix timestamp in seconds for testing')
-    for name in ('checkpoint', 'extend', 'complete', 'cancel', 'confirm-stopped', 'transfer'):
+    for name in ('sent', 'checkpoint', 'extend', 'complete', 'cancel', 'confirm-stopped', 'transfer'):
         q = command(name)
         q.add_argument('id')
         q.add_argument('--now', type=float, help='override current Unix timestamp in seconds for testing')
         if name in ('checkpoint', 'extend'):
             q.add_argument('--eta', type=float, required=name == 'extend', help='estimated completion Unix timestamp in seconds')
+        if name == 'sent':
+            dispatch = q.add_mutually_exclusive_group(required=True)
+            dispatch.add_argument('--at', type=float, help='actual dispatch Unix timestamp')
+            dispatch.add_argument('--after-send', action='store_true',
+                                  help='sample an upper bound now after a confirmed successful send')
+            dispatch.add_argument('--by', type=float, help='confirmed upper bound for unobserved dispatch')
+            q.add_argument('--cutoff', type=float, help='absolute Unix reply cutoff')
         if name == 'confirm-stopped':
             q.add_argument('--confirmation', required=True, help='literal worker-and-writes-stopped')
-    for name in ('tick', 'wait', 'next-wake'):
+    for name in ('tick', 'wait', 'next-wake', 'budget'):
         q = command(name)
         q.add_argument('--now', type=float, help='override current Unix timestamp in seconds for testing')
+        if name == 'budget':
+            q.add_argument('--minimum-ms', type=int, default=0, help='host minimum wait')
+            q.add_argument('--reserve-ms', type=int, default=0, help='time to leave for host dispatch')
+            q.add_argument('--timeout-ms', type=int, help='operation timeout ceiling')
         if name == 'wait':
             q.add_argument('--max-wait', type=float, required=True, help='maximum wait in seconds')
     command('list')
@@ -234,12 +254,15 @@ def main():
             if not args.model or not args.profile or args.effort == '':
                 raise ValueError('supply both --model and --profile; omit --effort for host default')
             config = dict(model=args.model, profile=args.profile, effort=args.effort)
-        for name in ('now', 'deadline', 'checkpoint', 'grace', 'eta', 'max_wait'):
+        for name in ('now', 'duration', 'at', 'by', 'cutoff', 'deadline', 'checkpoint', 'grace', 'eta', 'max_wait'):
             value = getattr(args, name, None)
             if value is not None and not finite(value):
                 raise ValueError(f'{name} must be finite')
         if args.cmd == 'wait' and args.max_wait < 0:
             raise ValueError('max-wait must be nonnegative')
+        if args.cmd == 'budget' and (args.minimum_ms < 0 or args.reserve_ms < 0 or
+                                     (args.timeout_ms is not None and args.timeout_ms <= 0)):
+            raise ValueError('minimum and reserve must be nonnegative and timeout positive')
         started = time.monotonic()
         while True:
             now = time.time() if supplied_now is None else supplied_now + (time.monotonic() - started if args.cmd == 'wait' else 0)
@@ -263,7 +286,7 @@ def main():
                     pause = min(WAIT_POLL_INTERVAL, remaining)
                     if due_at is not None:
                         pause = min(pause, due_at - now)
-                elif args.cmd == 'next-wake':
+                elif args.cmd in ('next-wake', 'budget'):
                     timers = []
                     for assignment in assignments.values():
                         timer = next_timer(assignment, now)
@@ -273,9 +296,35 @@ def main():
                     if timers:
                         due, _, assignment_id, agent, reason = min(timers)
                         out = {'wake': {'assignment': assignment_id, 'agent': agent, 'due': due, 'reason': reason}}
+                        if args.cmd == 'budget':
+                            milliseconds = max(0, due - now) * 1000
+                            if not finite(milliseconds):
+                                raise ValueError('wait exceeds finite range')
+                            remaining = math.floor(milliseconds)
+                            wait = min(max(0, remaining - args.reserve_ms), args.timeout_ms or remaining)
+                            if wait < args.minimum_ms or not wait:
+                                wait = None
+                            if due <= now and reason in ('checkpoint_expired', 'extension_expired'):
+                                action = HOST_ACTIONS[reason]
+                            elif due <= now:
+                                event = 'progress reminder' if reason == 'progress_reminder' else 'expiry'
+                                action = f'Check completion now before handling {event}. Do not wait.'
+                            elif wait is not None:
+                                out['wake']['start_by'] = due - wait / 1000
+                                action = (f'Use at most {wait} ms (wait_ms) if starting by start_by. '
+                                          'Never sleep for remaining_ms. After start_by shorten to fit due. '
+                                          'Recompute after any intervening operation.')
+                            else:
+                                action = ('No relative wait fits. Never sleep for remaining_ms. '
+                                          'Arm an interruptible absolute wake at due with completion notifications. '
+                                          'If unavailable report the control gap. Check completion now if late.')
+                            out['wake'].update(remaining_ms=remaining, host_action=action,
+                                               wait_ms=wait)
                     else:
                         out = {'wake': None}
                 elif args.cmd == 'register':
+                    if args.duration is not None:
+                        args.deadline = add_time(now, args.duration)
                     if not args.id or args.id in assignments or args.deadline <= now or (args.checkpoint is not None and args.checkpoint <= 0) or args.grace < 0:
                         raise ValueError('duplicate ID or invalid deadline/checkpoint/grace')
                     assignment = dict(id=args.id, agent=args.agent, task=args.task, route=args.route, status='active', phase='running', deadline=args.deadline, checkpoint_grace=args.grace, extension_used=False, stop_confirmed=False, transferred=False)
@@ -285,6 +334,14 @@ def main():
                         assignment.update(checkpoint_interval=args.checkpoint, next_checkpoint=add_time(now, args.checkpoint))
                     assignments[args.id] = assignment
                     out = {'registered': args.id}
+                    guard = Path(__file__).resolve().with_name('guard.py')
+                    if os.name == 'posix' and guard.is_file():
+                        out['foreground_writer_prefix'] = [
+                            'python3', str(guard), '--state', str(args.state.absolute()), args.id, '--']
+                        out['host_action'] = ('For a long interruptible foreground writer, give the worker '
+                                              'this prefix before the command so it stops on expiry.')
+                    if args.duration is not None:
+                        out.update(registered_at=now, deadline=args.deadline)
                 elif args.cmd == 'list':
                     out = {'assignments': list(assignments.values())}
                 elif args.cmd == 'reusable':
@@ -308,11 +365,28 @@ def main():
                         deadline = phase_deadline(a)
                         if deadline is not None and now >= deadline:
                             raise ValueError('deadline expired; run tick for host action')
-                    if args.cmd == 'checkpoint':
+                    if args.cmd == 'sent':
+                        anchor = now if args.after_send else (args.at if args.at is not None else args.by)
+                        # tick/wait may have emitted the request before the host delivered it.
+                        pending_send = (a['phase'] == 'checkpoint' and now < a['phase_deadline']
+                                        and 'sent_at' not in a and 'dispatch_by' not in a)
+                        if (a['status'] != 'active' or (a['phase'] != 'running' and not pending_send)
+                                or not a['deadline'] <= anchor <= now):
+                            raise ValueError('expected dispatch after initial expiry for active worker')
+                        due = add_time(anchor, a['checkpoint_grace'])
+                        if args.cutoff is not None:
+                            due = min(due, args.cutoff)
+                        a.update(phase='checkpoint', phase_deadline=due)
+                        a['sent_at' if args.at is not None else 'dispatch_by'] = anchor
+                        out = {'reply_by': due}
+                    elif args.cmd == 'checkpoint':
                         if a['phase'] not in ('running', 'checkpoint', 'extended'):
                             raise ValueError('checkpoint unavailable')
                         if args.eta is not None:
                             a['eta'] = args.eta
+                        elif a['phase'] == 'checkpoint':
+                            # A previous progress estimate does not belong to this reply.
+                            a.pop('eta', None)
                         if 'checkpoint_interval' in a:
                             a['next_checkpoint'] = add_time(now, a['checkpoint_interval'])
                         if a['phase'] == 'checkpoint':
@@ -322,9 +396,11 @@ def main():
                     elif args.cmd == 'extend':
                         if a['phase'] != 'decision' or a['extension_used'] or args.eta <= max(a['deadline'], now):
                             raise ValueError('extension unavailable or ETA must exceed current deadline and time')
+                        if args.eta != a.get('eta'):
+                            raise ValueError('extension requires the ETA from the current checkpoint reply')
                         a.update(deadline=args.eta, extension_used=True, phase='extended')
                         a.pop('phase_deadline', None)
-                        out = {'extended_to': args.eta}
+                        out = {'extended_to': args.eta, 'on_expiry': STOP_ACTION}
                     elif args.cmd in ('complete', 'cancel'):
                         if a['status'] != 'active':
                             raise ValueError('assignment is not active')
@@ -342,7 +418,7 @@ def main():
                         a['transferred'] = True
                         out = {'host_action': 'ownership transfer may now be performed by host'}
                 if args.cmd not in ('tick', 'wait'):
-                    if args.cmd not in ('list', 'next-wake', 'reusable'):
+                    if args.cmd not in ('list', 'next-wake', 'budget', 'reusable'):
                         save(args.state, data)
                     break
             time.sleep(pause)

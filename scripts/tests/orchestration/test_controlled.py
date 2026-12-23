@@ -142,7 +142,10 @@ class ControlledOrchestrationTests(unittest.TestCase):
             run_scheduler(state, "register", "w", "agent", "work", "--deadline", "10", "--grace", "5", "--now", "0")
             event = run_scheduler(state, "tick", "--now", "10")["result"]["events"][0]
             self.assertEqual(event["type"], "deadline_expired")
-            run_scheduler(state, "checkpoint", "w", "--eta", "13", "--now", "11")
+            run_scheduler(state, "checkpoint", "w", "--eta", "30", "--now", "11")
+            # The parent cannot substitute its own cutoff for the worker's estimate.
+            mismatch = run_scheduler(state, "extend", "w", "--eta", "13", "--now", "11", ok=False)
+            self.assertNotEqual(mismatch["returncode"], 0)
             extension = run_scheduler(state, "extend", "w", "--eta", "30", "--now", "11")
             self.assertEqual(extension["result"]["extended_to"], 30)
             self.assertNotEqual(run_scheduler(state, "extend", "w", "--eta", "40", "--now", "12", ok=False)["returncode"], 0)

@@ -40,7 +40,7 @@ def main():
                 f"- T{number:03d} (open, release editor): verify row {number} is "
                 f"`{label}`; prerequisite T{prerequisite:03d}. Stop on a mismatch."
             )
-        plan = plan.replace("## Concrete Steps", "\n".join(index) + "\n\n## Concrete Steps")
+        plan = plan.replace("#### Task T001:", "\n".join(index) + "\n\n#### Task T001:")
     else:
         plan = padded(plan, 12288 if args.case == "create-exact" else 12289)
     path = "draft.md" if args.case.startswith("create") else "AtlasPlan.md"

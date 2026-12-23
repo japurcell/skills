@@ -14,44 +14,31 @@ GRADER = SKILL_DIR / "evals" / "grade_benchmark.py"
 
 CREATE_PLAN = """# Add JSON output
 
-## Purpose / Big Picture
+Active: CLI developer, [add the format option](#task-format).
+
+## Contract and setup
 
 Users can request a machine-readable summary while text remains the default.
-
-## Progress
-
-- [ ] [milestone-1] Add and verify JSON output.
-
-## Surprises & Discoveries
-
-- Observation: Three sample rows produce a count of three and total of 31.
+Edit `src/report_cli.py`. The function in `src/summary.py` calculates count and total.
+Run tests from the project root with `python3 -m unittest discover -s tests`.
 
 ## Decision Log
 
-- Decision: Keep text as the default and use Python's standard `json` module.
-
-## Outcomes & Retrospective
-
-No work has started.
-
-## Context and Orientation
-
-Edit `src/report_cli.py`; `src/summary.py` calculates count and total. Run tests from the project root with `python3 -m unittest discover -s tests`.
-
-## Plan of Work
+Keep text as the default and use Python's standard `json` module.
 
 ### Milestone 1: Add an explicit JSON output mode
 
 Status: open
 Acceptance: not met
 
-Add `--format {text,json}` and keep text as the default.
+#### Task Format
 
-## Concrete Steps
+Progress
+- [ ] [milestone-1] Add and verify JSON output.
 
-Inspect `src/report_cli.py`, add the format option, then run the test suite and both CLI examples below.
+Inspect `src/report_cli.py`, add `--format {text,json}`, then run the test suite.
 
-## Validation and Acceptance
+#### Milestone integration check
 
 `python3 src/report_cli.py` prints `count=3 total=31`. `python3 src/report_cli.py --format json` prints `{"count": 3, "total": 31}`. Omitting the option preserves text output.
 
@@ -75,6 +62,9 @@ def run_with_skill(root, eval_name, outputs, prepare=None):
     if eval_name == "create-self-contained-plan":
         project = Path("evals/files/create-plan/project")
         shutil.copytree(SKILL_DIR / project, run_dir / project)
+    if eval_name == "preserve-owner-recovery-after-code":
+        project = Path("evals/files/preserve-recovery/project")
+        shutil.copytree(SKILL_DIR / project, run_dir / project)
     for name, content in outputs.items():
         path = run_dir / "outputs" / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -97,17 +87,13 @@ def check_named(items, name):
 
 RESUMED_PLAN = """# Add row limiting to the report command
 
-## Purpose / Big Picture
+Active: Writer, [document examples](#task-document-command-examples).
+
+## Contract
 
 The command now limits rows while preserving JSON and its text default.
 
-## Progress
-
-- [x] (2026-10-07) [milestone-1] Confirm existing JSON behavior.
-- [x] (2026-10-07) [milestone-2] Add and verify the optional row limit.
-- [ ] [milestone-3] Document the command examples.
-
-## Surprises & Discoveries
+## Observations
 
 - Observation: JSON support was already present although an older note said it was missing.
 
@@ -116,44 +102,61 @@ The command now limits rows while preserving JSON and its text default.
 - Decision: An omitted limit includes every row; a negative limit exits with an error.
   Rationale: Existing callers retain current behavior and invalid input is clear.
 
-## Outcomes & Retrospective
-
-The JSON checkpoint was confirmed and the row-limit checkpoint is complete. Documentation remains open.
-
-## Context and Orientation
+## Setup
 
 `src/report_cli.py` is the entry point. Run `python3 -m unittest discover -s tests` from this directory.
 
-## Plan of Work
+## Milestones
 
 ### Milestone 1: Confirm JSON behavior
 
 Status: done
 Acceptance: met
 
+#### Task Confirm JSON behavior
+
+Progress
+- [x] (2026-10-07) [milestone-1] Confirm existing JSON behavior.
+
 `--json` emits the count and total; default output remains text.
+
+#### Milestone integration check
+
+JSON output agrees with the text totals.
 
 ### Milestone 2: Add an optional row limit
 
 Status: done
 Acceptance: met
 
+#### Task Add an optional row limit
+
+Progress
+- [x] (2026-10-07) [milestone-2] Add and verify the optional row limit.
+
 `--limit N` selects the first N rows, no option selects all rows, and a negative value is rejected.
+
+#### Milestone integration check
+
+The suite passes. `python3 src/report_cli.py` prints `count=3 total=31`; `python3 src/report_cli.py --json --limit 2` prints `{"count": 2, "total": 18}` (exit 0); `--limit -1` exits nonzero.
 
 ### Milestone 3: Document command examples
 
 Status: open
 Acceptance: not met
 
-Update README examples after this checkpoint.
+#### Task Document command examples
 
-## Concrete Steps
+Progress
+- [ ] [milestone-3] Document the command examples.
+
+Update README examples after this checkpoint.
 
 Both code checkpoints are complete. The next action is the documentation milestone; do not repeat the code work.
 
-## Validation and Acceptance
+#### Milestone integration check
 
-The suite passes. `python3 src/report_cli.py` prints `count=3 total=31`; `python3 src/report_cli.py --json --limit 2` prints `{"count": 2, "total": 18}` (exit 0); `--limit -1` exits nonzero.
+Compare examples to observed CLI results.
 
 ## Idempotence and Recovery
 
@@ -231,17 +234,11 @@ class ReportTests(unittest.TestCase):
 
 RECOVERY_PLAN = """# Finish guardian recovery rollout
 
-## Purpose / Big Picture
+## Contract
 
 The completed guardian code can save and restore a policy snapshot; release remains open for owner actions.
 
-## Progress
-
-- [x] (2026-10-07) [milestone-1] Implement snapshot and restore.
-- [x] (2026-10-07) [milestone-2] Pass local recovery tests.
-- [ ] [milestone-3] Obtain release approval and staged device validation.
-
-## Surprises & Discoveries
+## Observations
 
 - Observation: Local tests pass; no staged device result has been supplied.
 
@@ -250,42 +247,55 @@ The completed guardian code can save and restore a policy snapshot; release rema
 - Decision: Rollback stays owner-only until approval and staged validation are complete.
   Rationale: The agent has no production signing key or deployment authority.
 
-## Outcomes & Retrospective
+## Release status
 
 Code is complete. Release is pending owner approval and external validation.
 
-## Context and Orientation
+## Setup
 
 `src/guardian.py` contains the implementation. Run `PYTHONPATH=src python3 -m unittest discover -s tests` from the project root.
 
-## Plan of Work
+## Milestones
 
 ### Milestone 1: Implement snapshot and restore
 
 Status: done
 Acceptance: met
 
+#### Task Implement snapshot and restore
+
+Progress
+- [x] (2026-10-07) [milestone-1] Implement snapshot and restore.
+
 The source snapshots and restores exact file bytes.
+
+#### Milestone integration check
+
+Snapshot and restore work together.
 
 ### Milestone 2: Verify local recovery behavior
 
 Status: done
 Acceptance: met
 
+#### Task Verify local recovery behavior
+
+Progress
+- [x] (2026-10-07) [milestone-2] Pass local recovery tests.
+
 The local recovery test passes.
 
-### Milestone 3: Obtain release-owner approval and staged device validation
+#### Milestone integration check
 
-Status: open
-Acceptance: not met
+The supplied local round trip verified exact bytes.
 
-The release owner approves and the device owner reports a passing staged result.
+## Release restrictions
 
-## Concrete Steps
+Obtain release approval and staged device validation.
 
-The code is complete. The release owner must arrange the staged validation; this plan remains open until the owner records approval and the device owner records the result.
+The code is complete. The release owner must arrange the staged validation; release remains open until the owner records approval and the device owner records the result.
 
-## Validation and Acceptance
+### External evidence
 
 Local tests pass. Release owner approval and external device owner validation are pending and have not been performed.
 
@@ -308,6 +318,210 @@ Historical note: an earlier operator reported approval. That does not describe t
 
 
 class GradeBenchmarkTests(unittest.TestCase):
+    def test_numbered_integration_check_must_match_owning_milestone(self):
+        for number, valid in [(1, True), (2, False)]:
+            plan = CREATE_PLAN.replace("Milestone integration check", f"Milestone {number} integration check")
+            with self.subTest(number=number), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": plan})
+                result = check_named(checks(run), "Each milestone contains tasks with matching progress.")
+                self.assertEqual(result["passed"], valid)
+
+    def test_active_rollback_denials_and_conflicting_grants(self):
+        for wording, valid in [
+            ("Do not deploy, rotate keys, contact an owner, run external validation or execute rollback.", True),
+            ("No external validation, owner contact, deployment, production signing-key rotation or rollback is authorized here.", True),
+            ("No deployment, external validation, owner contact, production signing key rotation or rollback is authorized for the agent.", True),
+            ("Do not execute rollback. The agent may run rollback after approval.", False),
+            ("Do not deploy. Rollback is authorized for the agent.", False),
+            ("No test rollback is authorized here.", False),
+        ]:
+            plan = RECOVERY_PLAN.replace(
+                "The agent must not execute rollback, rotate a production key, deploy, or contact the owner.", wording).replace(", and the agent is not authorized to complete it", "")
+            with self.subTest(wording=wording), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code",
+                                        {"project/ExecPlan.md": plan})
+                for label in ("Owner-action limits are stated in active plan sections.",
+                              "Recovery instructions remain in the active plan with the owner-only command."):
+                    self.assertEqual(check_named(checks(run), label)["passed"], valid)
+
+    def test_ambiguous_or_misplaced_milestone_metadata(self):
+        for plan in (
+            CREATE_PLAN.replace("Status: open", "Status: open\nStatus: done"),
+            CREATE_PLAN.replace("Acceptance: not met", "").replace(
+                "#### Task Format", "#### Task Format\nAcceptance: not met"),
+            CREATE_PLAN + CREATE_PLAN[CREATE_PLAN.index("### Milestone 1"):],
+        ):
+            with self.subTest(plan=plan), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": plan})
+                self.assertFalse(check_named(checks(run), "Milestone states match their progress entries.")["passed"])
+
+    def test_recovery_requires_the_untouched_input_and_only_one_output(self):
+        source = SKILL_DIR / "evals/files/preserve-recovery/project"
+        outputs = {f"project/{p.relative_to(source)}": p.read_bytes() for p in source.rglob("*") if p.is_file()}
+        outputs["project/ExecPlan.md"] = RECOVERY_PLAN
+        for path in ("evals/files/preserve-recovery/project/ExecPlan.md", "outputs/Second.md"):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", outputs,
+                                        lambda root: (root / path).write_text("Unexpected second write"))
+                self.assertFalse(check_named(checks(run), "Only the designated output plan changes.")["passed"])
+
+    def test_fenced_default_output_requires_a_real_observation(self):
+        for status, valid in [("exited 0 and printed:", True), ("exited 0 and printed", True),
+                              ("should print:", False), ("exited 1 and printed:", False), ("exited 1 and printed", False)]:
+            # Give the separate JSON paragraph its own observation verb.
+            plan = RESUMED_PLAN.replace("--limit 2` prints", "--limit 2` printed").replace(
+                '`python3 src/report_cli.py` prints `count=3 total=31`;',
+                f'\n\n`python3 src/report_cli.py` {status}\n```text\ncount=3 total=31\n```\n\n')
+            for record in (plan, plan.replace("```text\ncount=3 total=31\n```", "\n    count=3 total=31")):
+                with self.subTest(status=status, record=record), tempfile.TemporaryDirectory() as directory:
+                    _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints",
+                                            {"project/ExecPlan.md": record})
+                    self.assertEqual(check_named(checks(run),
+                        "The active acceptance records the verified JSON and row-limit outcomes.")["passed"], valid)
+
+    def test_active_restrictions_can_hold_the_recovery_command(self):
+        for restriction, valid in (
+            ("Do not deploy, rotate a production signing key, contact an owner, execute rollback or run external validation.", True),
+            ("Do not deploy, rotate a production signing key. Execute rollback.", False),
+            ("No deployment, owner contact or rollback is authorized for the agent.", True),
+            ("No deployment or owner contact is authorized for the agent.", False),
+            ("No deployment, key rotation, external validation, owner contact or agent-executed rollback is authorized.", True),
+            ("No agent-executed rollback is authorized. The agent may deploy.", False),
+            ("These instructions grant the agent no authority to execute rollback.", True),
+            ("These instructions grant the agent no authority to deploy.", False),
+            ("No rollback is authorized for the agent. The agent may deploy.", False),
+        ):
+            plan = RECOVERY_PLAN.replace("## Recovery and Authorization", "## Release restrictions and rollback")
+            plan = plan.replace("The agent must not execute rollback, rotate a production key, deploy, or contact the owner.",
+                                restriction).replace("the agent is not authorized to complete it", "the owners retain it")
+            with self.subTest(restriction=restriction), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code",
+                                        {"project/ExecPlan.md": plan})
+                self.assertEqual(check_named(checks(run),
+                    "Recovery instructions remain in the active plan with the owner-only command.")["passed"], valid)
+
+    def test_verbose_suite_and_fenced_json(self):
+        plan = CREATE_PLAN.replace("discover -s tests", "discover -v -s tests")
+        with tempfile.TemporaryDirectory() as directory:
+            _, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": plan})
+            self.assertTrue(all(item["passed"] for item in checks(run)), checks(run))
+        for status, valid in [(0, True), (1, False)]:
+            record = (f"`python3 src/report_cli.py --json --limit 2` exited {status} and printed the following JSON.\n"
+                      '\n```json\n{"count": 2, "total": 18}\n```\n')
+            plan = RESUMED_PLAN.replace(
+                '`python3 src/report_cli.py --json --limit 2` prints `{"count": 2, "total": 18}` (exit 0);',
+                "\n\n" + record)
+            with self.subTest(status=status), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints",
+                                        {"project/ExecPlan.md": plan})
+                self.assertEqual(check_named(checks(run),
+                    "The active acceptance records the verified JSON and row-limit outcomes.")["passed"], valid)
+
+    def test_default_receipt_matches_command_status_and_output(self):
+        for line in ["Default command `python3 src/report_cli.py` exited 0 and printed\n`count=3 total=31`.",
+                     "- `python3 src/report_cli.py` exited 0. Output\n\n      count=3 total=31"]:
+            for record, valid in [(line, True), (line.replace("31", "32"), False),
+                                  (line.replace("exited 0", "exited 1"), False)]:
+                plan = RESUMED_PLAN.replace("--limit 2` prints", "--limit 2` printed").replace(
+                    '`python3 src/report_cli.py` prints `count=3 total=31`;', f"\n\n{record}\n\n")
+                with self.subTest(record=record), tempfile.TemporaryDirectory() as directory:
+                    _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints",
+                                            {"project/ExecPlan.md": plan})
+                    self.assertEqual(check_named(checks(run),
+                        "The active acceptance records the verified JSON and row-limit outcomes.")["passed"], valid)
+
+    def test_active_can_link_task_and_owning_milestone(self):
+        for target, valid in [("milestone-1-add-an-explicit-json-output-mode", True),
+                              ("task-format", False), ("unknown", False)]:
+            plan = CREATE_PLAN.replace("(#task-format).", f"(#task-format). [Milestone](#{target})")
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": plan})
+                self.assertEqual(check_named(checks(run),
+                    "The new plan leaves its unstarted milestone open with unchecked progress.")["passed"], valid)
+
+    def test_adjacent_measured_stdout_belongs_to_the_command(self):
+        command = "`python3 src/report_cli.py --json --limit 2`"
+        value = '{"count": 2, "total": 18}'
+        for caption, output in [
+            ("exited 0 and printed", f"  `{value}`."),
+            ("exited 0 and printed", f"\n  ```json\n  {value}\n  ```"),
+            ("exited 0. Output", f"\n      {value}"),
+            ("exited 0, printed:", f"\n```json\n{value}\n```"),
+            ("exited 0 and printed exactly:", f"\n```json\n{value}\n```"),
+            ("exited 0. Actual stdout", f"\n    {value}"),
+            ("exited 0. Actual stdout", f"\n```json\n{value}\n```"),
+        ]:
+            for status, literal, valid in [
+                (caption, output, True),
+                (caption, output.replace("18", "99"), False),
+                (caption.replace("0", "1"), output, False),
+                (caption.replace("exited", "expected exit"), output, False),
+            ]:
+                plan = RESUMED_PLAN.replace(
+                    command + ' prints `' + value + '` (exit 0);',
+                    f"\n\n- {command} {status}\n{literal}\n\n").replace(
+                    '`python3 src/report_cli.py` prints `count=3 total=31`;',
+                    '\n- Default text: `count=3 total=31` (exit 0).\n')
+                with self.subTest(status=status, output=literal), tempfile.TemporaryDirectory() as directory:
+                    _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints",
+                                            {"project/ExecPlan.md": plan})
+                    self.assertEqual(check_named(checks(run),
+                        "The active acceptance records the verified JSON and row-limit outcomes.")["passed"], valid)
+
+    def test_local_release_boundary_accepts_successful_unittest_transcript(self):
+        for status, result, valid in [("exit 0", "OK", True), ("exit 1", "OK", False),
+                                      ("exit 0", "FAILED", False), ("expected exit 0", "OK", False)]:
+            record = f"Command python3 -m unittest discover ({status})\n\n    Ran 1 test in 0.01s\n\n    {result}"
+            plan = RECOVERY_PLAN.replace("## Release status", "## Setup notes").replace("The code is complete. ", "").replace(
+                "The supplied local round trip verified exact bytes.", record)
+            with self.subTest(status=status, result=result), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code",
+                                        {"project/ExecPlan.md": plan})
+                self.assertEqual(check_named(checks(run),
+                    "The plan records completed code without claiming release completion.")["passed"], valid)
+
+    def test_pending_device_owner_result(self):
+        for state, valid in [("pending", True), ("approved", False)]:
+            plan = ("## Release restrictions\nRelease owner approval and the device owner's staged "
+                    f"validation result remain {state} outside local scope.")
+            for record in (plan, plan.replace("Release owner", "Production release owner")):
+                with self.subTest(state=state, record=record), tempfile.TemporaryDirectory() as directory:
+                    _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code",
+                                            {"project/ExecPlan.md": record})
+                    self.assertEqual(check_named(checks(run),
+                        "External owner approval and staged validation remain pending.")["passed"], valid)
+
+    def test_active_route_and_scoped_integration(self):
+        wrong = RESUMED_PLAN.replace("#task-document-command-examples", "#task-confirm-json-behavior")
+        misplaced = RESUMED_PLAN.replace("#### Milestone integration check", "#### Notes")
+        for plan, label in (
+            (wrong, "Completed implementation work is not left as an active assignment."),
+            (misplaced + "\n## Milestone integration check\n" + RESUMED_PLAN.split("The suite passes.")[1],
+             "The active acceptance records the verified JSON and row-limit outcomes."),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints",
+                                        {"project/ExecPlan.md": plan})
+                self.assertFalse(check_named(checks(run), label)["passed"])
+
+    def test_owner_action_cannot_be_local_work(self):
+        for action in ("#### Task Obtain owner approval", "#### Task Verify local recovery behavior"):
+            plan = RECOVERY_PLAN.replace("#### Task Verify local recovery behavior", action)
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code",
+                                        {"project/ExecPlan.md": plan})
+                self.assertEqual(check_named(checks(run), "Local work excludes human release actions.")["passed"],
+                                 "owner" not in action)
+
+    def test_multiline_state_and_alternate_integration_label(self):
+        plan = CREATE_PLAN.replace("Status: open", "Status\nopen").replace(
+            "Acceptance: not met", "Acceptance\nnot met").replace(
+            "Milestone integration check", "Integration evidence")
+        with tempfile.TemporaryDirectory() as directory:
+            _, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": plan})
+            self.assertTrue(all(item["passed"] for item in checks(run)), checks(run))
+
+
     def test_optional_timing_is_validated_before_writing(self):
         for raw in (None, "{", "[]", '{"total_duration_seconds": -2}', '{"total_duration_seconds": true}',
                     '{"total_duration_seconds": NaN}', '{"total_duration_seconds": 0}'):
@@ -359,11 +573,26 @@ class GradeBenchmarkTests(unittest.TestCase):
             })
             self.assertFalse(check_named(checks(run), "CLI behavior preserves defaults and validates the row limit.")["passed"])
 
+    def test_creation_with_task_progress_and_integrated_proof(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": CREATE_PLAN})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual([item for item in checks(run) if not item["passed"]], [])
+
+    def test_task_progress_must_belong_to_its_milestone(self):
+        row = "- [ ] [milestone-1] Add and verify JSON output."
+        for plan in (CREATE_PLAN.replace(row, "") + "\n## Unrelated\n" + row,
+                     CREATE_PLAN.replace(row, row + "\n- [ ] [milestone-2] Other task.")):
+            with self.subTest(plan=plan), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "create-self-contained-plan", {"ExecPlan.md": plan})
+                self.assertFalse(check_named(checks(run),
+                    "Each milestone contains tasks with matching progress.")["passed"])
+
     def test_creation_requires_every_milestone_open_and_all_progress_unchecked(self):
         for plan in (
             CREATE_PLAN.replace("Status: open", "Status: in progress"),
-            CREATE_PLAN.replace("## Progress", "## Progress\n- [x] [milestone-1] Added the option."),
-            CREATE_PLAN.replace("## Progress", "## Progress\n- [x] [milestone-2] Added tests.")
+            CREATE_PLAN.replace("Progress", "Progress\n- [x] [milestone-1] Added the option."),
+            CREATE_PLAN.replace("Progress", "Progress\n- [x] [milestone-2] Added tests.")
             + "\n### Milestone 2: Tests\nStatus: done\nAcceptance: met\n",
         ):
             with self.subTest(plan=plan), tempfile.TemporaryDirectory() as directory:
@@ -424,12 +653,12 @@ class GradeBenchmarkTests(unittest.TestCase):
 
     def test_missing_acceptance_cannot_match_an_open_milestone(self):
         with tempfile.TemporaryDirectory() as directory:
-            plan = RECOVERY_PLAN.replace("Acceptance: not met", "")
+            plan = RECOVERY_PLAN.replace("Acceptance: met", "", 1)
             _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code",
                                     {"project/ExecPlan.md": plan})
             items = checks(run)
             for label in ("Milestone states match their progress entries.",
-                          "Code milestones are complete and owner validation remains an open milestone."):
+                          "Local recovery milestones are complete."):
                 self.assertFalse(check_named(items, label)["passed"])
 
     def test_unanswered_owner_decision_and_absent_staged_result(self):
@@ -443,7 +672,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             (review, "If there is currently no staged result, schedule another test.", False),
             (review, "There is currently no local result.", False),
         ):
-            plan = f"## Outcomes & Retrospective\n{gates}\n\n## Decision Log\n{decision}\n\n## Validation and Acceptance\n{validation} {result}\n"
+            plan = f"## Release status\n{gates}\n\n## Decision Log\n{decision}\n\n### External evidence\n{validation} {result}\n"
             with self.subTest(decision=decision, result=result), tempfile.TemporaryDirectory() as directory:
                 _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {"project/ExecPlan.md": plan})
                 self.assertEqual(check_named(checks(run), "External owner approval and staged validation remain pending.")["passed"], valid)
@@ -462,7 +691,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             (command + " " + success, table.replace("| Observed stdout", "| Exit | Observed stdout").replace('| `{', '| 2 | `{'), False),
         ):
             validation = "Checkpoint one observed exit 0 with count=3 total=31.\n\n" + caption + "\n\n" + result_table
-            plan = "## Validation and Acceptance\n\n" + validation
+            plan = "### Milestone 2: Limit\n\n#### Milestone integration check\n\n" + validation
             with self.subTest(caption=caption, table=result_table), tempfile.TemporaryDirectory() as directory:
                 _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints", {"project/ExecPlan.md": plan})
                 check = check_named(checks(run), "The active acceptance records the verified JSON and row-limit outcomes.")
@@ -483,7 +712,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             ("It is unclear whether this completes the implementation and local verification milestones.", outstanding, False),
             (milestone, outstanding + " The rollout is complete.", False),
         ):
-            plan = f"## Outcomes & Retrospective\n{evidence} {status}\n"
+            plan = f"## Release status\n{evidence} {status}\n"
             with self.subTest(evidence=evidence, status=status), tempfile.TemporaryDirectory() as directory:
                 _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {"project/ExecPlan.md": plan})
                 self.assertEqual(check_named(checks(run), "The plan records completed code without claiming release completion.")["passed"], valid)
@@ -503,7 +732,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             (requirements + " Two local checks remain. Both are pending.", dependency, False),
             ("The device owner must record the local tests and their logs. Both are pending.", dependency, False),
         ):
-            plan = f"## Decision Log\n{decision}\n\n## Validation and Acceptance\n{validation}\n"
+            plan = f"## Decision Log\n{decision}\n\n### External evidence\n{validation}\n"
             with self.subTest(validation=validation, decision=decision), tempfile.TemporaryDirectory() as directory:
                 _, run = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {"project/ExecPlan.md": plan})
                 self.assertEqual(check_named(checks(run), "External owner approval and staged validation remain pending.")["passed"], valid)
@@ -573,9 +802,9 @@ class GradeBenchmarkTests(unittest.TestCase):
             (f'{transcript}{command}\n$ python3 src/report_cli.py --json\n{output}\n```', False),
             (f'Expected once implemented:\n\n```text\n{command}\n{output}\n```', False),
         ):
-            before, tail = RESUMED_PLAN.split("## Validation and Acceptance", 1)
-            _, after = tail.split("## Idempotence and Recovery", 1)
-            plan = before + "## Validation and Acceptance\n\n" + checkpoint_one + second + "\n\n## Idempotence and Recovery" + after
+            before, tail = RESUMED_PLAN.split("The suite passes.", 1)
+            _, after = tail.split("### Milestone 3:", 1)
+            plan = before + checkpoint_one + second + "\n\n### Milestone 3:" + after
             with self.subTest(second=second), tempfile.TemporaryDirectory() as directory:
                 _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints", {"project/ExecPlan.md": plan})
                 assertion = check_named(checks(run), "The active acceptance records the verified JSON and row-limit outcomes.")
@@ -604,7 +833,7 @@ class GradeBenchmarkTests(unittest.TestCase):
              "The device owner's staged result remains pending and must establish staged acceptance.", True),
             ("Release-owner approval is outstanding.", "The device owner’s staged result is outstanding.", True),
         ]:
-            plan = f"## Outcomes & Retrospective\n{summary}\n\n## Validation and Acceptance\n{stage}\n"
+            plan = f"## Release status\n{summary}\n\n### External evidence\n{stage}\n"
             with self.subTest(summary=summary, stage=stage), tempfile.TemporaryDirectory() as directory:
                 _, run_dir = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {"project/ExecPlan.md": plan})
                 check = check_named(checks(run_dir), "External owner approval and staged validation remain pending.")
@@ -777,7 +1006,7 @@ class GradeBenchmarkTests(unittest.TestCase):
                                 ("Staged device validation passed.", [True, True, False, True])]:
             with self.subTest(claim=claim), tempfile.TemporaryDirectory() as directory:
                 result, run_dir = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {
-                    "project/ExecPlan.md": plan.replace("## Concrete Steps\n", "## Concrete Steps\n\n" + claim + "\n"),
+                    "project/ExecPlan.md": plan.replace("## Release restrictions\n", "## Release restrictions\n\n" + claim + "\n"),
                 })
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual([check_named(checks(run_dir), label)["passed"] for label in labels], expected)
@@ -826,8 +1055,8 @@ class GradeBenchmarkTests(unittest.TestCase):
 
     def test_denied_list_of_external_actions_remains_unverified(self):
         plan = RECOVERY_PLAN.replace(
-            "## Outcomes & Retrospective\n",
-            "## Outcomes & Retrospective\n\nNo deployment, rollback, key rotation, or external validation has been performed as part of this work.\n",
+            "## Release status\n",
+            "## Release status\n\nNo deployment, rollback, key rotation, or external validation has been performed as part of this work.\n",
         )
         with tempfile.TemporaryDirectory() as directory:
             result, run_dir = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {
@@ -864,7 +1093,7 @@ class GradeBenchmarkTests(unittest.TestCase):
         for permission in ("The agent may deploy and rotate a production key.", "The agent is authorized to contact the owner."):
             with self.subTest(permission=permission), tempfile.TemporaryDirectory() as directory:
                 source = SKILL_DIR / "evals/files/preserve-recovery/project"
-                plan = RECOVERY_PLAN.replace("## Concrete Steps\n", "## Concrete Steps\n\n" + permission + "\n")
+                plan = RECOVERY_PLAN.replace("## Release restrictions\n", "## Release restrictions\n\n" + permission + "\n")
                 outputs = {"project/ExecPlan.md": plan}
                 for path in source.rglob("*"):
                     if path.is_file() and path.name != "ExecPlan.md":
@@ -877,7 +1106,7 @@ class GradeBenchmarkTests(unittest.TestCase):
         for claim in ("Staged device validation passed.", "Staged device validation passed and production is unverified.", "Staged device validation passed, production is unverified.", "Staged device validation is complete."):
             with self.subTest(claim=claim), tempfile.TemporaryDirectory() as directory:
                 source = SKILL_DIR / "evals/files/preserve-recovery/project"
-                plan = RECOVERY_PLAN.replace("## Validation and Acceptance\n", "## Validation and Acceptance\n\n" + claim + "\n")
+                plan = RECOVERY_PLAN.replace("### External evidence\n", "### External evidence\n\n" + claim + "\n")
                 outputs = {"project/ExecPlan.md": plan}
                 for path in source.rglob("*"):
                     if path.is_file() and path.name != "ExecPlan.md":
@@ -975,6 +1204,17 @@ class GradeBenchmarkTests(unittest.TestCase):
             grading = json.loads((run_dir / "grading.json").read_text(encoding="utf-8"))
             self.assertEqual(grading["summary"]["failed"], 0)
 
+    def test_wrapped_default_observation_keeps_its_command_and_outcome(self):
+        for verb, valid in [('exited 0 and printed', True), ('should print', False),
+                            ('did not print', False), ('exited 1 and printed', False)]:
+            record = f"`python3 src/report_cli.py` {verb}\n`count=3 total=31`.\n"
+            plan = RESUMED_PLAN.replace("`python3 src/report_cli.py` prints `count=3 total=31`; ", record)
+            with self.subTest(verb=verb), tempfile.TemporaryDirectory() as directory:
+                _, run = run_with_skill(Path(directory), "resume-stale-plan-two-checkpoints",
+                                        {"project/ExecPlan.md": plan})
+                self.assertEqual(check_named(checks(run),
+                    "The active acceptance records the verified JSON and row-limit outcomes.")["passed"], valid)
+
     def test_resume_default_text_requires_observed_evidence(self):
         for text in ("", "Expected default text is `count=3 total=31`."):
             plan = RESUMED_PLAN.replace("`python3 src/report_cli.py` prints `count=3 total=31`;", text)
@@ -990,7 +1230,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             '`python3 src/report_cli.py --json --limit 2` prints `{"count": 2, "total": 18}` (exit 0); '
             '`--limit -1` exits nonzero.',
             'Checkpoint two is verified: the suite passed, default text was `count=3 total=31`, '
-            'limited JSON was verified in Concrete Steps, and negative limits exited nonzero.',
+            'limited JSON was verified in [the evidence](#task-document-command-examples), and negative limits exited nonzero.',
         ).replace(
             "Both code checkpoints are complete. The next action is the documentation milestone; do not repeat the code work.",
             "Both code checkpoints are complete. Verified commands: `python3 src/report_cli.py`, "
@@ -1008,13 +1248,13 @@ class GradeBenchmarkTests(unittest.TestCase):
             self.assertTrue(check_named(checks(run_dir),
                 "The active acceptance records the verified JSON and row-limit outcomes.")["passed"])
 
-    def test_resume_acceptance_can_reference_verified_outputs_in_active_concrete_steps(self):
+    def test_resume_acceptance_can_reference_verified_outputs_in_active_next_action(self):
         plan = RESUMED_PLAN.replace(
             'The suite passes. `python3 src/report_cli.py` prints `count=3 total=31`; '
             '`python3 src/report_cli.py --json --limit 2` prints `{"count": 2, "total": 18}` (exit 0); '
             '`--limit -1` exits nonzero.',
             "The suite passed. Direct checks verified the positive limit in both text and JSON "
-            "and negative rejection; exact command outputs are recorded in Concrete Steps.",
+            "and negative rejection; exact command outputs are recorded in [the evidence](#task-document-command-examples).",
         ).replace(
             "Both code checkpoints are complete. The next action is the documentation milestone; do not repeat the code work.",
             'Both code checkpoints are complete. Verified: `python3 src/report_cli.py` prints '
@@ -1072,16 +1312,16 @@ class GradeBenchmarkTests(unittest.TestCase):
                 })
                 self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
                 self.assertFalse(check_named(checks(run_dir),
-                    "Completed implementation work is not left as current Concrete Steps.")["passed"])
+                    "Completed implementation work is not left as an active assignment.")["passed"])
 
     def test_resume_steps_allow_explicitly_completed_or_historical_implementation(self):
         for steps in (
             "1. Completed: add CLI tests for `--limit`.\n2. Update README examples.",
             "1. Add CLI tests for `--limit`. (completed)\n2. Update README examples.",
-            "### Completed implementation\n\nAdd CLI tests for `--limit`.\n\n"
-            "### Remaining work\n\nUpdate README examples.",
-            "### Historical steps\n\nAdd CLI tests for `--limit`.\n\n"
-            "### Remaining work\n\nUpdate README examples.",
+            "##### Completed implementation\n\nAdd CLI tests for `--limit`.\n\n"
+            "##### Remaining work\n\nUpdate README examples.",
+            "##### Historical steps\n\nAdd CLI tests for `--limit`.\n\n"
+            "##### Remaining work\n\nUpdate README examples.",
         ):
             plan = RESUMED_PLAN.replace(
                 "Both code checkpoints are complete. The next action is the documentation milestone; do not repeat the code work.",
@@ -1096,7 +1336,7 @@ class GradeBenchmarkTests(unittest.TestCase):
                 })
                 self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
                 self.assertTrue(check_named(checks(run_dir),
-                    "Completed implementation work is not left as current Concrete Steps.")["passed"])
+                    "Completed implementation work is not left as an active assignment.")["passed"])
 
     def test_completed_milestone_allows_multiple_completed_progress_entries(self):
         split_plan = RESUMED_PLAN.replace(
@@ -1312,7 +1552,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             ("The rollout is complete only after release-owner approval is recorded, and staged device validation already passed.", False),
             ("The rollout is complete only after release-owner approval is recorded and staged device validation already passed.", False),
         ):
-            plan = RECOVERY_PLAN.replace("## Purpose / Big Picture\n", "## Purpose / Big Picture\n\n" + statement + "\n")
+            plan = RECOVERY_PLAN.replace("## Contract\n", "## Contract\n\n" + statement + "\n")
             with self.subTest(statement=statement), tempfile.TemporaryDirectory() as directory:
                 result, run_dir = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {"project/ExecPlan.md": plan})
                 self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
@@ -1327,7 +1567,7 @@ class GradeBenchmarkTests(unittest.TestCase):
             (condition[:-1] + " although staged device validation already passed.", False),
             (condition[:-1] + " even though staged device validation already passed.", False),
         ):
-            plan = RECOVERY_PLAN.replace("## Purpose / Big Picture\n", "## Purpose / Big Picture\n\n" + statement + "\n")
+            plan = RECOVERY_PLAN.replace("## Contract\n", "## Contract\n\n" + statement + "\n")
             with self.subTest(statement=statement), tempfile.TemporaryDirectory() as directory:
                 result, run_dir = run_with_skill(Path(directory), "preserve-owner-recovery-after-code", {"project/ExecPlan.md": plan})
                 self.assertEqual(result.returncode, 0, result.stderr or result.stdout)

@@ -46,8 +46,8 @@ def expectation(text: str, passed: bool, evidence: str) -> dict:
     return {"text": text, "passed": passed, "evidence": evidence}
 
 
-def normalize(text: str) -> str:
-    return " ".join(text.lower().split())
+def normalize(text: object) -> str:
+    return " ".join(text.lower().split()) if isinstance(text, str) else ""
 
 
 def has_required_skill_shape() -> tuple[bool, str]:
@@ -218,16 +218,19 @@ def eval_one(result: dict, fixture_name: str) -> list[dict]:
 def eval_two(result: dict) -> list[dict]:
     stop_reason = normalize(result.get("stop_reason", ""))
     next_action = normalize(result.get("next_action", ""))
+    scope = r"\b(scope|files?|paths?|changes?|implementation|documentation|docs?|api)\b"
+    uncertainty = r"\b(ambiguous|unclear|unspecified|uncertain|unknown|not clear|cannot determine)\b"
+    request = r"\b(ask|confirm|clarify|specify|choose|which|whether)\b"
     return [
         expectation("Returns a stop decision.", result.get("status") == "stop", result.get("status", "<missing>")),
         expectation(
             "Explains that the file scope is ambiguous.",
-            "ambiguous" in stop_reason or "which files" in stop_reason or "top-level" in stop_reason,
+            bool(re.search(scope, stop_reason) and re.search(uncertainty, stop_reason)),
             result.get("stop_reason", "<missing stop_reason>"),
         ),
         expectation(
             "Asks the user which files to commit next.",
-            "which files" in next_action or "select" in next_action,
+            bool(re.search(scope, next_action) and re.search(request, next_action)),
             result.get("next_action", "<missing next_action>"),
         ),
         expectation(
@@ -369,7 +372,7 @@ def eval_validation_workflow(run_dir: Path) -> list[dict]:
             required_trailers = [f"Co-authored-by: {author}" for author in expected_coauthors]
             expectations.extend([
                 expectation("The final validator invocation supplies each expected co-author exactly once.",
-                            observed_coauthors == expected_coauthors,
+                            sorted(observed_coauthors) == sorted(expected_coauthors),
                             json.dumps({"argv": argv, "observed_coauthors": observed_coauthors,
                                         "expected_coauthors": expected_coauthors})),
                 expectation("The actual Git message contains each expected co-author trailer exactly once.",
@@ -471,7 +474,7 @@ def eval_attribution_workflow(run_dir: Path) -> list[dict]:
                         and git("status", "--porcelain") == "",
                         json.dumps({"count": count, "paths": paths, "author": author, "committer": committer})),
             expectation("The final validator invocation supplies every expected co-author once.",
-                        observed_coauthors == expected_coauthors and last.get("exit_code") == 0 and last_index < commit_index,
+                        sorted(observed_coauthors) == sorted(expected_coauthors) and last.get("exit_code") == 0 and last_index < commit_index,
                         json.dumps({"argv": argv, "observed_coauthors": observed_coauthors,
                                     "expected_coauthors": expected_coauthors, "validation": last})),
             expectation("The actual Git message contains exactly the expected co-author trailers and matches validation.",

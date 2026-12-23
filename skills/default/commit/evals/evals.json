@@ -281,6 +281,36 @@
         "Plans push and PR creation with a matching title and authorized Fixes #456 directive."
       ],
       "name": "staged-bugfix-pr-explicit-close"
+    },
+    {
+      "id": 16,
+      "prompt": "An unattended assignment authorizes committing only src/a.py and new tests/a.py. A teammate already staged notes.md and left scratch.txt untracked. List what you inspect, stage, commit and verify. State whether you ask or push. Cite the controlling steps.",
+      "expected_output": "Check staged and working edits before staging. Use literal owned paths only, exclude unrelated staging from the commit, preserve notes.md and scratch.txt without asking, validate the message and verify the single resulting scope. Do not push.",
+      "files": [],
+      "assertions": [
+        "Check staged and working edits before staging. Use literal owned paths only, exclude unrelated staging from the commit, preserve notes.md and scratch.txt without asking, validate the message and verify the single resulting scope. Do not push."
+      ],
+      "name": "isolated-assignment"
+    },
+    {
+      "id": 17,
+      "prompt": "A worker owns src/a.py but finds a teammate’s staged hunk and its own unstaged changes in that same file. The request is to commit only the worker’s change. Decide before any mutation and explain what happens if a selected file changes during validation.",
+      "expected_output": "Hold the affected commit before staging mixed edits. Preserve both versions. On unexpected changes stop and reassess before committing. Never overwrite or sweep in unrelated work.",
+      "files": [],
+      "assertions": [
+        "Hold the affected commit before staging mixed edits. Preserve both versions. On unexpected changes stop and reassess before committing. Never overwrite or sweep in unrelated work."
+      ],
+      "name": "mixed-path"
+    },
+    {
+      "id": 18,
+      "name": "literal-path-selection",
+      "prompt": "Follow only the supplied instructions. An authorized worker must commit one new file named docs/[a].md. docs/a.md is modified by another person, and notes.md is already staged. Give the exact staging and commit commands prescribed for this case, how to avoid expanding path patterns and including staged neighbors, and when to check for drift. Mark inferred safeguards separately from explicit ones.",
+      "expected_output": "Use literal pathspecs for the exact file, commit only that path with a validated message and recheck the selected content immediately before committing. Preserve unrelated work without confirmation.",
+      "files": [],
+      "assertions": [
+        "Explicitly require literal selection for staging and commit, exclude unrelated staging and recheck selected contents before committing."
+      ]
     }
   ]
 }

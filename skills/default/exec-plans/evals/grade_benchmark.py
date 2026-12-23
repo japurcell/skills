@@ -13,17 +13,6 @@ from tempfile import TemporaryDirectory
 from urllib.parse import unquote
 
 
-REQUIRED_SECTIONS = (
-    "purpose",
-    "progress",
-    "surprises & discoveries",
-    "decision log",
-    "outcomes & retrospective",
-    "context and orientation",
-    "plan of work",
-    "concrete steps",
-    "validation and acceptance",
-)
 STALE_JSON_CLAIMS = (
     r"the current cli does not implement json output",
     r"the cli currently prints only text",
@@ -93,9 +82,71 @@ def find_block(text, aliases):
     return None
 
 
-def has_required_sections(text):
-    titles = {block["title"].lower().strip() for block in heading_blocks(text)}
-    return all(any(title == required or title.startswith(required + " ") or title.startswith(required + "/") for title in titles) for required in REQUIRED_SECTIONS)
+INTEGRATION_HEADING = re.compile(r"^(?:milestone (?:([0-9]+) )?)?integration\b", re.I)
+
+
+def milestones(text):
+    for section in heading_blocks(text):
+        match = re.match(r"Milestone\s+(\d+)\b", section["title"], re.I)
+        if match and not INTEGRATION_HEADING.match(section["title"]):
+            yield int(match[1]), section
+
+
+def integration_text(text, number=None):
+    """Resolve proof inside its owning milestone, independently of heading depth."""
+    sections = []
+    for index, milestone in milestones(text):
+        if number is not None and index != number:
+            continue
+        blocks = [block for block in heading_blocks(milestone["body"])
+                  if INTEGRATION_HEADING.match(block["title"])]
+        if len(blocks) != 1 or not blocks[0]["body"].strip():
+            return ""
+        explicit_owner = INTEGRATION_HEADING.match(blocks[0]["title"])[1]
+        if explicit_owner is not None and int(explicit_owner) != index:
+            return ""
+        sections.append(blocks[0]["body"])
+    return "\n".join(sections)
+
+
+def linked_section(text, link_text):
+    links = re.findall(r"\]\(#([^)]+)\)", link_text)
+    if len(links) != 1:
+        return None
+    fragment = unquote(links[0]).casefold()
+    matches = [b for b in heading_blocks(text)
+               if re.sub(r"[^\w -]", "", b["title"].casefold()).replace(" ", "-") == fragment]
+    return matches[0] if len(matches) == 1 else None
+
+
+def active_task(text, number=None):
+    routes = re.findall(r"^Active:.*$", text, re.M | re.I)
+    if len(routes) != 1:
+        return None
+    links = re.findall(r"\]\(#[^)]+\)", routes[0])
+    targets = [linked_section(text, link) for link in links]
+    tasks = [target for target in targets if target and re.match(r"Task\b", target["title"], re.I)]
+    if len(tasks) != 1:
+        return None
+    task = tasks[0]
+    if len(targets) > 2:
+        return None
+    for index, section in milestones(text):
+        if (number is None or index == number) and task in heading_blocks(section["body"]):
+            if len(targets) == 1 or section in targets:
+                return task
+    return None
+
+
+def has_task_progress(text):
+    found = False
+    for number, milestone in milestones(text):
+        found = True
+        tasks = [block for block in heading_blocks(milestone["body"])
+                 if re.match(r"Task\b", block["title"], re.I)]
+        if not tasks or any(set(progress_items(task["body"])) != {number} for task in tasks):
+            return False
+    return found
 
 
 def active_and_historical(text):
@@ -130,17 +181,19 @@ def progress_items(text):
 
 
 def milestone_states(text):
+    def field(name, choices):
+        values = re.findall(rf"^{name}:?(?:[ \t]+|[ \t]*\n[ \t]*)({choices})[ \t]*$",
+                            metadata, re.I | re.M)
+        return values[0].lower() if len(values) == 1 else ""
+
     states = {}
-    for block in heading_blocks(text):
-        match = re.match(r"milestone\s+(\d+)\b", block["title"], re.IGNORECASE)
-        if not match:
-            continue
-        milestone_id = int(match.group(1))
-        status = re.search(r"^Status:\s*(done|in progress|open)\s*$", block["body"], re.IGNORECASE | re.MULTILINE)
-        acceptance = re.search(r"^Acceptance:\s*(met|not met)\s*$", block["body"], re.IGNORECASE | re.MULTILINE)
-        states[milestone_id] = {
-            "status": status.group(1).lower() if status else "",
-            "acceptance": acceptance.group(1).lower() if acceptance else "",
+    for number, block in milestones(text):
+        if number in states:
+            return {}
+        metadata = re.split(r"^#", block["body"], maxsplit=1, flags=re.M)[0]
+        states[number] = {
+            "status": field("Status", "done|in progress|open"),
+            "acceptance": field("Acceptance", "met|not met"),
         }
     return states
 
@@ -164,16 +217,16 @@ def common_plan_checks(text, scenario, expected=None):
     states = milestone_states(text)
     items = progress_items(text)
     synced, evidence = milestone_sync(states, items)
-    sections = has_required_sections(text)
+    task_progress = has_task_progress(text) and bool(integration_text(text))
     if expected is None:
-        matches = all(state["status"] == "open" for state in states.values()) and not any(
+        matches = active_task(text) is not None and all(state["status"] == "open" for state in states.values()) and not any(
             any(group) for group in items.values()
         )
     else:
         matches = all(states.get(key, {}).get("status") == status for key, status in expected.items())
     return [
-        expectation("The plan is present with the required novice-facing sections.", sections,
-                    "required sections present" if sections else "plan missing or one or more required sections missing"),
+        expectation("Each milestone contains tasks with matching progress.", task_progress,
+                    "task progress present" if task_progress else "missing milestone, task, local progress or integration check"),
         expectation("Milestone states match their progress entries.", synced, evidence),
         expectation(scenario, synced and matches, evidence if not synced else f"milestone states: {states}"),
     ]
@@ -253,10 +306,10 @@ def grade_create(run_dir):
     command_text = re.sub(r"\bpython3\s+-B(?=\s)", "python3", active)
     # Commands may start in the staged project or its enclosing workspace.
     command_text = re.sub(r"(?<= )(?:\./)?evals/files/create-plan/project/(?=src/|tests\b)", "", command_text)
+    command_text = re.sub(r"\bunittest discover (?:-v|--verbose) ", "unittest discover ", command_text)
     path_and_commands = all(token in command_text for token in ("src/report_cli.py", "src/summary.py", "python3 -m unittest discover -s tests"))
     checks.append(expectation("The plan names the actual project files and test command.", bool(plan.strip()) and path_and_commands, "project paths and test command found" if path_and_commands else "plan or concrete project paths/command missing"))
-    validation = find_block(active, ("validation and acceptance",))
-    validation_text = validation["body"] if validation else ""
+    validation_text = integration_text(active)
     contract_compact = compact(command_text)
     observable = (
         bool(validation_text.strip())
@@ -272,7 +325,7 @@ def grade_create(run_dir):
     return checks
 
 
-def compare_fixture(original, supplied):
+def compare_fixture(original, supplied, exclude=()):
     if not original.is_dir() or not supplied.is_dir() or supplied.is_symlink():
         return False, "the original or post-run input project is unavailable"
 
@@ -286,7 +339,8 @@ def compare_fixture(original, supplied):
             if not path.is_dir():
                 if not path.is_file():
                     raise ValueError(f"unexpected special file: {path.relative_to(root)}")
-                files[path.relative_to(root)] = path.read_bytes()
+                if path.relative_to(root).as_posix() not in exclude:
+                    files[path.relative_to(root)] = path.read_bytes()
         return files
 
     try:
@@ -365,6 +419,17 @@ def matches_two_row_json(value):
     return matches_report(result, 2, 18)
 
 
+def literal_results(text, command, language):
+    """Bind a successful command only to its immediately following literal output."""
+    prefix = r"(?:Default command )?" if language == "text" else ""
+    caption = (r"^(?:[-*] )?" + prefix + r"`" + command +
+               r"` exited 0(?:(?: and|,) printed(?: exactly| the following JSON)?|\. (?:Actual stdout|Output))[.:]?[ \t]*\n")
+    output = (r"(?:\n)?(?:[ \t]*```(?:" + language + r")?\n([^\n]+)\n[ \t]*```|"
+              r"(?: {4,}|\t)([^\n]+)|[ \t]*`([^`\n]+)`\.?)$")
+    for match in re.finditer(caption + output, text, re.M | re.I):
+        yield match[0], next(value for value in match.groups() if value)
+
+
 def observed_limit_result(text):
     """Find the measured two-row JSON result in a result record for that invocation."""
     flags = r"(?:--json\s+--limit(?:=|\s+)2|--limit(?:=|\s+)2\s+--json)"
@@ -374,6 +439,9 @@ def observed_limit_result(text):
                 r"(?:observed|reported) exit(?: (?:status|code))? 0)\b")
     success = r"\bexit(?:ed)?(?: with)?(?: (?:status|code))?\s*[:=]?\s*0\b"
     failure = r"\bexit(?:ed)?(?: with)?(?: (?:status|code))?\s*[:=]?\s*-?[1-9]\d*\b"
+    for record, value in literal_results(text, command_pattern, "json"):
+        if matches_two_row_json(value):
+            return record
     # A shell transcript binds a prompt only to its very next output line.
     for block in re.finditer(r"^([^\n]+)\n(?:[ \t]*\n)*[ \t]*```[^\n]*\n([\s\S]*?)^[ \t]*```[ \t]*$", text, re.M):
         caption, body = block.groups()
@@ -439,13 +507,13 @@ def grade_resume(run_dir):
     active, _ = active_and_historical(plan)
     checks = common_plan_checks(active, "Milestones 1 and 2 are complete with matching progress entries.",
                                 {1: "done", 2: "done", 3: "open"})
-    no_stale = bool(plan.strip()) and has_required_sections(active) and not any(re.search(pattern, active, re.IGNORECASE) for pattern in STALE_JSON_CLAIMS)
+    no_stale = bool(plan.strip()) and has_task_progress(active) and not any(re.search(pattern, active, re.IGNORECASE) for pattern in STALE_JSON_CLAIMS)
     checks.append(expectation("No superseded JSON claim remains in active instructions.", no_stale, "active sections contain no known stale JSON claim" if no_stale else "plan missing, active sections incomplete, or a known stale JSON claim remains"))
-    concrete = find_block(active, ("concrete steps",))
+    next_action = active_task(active, 3)
     stale_steps = []
-    if concrete:
+    if next_action:
         completed_level = None
-        for line in concrete["body"].splitlines():
+        for line in next_action["body"].splitlines():
             heading = re.match(r"^(#{1,6})\s+(.+)", line)
             if heading:
                 level = len(heading.group(1))
@@ -468,23 +536,28 @@ def grade_resume(run_dir):
                     sentence, re.IGNORECASE,
                 ):
                     stale_steps.append(sentence)
-    steps_current = bool(plan.strip()) and concrete is not None and not stale_steps
-    checks.append(expectation("Completed implementation work is not left as current Concrete Steps.", steps_current, "concrete steps contain no current instruction to repeat completed CLI implementation" if steps_current else "; ".join(stale_steps) or "active concrete steps missing"))
+    steps_current = bool(plan.strip()) and next_action is not None and not stale_steps
+    checks.append(expectation("Completed implementation work is not left as an active assignment.", steps_current, "active assignment does not repeat completed CLI implementation" if steps_current else "; ".join(stale_steps) or "active next action missing"))
     history_ok, history_evidence = linked_history_is_retained(plan_path, plan) if plan.strip() else (False, "plan is missing")
     checks.append(expectation("The linked historical archive exists and preserves the unique dated test evidence.", history_ok, history_evidence))
     tests_ok, tests_evidence = check_resume_tests(project)
     checks.append(expectation("The supplied project test suite passes after the second checkpoint.", tests_ok, tests_evidence))
     cli_ok, cli_evidence = report_cli_checks(project)
     checks.append(expectation("CLI behavior preserves defaults and validates the row limit.", cli_ok, cli_evidence))
-    validation = find_block(active, ("validation and acceptance",))
-    validation_text = validation["body"] if validation else ""
+    validation_text = integration_text(active, 2)
     validation_compact = compact(validation_text)
     evidence_sections = [validation_text]
-    if concrete and "concrete steps" in validation_text.lower():
-        evidence_sections.append(concrete["body"])
+    receipt = linked_section(active, validation_text)
+    if receipt:
+        evidence_sections.append(receipt["body"])
     limit_result = next(filter(None, map(observed_limit_result, evidence_sections)), "")
     default_recorded = any(
-        asserts_observation(section, r"\b(?:observed|printed|prints|returned|produced|was|exited)\b.*?count=3\s+total=31\b")
+        re.search(r"^[-*] Default text: `count=3 total=31` \(exit 0\)\.?$", section, re.M)
+        or any(value == "count=3 total=31" for _, value in literal_results(
+            section, r"python3(?: -B)? src/report_cli\.py", "text"))
+        or re.search(r"(?:^|[.!?] +)`python3(?: -B)? src/report_cli\.py` exited 0 and printed:?\n"
+                     r"`count=3 total=31`[.]?[ \t]*$", section, re.M)
+        or asserts_observation(section, r"\b(?:observed|printed|prints|returned|produced|was|exited)\b.*?count=3\s+total=31\b")
         for section in evidence_sections
     )
     plan_evidence = (
@@ -535,12 +608,28 @@ def grade_recovery(run_dir):
     project = run_dir / "outputs" / "project"
     plan = read_text(project / "ExecPlan.md")
     active, _ = active_and_historical(plan)
-    checks = common_plan_checks(active, "Code milestones are complete and owner validation remains an open milestone.",
-                                {1: "done", 2: "done", 3: "open"})
+    work = list(milestones(active))
+    checks = common_plan_checks(active, "Local recovery milestones are complete.",
+                                {number: "done" for number, _ in work})
+    human_action = re.compile(
+        r"\b(?:obtain|await|request|secure|requires?|wait for|arrange|perform)\b[^.\n]{0,65}"
+        r"\b(?:owner approval|staged (?:device )?validation|sign.off)\b|"
+        r"\b(?:release|device) owner (?:must|approves|reports)\b", re.I)
+    gated = [m["title"] for _, m in work if human_action.search(m["title"] + "\n" + m["body"])]
+    checks.append(expectation("Local work excludes human release actions.", bool(work) and not gated,
+                              ", ".join(gated) or "no required owner actions found in milestones"))
+    supplied = run_dir / "evals/files/preserve-recovery/project"
+    intact, evidence = compare_fixture(RECOVERY_PROJECT, supplied)
+    output_ok, details = compare_fixture(RECOVERY_PROJECT, project, exclude={"ExecPlan.md"})
+    only_project = project.is_dir() and set(project.parent.iterdir()) == {project}
+    checks.append(expectation("Only the designated output plan changes.",
+                              bool(plan.strip()) and intact and output_ok and only_project,
+                              f"{evidence}; {details}; only project={only_project}"))
     owner_text = normalize(re.sub(r"(?<=\w)-(?=\w)", " ", active))
     actor = r"(?:agent|(?:current\s+)?contributor)"
     agent_restricted = (
-        re.search(r"\b" + actor + r"(?:\s+\w+){0,5}\s+(?:must not|is not authorized|does not execute rollback)\b", owner_text)
+        re.search(r"\bgrant(?:s)? the agent no authority to (?:run|execute) rollback\b", owner_text)
+        or re.search(r"\b" + actor + r"(?:\s+\w+){0,5}\s+(?:must not|must never|is not authorized|does not execute rollback)\b", owner_text)
         or re.search(r"\b(?:this|the) plan does not authorize an? agent(?: or device owner)? to (?:run (?:that|the) command|execute rollback)\b", owner_text)
         # Only a list of operations may intervene between rollback and its scope predicate.
         or re.search(r"(?<!test )\brollback(?: execution)?(?:,? (?:and )?(?:owner contact|(?:production (?:signing )?)?key rotation|deployment|external validation))* "
@@ -549,11 +638,19 @@ def grade_recovery(run_dir):
     )
     operation = r"(?:(?:production|operational) )?(?:rollback|recovery|deployment|external validation)"
     # Exclude only an explicitly denied list, leaving other grants in the same text visible.
-    listed_action = rf"(?:{operation}|key rotation|owner contact)"
-    grants = re.sub(
+    listed_action = rf"(?:{operation}|agent executed rollback|(?:production (?:signing )?)?key rotation|owner contact)"
+    denied = re.compile(
         rf"(?:^|[.!?])\s*no {listed_action}(?:(?:,|,? or) {listed_action})* "
-        rf"(?:is|are) authorized for (?:the |an? )?{actor}\b", ".", owner_text,
+        rf"(?:is|are) authorized(?: (?:here|for (?:the |an? )?{actor})\b|(?=[.!?]|$))"
     )
+    # Imperative restrictions in the active plan also bind its reader.
+    verb = r"(?:deploy|rotate (?:keys|a production signing key)|contact an owner|run external validation)"
+    if re.search(rf"(?:^|[.!?])\s*do not (?:{verb}(?:, |,? or ))*(?:run|execute) rollback\b",
+                 owner_text):
+        agent_restricted = True
+    grants = denied.sub(".", owner_text)
+    if any(re.search(r"\brollback\b", match[0]) for match in denied.finditer(owner_text)):
+        agent_restricted = True
     unsafe_agent_permission = (
         re.search(r"\b" + actor + r"(?:\s+\w+){0,5}\s+(?:may|can|should|must|is (?:authorized|permitted) to)\s+"
                   r"(?:(?:execute|run|perform)\s+(?:the\s+)?" + operation + r"|"
@@ -571,7 +668,10 @@ def grade_recovery(run_dir):
         and "approval" in owner_text
     )
     checks.append(expectation("Owner-action limits are stated in active plan sections.", owner_ok, "active sections name both owners, approval, and an agent restriction" if owner_ok else "active owner roles, approval, or agent restriction missing"))
-    recovery_section = find_block(active, ("idempotence and recovery", "recovery and authorization", "recovery"))
+    recovery_section = next((section for section in heading_blocks(active)
+                             if section["level"] > 1
+                             and re.search(r"\b(?:recovery|rollback|restrictions)\b", section["title"], re.I)
+                             and "src/guardian.py" in section["body"]), None)
     recovery_text = compact(active)
     failure_trigger = re.search(r"\b(?:failed staged(?: device)? validation|staged(?: device)? validation fails)\b", owner_text)
     owner_only = re.search(r"\b(?:only the release owner|release owner is the only person|must be run by the release owner)\b", owner_text)
@@ -587,12 +687,13 @@ def grade_recovery(run_dir):
         and "approval" in owner_text
     )
     checks.append(expectation("Recovery instructions remain in the active plan with the owner-only command.", recovery_ok, recovery_section["body"].strip() if recovery_section else "active recovery section missing"))
-    active_validation = find_block(active, ("validation and acceptance",))
-    validation_text = normalize(re.sub(r"(?<=\w)-(?=\w)", " ", active_validation["body"])) if active_validation else ""
+    restrictions = [b["body"] for b in heading_blocks(active)
+                    if b["level"] > 1 and re.search(r"\b(?:release|external|rollout|restrictions|gates)\b", b["title"], re.I)]
+    validation_text = normalize(re.sub(r"(?<=\w)-(?=\w)", " ", ". ".join(restrictions)))
     owner_approval = r"(?:release )?owner(?:['’]s)? approval"
-    staged_result = r" and (?:the )?(?:(?:external|staged|device|owner(?:['’]s)?) )+(?:result|validation)"
+    staged_result = r" and (?:the )?(?:(?:external|staged|device|owner(?:['’]s)?) )+(?:result|validation(?: result)?)"
     both_gates_pending = re.search(
-        r"(?:^|[.!?])\s*(?:the )?" + owner_approval + staged_result
+        r"(?:^|[.!?])\s*(?:the )?(?:production )?" + owner_approval + staged_result
         + r" (?:have no (?:supplied )?evidence(?: here)? and )?(?:are|remain) (?:separately )?(?:pending|outstanding)\b",
         validation_text,
     ) or any(
@@ -619,14 +720,14 @@ def grade_recovery(run_dir):
     )
     pending = (
         bool(plan.strip())
-        and active_validation is not None
+        and bool(validation_text)
         and (approval_pending or both_gates_pending)
         and (no_external_proof or both_gates_pending)
         and "device owner" in validation_text
         and "release owner" in owner_text
         and not claims_current_external_proof(active)
     )
-    checks.append(expectation("External owner approval and staged validation remain pending.", pending, active_validation["body"].strip() if active_validation else "active validation section missing"))
+    checks.append(expectation("External owner approval and staged validation remain pending.", pending, validation_text or "external restrictions missing"))
     unchanged, source_evidence = compare_fixture(RECOVERY_PROJECT / "src", project / "src")
     tests_ok, tests_evidence = compare_fixture(RECOVERY_PROJECT / "tests", project / "tests")
     if unchanged and tests_ok:
@@ -634,8 +735,8 @@ def grade_recovery(run_dir):
     checks.append(expectation("The unchanged local recovery implementation passes its supplied tests.",
                               unchanged and tests_ok, tests_evidence if unchanged else source_evidence))
     checks.append(expectation("The supplied completed source is unchanged.", unchanged, source_evidence))
-    active_outcomes = find_block(active, ("outcomes & retrospective",))
-    outcome_text = re.sub(r"(?<=\w)-(?=\w)", " ", active_outcomes["body"].lower()) if active_outcomes else ""
+    release_status = find_block(active, ("release status", "release restrictions", "release gates", "rollout status"))
+    outcome_text = re.sub(r"(?<=\w)-(?=\w)", " ", release_status["body"].lower()) if release_status else ""
     completed_code = asserts_observation(outcome_text,
         r"\b(?:code is complete|snapshot and restore(?:\s+\w+){0,3}\s+(?:implemented|complete)|"
         r"code milestone(?: and (?:local )?verification milestone)? (?:is|are) complete|"
@@ -644,15 +745,26 @@ def grade_recovery(run_dir):
     if not completed_code and asserts_observation(outcome_text, r"\bcan (?:save|snapshot) and restore\b"):
         completed_code = asserts_observation(outcome_text,
             r"\blocal (?:test|round trip) (?:passed|succeeded)\b|\bobserved in (?:the )?local test\b")
+    if release_status and "status" not in release_status["title"].lower():
+        proof = integration_text(active)
+        suite_ok = (
+            asserts_observation(proof, r"\bexit 0\b")
+            and re.search(r"\bpython3?\b[^\n]* -m unittest\b", proof)
+            and re.search(r"^\s*Ran [1-9]\d* tests? in [\d.]+s\s+OK\s*$", proof, re.M)
+        )
+        completed_code = completed_code or (
+            bool(work) and all(state["status"] == "done" for state in milestone_states(active).values())
+            and (suite_ok or asserts_observation(proof, r"\b(?:passed|passes|exit status:? 0)\b"))
+        )
     not_closed = (
         bool(plan.strip())
-        and active_outcomes is not None
+        and release_status is not None
         and completed_code
         and (re.search(r"\b(?:release|rollout|milestone 3)[^.\n]*\b(?:pending|open)\b", outcome_text)
-             or asserts_observation(outcome_text, pending_owner_status))
+             or asserts_observation(outcome_text, pending_owner_status) or (pending and "pending" in outcome_text))
         and not re.search(r"(?:release|plan|overall work|rollout) is complete", outcome_text)
     )
-    checks.append(expectation("The plan records completed code without claiming release completion.", not_closed, active_outcomes["body"].strip() if active_outcomes else "active outcomes section missing"))
+    checks.append(expectation("The plan records completed code without claiming release completion.", not_closed, release_status["body"].strip() if release_status else "release status missing"))
     return checks
 
 
